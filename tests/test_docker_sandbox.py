@@ -3112,3 +3112,17 @@ def test_list_dir_unreadable_directory_is_an_error_not_an_empty_listing(started)
     sb, fake, _ = started
     fake.script(["exec"], _fail(b"Permission denied\n"))
     assert sb.list_dir("locked") == "ERROR: cannot list 'locked': Permission denied\n"
+
+
+@pytest.mark.parametrize("name", [".GIT/hooks/x", ".Git/config", ".GIT"])
+def test_rel_refuses_case_variant_git_when_writing(name):
+    out, err = docker_mod._rel(name, writing=True)
+    assert out is None
+    assert err.startswith("ERROR:") and ".git" in err
+    assert docker_mod._rel(name)[1] is None
+
+
+@pytest.mark.parametrize("name", [".github/x", ".gitignore", ".gitattributes", ".GitHub/x"])
+def test_rel_allows_dotgit_prefixed_names_when_writing(name):
+    out, err = docker_mod._rel(name, writing=True)
+    assert err is None and out == "./" + name

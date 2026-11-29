@@ -76,7 +76,8 @@ def _rel(path: str, *, writing: bool = False):
     boundary (the container's read-only rootfs and its own filesystem are
     the boundary). Returns (normalized and './'-anchored, None) or (None, error_string).
     Rejects absolute paths, '..' escapes, and — when writing — a first path
-    component of '.git' (mirrors resolve_in_worktree's writing=True guard in
+    component of '.git', compared case-insensitively (mirrors resolve_in_worktree's
+    writing=True guard in
     host mode)."""
     normalized = posixpath.normpath(path)
     if posixpath.isabs(normalized):
@@ -90,7 +91,7 @@ def _rel(path: str, *, writing: bool = False):
             f"ERROR: path '{path}' resolves outside the worktree "
             f"('..' escapes are not allowed)"
         )
-    if writing and parts and parts[0] == ".git":
+    if writing and parts and parts[0].lower() == ".git":
         return None, f"ERROR: writing inside .git/ is not allowed (got '{path}')"
     # Issue #146: a bare `-` is stdin to head/rg/grep/stat and $OLDPWD to
     # `cd`, and `--` does not change that. Every consumer puts this value in

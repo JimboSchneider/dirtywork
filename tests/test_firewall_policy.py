@@ -1006,3 +1006,48 @@ def test_internal_error_detail_with_no_event_suffix_stays_bounded(monkeypatch):
     assert outcome.event is None
     assert outcome.policy.detail.endswith("; no event")
     assert len(outcome.policy.detail) <= MAX_DETAIL_CHARS
+
+
+_CASE_WRITE_KINDS = (
+    "write_file", "append_file", "edit_file", "apply_edits", "insert_before", "insert_after",
+)
+
+
+@pytest.mark.parametrize("kind", _CASE_WRITE_KINDS)
+@pytest.mark.parametrize("path", [".GIT/config", ".Git/hooks/x"])
+def test_case_variant_git_write_denied_both_modes_with_unfolded_path(kind, path):
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        args = _PATH_KIND_ARGS[kind](path)
+        v = evaluate(_action(kind, args), ctx)
+        assert v.policy.decision is Decision.DENY, (ctx.mode, kind, path)
+        assert v.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
+        assert v.policy.detail == DETAIL_REPO_METADATA_TARGET
+        assert v.action.args.path == path
+        assert Capability.REPO_CONTROL in v.action.capabilities
+        outcome = decide(_req(kind, args), ctx)
+        assert outcome.policy.decision is Decision.DENY, (ctx.mode, kind, path)
+        assert outcome.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
+        assert outcome.action.args.path == path
+
+
+def test_case_variant_git_write_via_host_root_alias_denied():
+    ctx = _ctx_host("/wt")
+    action = _action("write_file", {"path": "/wt/.GIT/config", "content": "x"})
+    v = evaluate(action, ctx)
+    assert v.policy.decision is Decision.DENY
+    assert v.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
+
+
+@pytest.mark.parametrize("path", [".GIT/config", ".Git/hooks/x", ".git/config"])
+def test_case_variant_git_reads_allowed_both_modes(path):
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        for kind in ("read_file", "list_dir", "grep"):
+            v = evaluate(_action(kind, _PATH_KIND_ARGS[kind](path)), ctx)
+            assert v.policy.decision is Decision.ALLOW, (ctx.mode, kind, path)
+
+
+@pytest.mark.parametrize("path", [".github/x", ".gitignore", ".gitattributes", ".GitHub/x"])
+def test_dotgit_prefixed_names_stay_writable_both_modes(path):
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        v = evaluate(_action("write_file", {"path": path, "content": "x"}), ctx)
+        assert v.policy.decision is Decision.ALLOW, (ctx.mode, path)

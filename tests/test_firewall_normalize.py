@@ -747,3 +747,32 @@ def test_batch_equal_non_string_ids_are_invalid_not_duplicate():
         _req("read_file", {"path": "x"}, call_id=["x"]),
     ])
     assert all(r.rejection.reason_code is ReasonCode.CALL_ID_INVALID for r in results)
+
+
+@pytest.mark.parametrize("tool,arguments,name", [
+    ("read_file", {"path": "a\x00b"}, "path"),
+    ("write_file", {"path": "a\x00b", "content": "x"}, "path"),
+    ("list_dir", {"path": "a\x00b"}, "path"),
+    ("grep", {"pattern": "a\x00b"}, "pattern"),
+    ("grep", {"pattern": "x", "path": "a\x00b"}, "path"),
+    ("grep", {"pattern": "x", "glob": "*.p\x00y"}, "glob"),
+    ("bash", {"command": "echo a\x00b"}, "command"),
+])
+def test_nul_in_path_command_pattern_or_glob_is_argument_type_invalid(tool, arguments, name):
+    result = canonicalize(_req(tool, arguments))
+    assert result.action is None
+    assert result.rejection.reason_code is ReasonCode.ARGUMENT_TYPE_INVALID
+    assert result.rejection.detail == f"argument '{name}' contains a NUL character"
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("write_file", {"path": "a.txt", "content": "a\x00b"}),
+    ("append_file", {"path": "a.txt", "text": "a\x00b"}),
+    ("edit_file", {"path": "a.txt", "old_string": "a\x00b", "new_string": "c\x00d"}),
+    ("apply_edits", {"path": "a.txt", "edits": [{"old": "a\x00b", "new": "c\x00d"}]}),
+    ("insert_after", {"path": "a.txt", "anchor": "a\x00b", "text": "c\x00d"}),
+])
+def test_nul_in_content_and_edit_strings_is_still_allowed(tool, arguments):
+    result = canonicalize(_req(tool, arguments))
+    assert result.rejection is None
+    assert result.action is not None

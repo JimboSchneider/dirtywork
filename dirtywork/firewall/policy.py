@@ -113,7 +113,7 @@ def _matching_root(path: str, roots: "tuple[str, ...]") -> Optional[str]:
 def _deny_relative(rel: str, kind: ActionKind) -> Optional[PolicyDecision]:
     """`rel` is a relative posix path whose '..' have been resolved lexically
     (or that has none): first component '..' -> DENY PATH_OUTSIDE_WORKSPACE;
-    first component '.git' and kind in WRITE_KINDS -> DENY
+    first component '.git' (compared case-insensitively) and kind in WRITE_KINDS -> DENY
     REPO_METADATA_TARGET; else None. (`first component` = the first
     non-empty, non-'.' element of `rel.split("/")`; for "." it is none.)"""
     first_component = next((part for part in rel.split("/") if part not in ("", ".")), None)
@@ -121,7 +121,7 @@ def _deny_relative(rel: str, kind: ActionKind) -> Optional[PolicyDecision]:
         return PolicyDecision(
             Decision.DENY, ReasonCode.PATH_OUTSIDE_WORKSPACE, DETAIL_PATH_OUTSIDE_WORKSPACE
         )
-    if first_component == ".git" and kind in WRITE_KINDS:
+    if first_component is not None and first_component.lower() == ".git" and kind in WRITE_KINDS:
         return PolicyDecision(
             Decision.DENY, ReasonCode.REPO_METADATA_TARGET, DETAIL_REPO_METADATA_TARGET
         )
