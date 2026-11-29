@@ -268,7 +268,7 @@
   </p>
   <p class="install"><span class="p">$</span> pipx install dirtywork<span class="caret"></span></p>
   <p class="sub-install">Installs the released CLI, including <a href="#observatory-heading">Worker Observatory</a>.</p>
-  <p class="sub-install">Python 3.9+, stdlib only · macOS/Linux (developed on Apple Silicon; Windows unsupported) · needs LM&nbsp;Studio (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up Claude Code as the orchestrator</a> with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
+  <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; Windows unsupported) · needs LM&nbsp;Studio (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up Claude Code as the orchestrator</a> with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
 </header>
 
 <p class="flip">Most of the ecosystem is racing to <strong>replace</strong> frontier
@@ -313,7 +313,7 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
     sample-rounding, Run activity, and light/dark appearance. The frame starts at
     the dashboard header and ends 24 CSS px after complete verification evidence.
 
-    Regenerate from the repository root with Python 3.9+ and Node 22+:
+    Regenerate from the repository root with Python 3.11+ and Node 22+:
       git fetch origin main
       capture_runs=$(mktemp -d /tmp/dirtywork-observatory.XXXXXX)
       cp -R docs/fixtures/worker-observatory/runs "$capture_runs/runs"
