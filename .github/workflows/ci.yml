@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            python: "3.9"   # floor — system Python on older macOS
+            python: "3.11"   # floor — the oldest Python still receiving security fixes
           - os: ubuntu-latest
             python: "3.13"
           - os: macos-latest
@@ -82,7 +82,11 @@ jobs:
     # container churn). cache-from/cache-to (type=gha) keep repeat CI runs
     # from re-downloading the .NET SDK layer every time.
     name: docker live suite
-    runs-on: ubuntu-latest
+    # Pinned: on ubuntu-latest (26.04, Docker 29 with the containerd image
+    # store) the locally built worker image carries a repo digest, so
+    # resolve_image() takes it for a pulled image and refuses it against
+    # PINNED_DIGEST. Unpin once that case is handled.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
