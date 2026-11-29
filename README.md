@@ -3,7 +3,7 @@
 [![CI](https://github.com/JimboSchneider/dirtywork/actions/workflows/ci.yml/badge.svg)](https://github.com/JimboSchneider/dirtywork/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/dirtywork.svg)](https://pypi.org/project/dirtywork/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/JimboSchneider/dirtywork/blob/main/LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/JimboSchneider/dirtywork/blob/main/pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://github.com/JimboSchneider/dirtywork/blob/main/pyproject.toml)
 
 *Frontier models do the thinking. Local models do the dirty work.*
 
@@ -61,7 +61,7 @@ Full model, known exposures and the host-mode caveats:
 | Tier | Platform | What it means |
 |---|---|---|
 | Developed & benchmarked | macOS on Apple Silicon (M-series, unified memory) with LM Studio | all worker/bench numbers and model-sizing guidance in `docs/superpowers/bench/` were measured here |
-| CI-tested | Linux x86_64 (Ubuntu, Python 3.9 + 3.13) and macOS | unit suite on every push; the Docker sandbox live tests run on Linux in CI |
+| CI-tested | Linux x86_64 (Ubuntu, Python 3.11 + 3.13) and macOS | unit suite on every push; the Docker sandbox live tests run on Linux in CI |
 | Unsupported | Windows | the unit suite runs on `windows-latest` in CI as an advisory (allowed-to-fail) job with a per-file pass/fail/error/skip table and, since #96 tier 1, runs to completion — the three POSIX-only crashes (`killpg`, `O_NOFOLLOW`, `os.kill(pid, 0)`) have Windows branches; Windows remains unsupported until an integration suite passes (Docker mode there is untested) (see the note in [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)); the plan is [#96](https://github.com/JimboSchneider/dirtywork/issues/96); **WSL2 is the way in — note below** |
 **Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Native
 Windows no longer crashes on the three POSIX-only calls (0.13.0, #96 tier 1), but the unit suite
@@ -103,7 +103,9 @@ tool calls are unverified on Ollama.
 
 ## Requirements
 
-- macOS/Linux, Python 3.9+ (stdlib only — no venv, no pip deps)
+- macOS/Linux, Python 3.11+ (stdlib only — no venv, no pip deps). The Python
+  that ships with macOS is 3.9, so install a newer one first (for example
+  `brew install python`) and let `pipx` use it.
 - **Docker Desktop or dockerd** (default sandbox as of 0.4) — `docker
   version` must succeed. Missing/unreachable Docker is a preflight error
   with a hint; pass `--sandbox none` to skip this requirement and run
