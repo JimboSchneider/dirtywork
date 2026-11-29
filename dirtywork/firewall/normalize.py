@@ -227,6 +227,17 @@ def _type_invalid(name: str) -> Rejection:
     return Rejection(ReasonCode.ARGUMENT_TYPE_INVALID, f"argument '{name}' has an invalid type")
 
 
+# Fields whose value reaches a filesystem call, a regex or a shell: a NUL
+# there raises ValueError out of the tool, so it is rejected here instead.
+# Free-text content (content, text, old_string, new_string, anchor, summary)
+# and `edits` items may carry NUL and are not listed.
+_NUL_REJECTED_FIELDS = frozenset({"path", "command", "pattern", "glob"})
+
+
+def _nul_invalid(name: str) -> Rejection:
+    return Rejection(ReasonCode.ARGUMENT_TYPE_INVALID, f"argument '{name}' contains a NUL character")
+
+
 def _unexpected(location: str) -> Rejection:
     return Rejection(ReasonCode.ARGUMENT_UNEXPECTED, f"unexpected key in {location}")
 
@@ -249,6 +260,8 @@ def _coerce_scalar(field: Field, raw: Any) -> "tuple[Any, Optional[Rejection]]":
             return None, _type_invalid(field.name)
         if len(raw) > field.limit:
             return None, _too_long(field.name, field.limit)
+        if field.name in _NUL_REJECTED_FIELDS and "\x00" in raw:
+            return None, _nul_invalid(field.name)
         return raw, None
     if kind == "int":
         if isinstance(raw, bool):

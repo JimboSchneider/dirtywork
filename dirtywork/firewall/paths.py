@@ -28,8 +28,12 @@ def normalize_path(raw: str) -> NormalizedPath:
     """Split on '/', drop empty and '.' components, keep every '..'
     component exactly where it is, and join with '/' (spec §6). Pure string
     work: never touches the filesystem, never collapses '..' (a symlink can
-    make that change the execution target), never case-folds, never expands
-    '~', never converts backslashes. Total on `str`: never raises."""
+    make that change the execution target), never case-folds the canonical
+    path string, never expands '~', never converts backslashes. The one
+    case fold is a comparison, not a rewrite: `_target_class` compares the
+    first component with '.git' case-insensitively, so '.GIT/config' is
+    REPO_METADATA while its path string stays '.GIT/config'. Total on
+    `str`: never raises."""
     is_absolute = raw.startswith("/")
     kept = [part for part in raw.split("/") if part not in ("", ".")]
     joined = "/".join(kept)
@@ -43,7 +47,7 @@ def normalize_path(raw: str) -> NormalizedPath:
 def _target_class(kept: list, is_absolute: bool) -> TargetClass:
     if is_absolute or (kept and kept[0] == ".."):
         return TargetClass.OUTSIDE
-    if kept and kept[0] == ".git" and ".." not in kept:
+    if kept and kept[0].lower() == ".git" and ".." not in kept:
         return TargetClass.REPO_METADATA
     if ".." in kept:
         return TargetClass.PARENT_REF

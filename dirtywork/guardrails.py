@@ -29,7 +29,7 @@ def resolve_in_worktree(path_str: str, worktree: Path, writing: bool = False) ->
         )
     if writing:
         rel_parts = resolved.relative_to(wt).parts
-        if rel_parts and rel_parts[0] == ".git":
+        if rel_parts and rel_parts[0].lower() == ".git":
             raise GuardrailError(
                 f"Writing inside .git/ is not allowed (got '{path_str}')."
             )

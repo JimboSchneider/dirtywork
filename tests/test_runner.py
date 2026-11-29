@@ -4902,3 +4902,20 @@ def test_cap_name():
     assert cap_name("a" * 201) == "a" * 120 + "…" + "a" * 80
     # verify lengths
     assert len(cap_name("a" * 201)) == 201
+
+
+def test_nul_in_path_is_rejected_not_raised(parts):
+    # A NUL in a path argument used to raise ValueError out of Runner.run.
+    wt, registry, sandbox, transcript, tmp = parts
+    provider = FakeProvider([
+        _resp(tool_calls=[_call("c1", "read_file", {"path": "a\x00b"})]),
+        _resp(content="ok done"),
+    ])
+    r = Runner(provider, registry, sandbox, transcript, model="m")
+    result = r.run("s", "t")
+    transcript.close()
+    assert result.status == "completed"
+    tool_msgs = [m for m in provider.requests[1] if m["role"] == "tool"]
+    assert tool_msgs and tool_msgs[0]["tool_call_id"] == "c1"
+    assert tool_msgs[0]["content"].startswith("ERROR:")
+    assert _events(tmp)[-1]["event"] == "run_end"
