@@ -50,7 +50,7 @@ from .provider_doubles import FingerprintSandbox
 from .provider_doubles import assert_strict_template_legal
 from .provider_doubles import TimeoutThenFailingVerifySandbox as _TimeoutThenFailingVerifySandbox
 from .markers import TOOL_CALL_OPEN, TOOL_CALL_CLOSE, TOOL_CALLS
-from .firewall_cases import WRITE_PATH_KINDS
+from .firewall_cases import PATH_KINDS, WRITE_PATH_KINDS, file_args, handoff_args
 
 # Spec #138 §3: docker mode's empty-roots context, passed explicitly at
 # every direct Runner(...) construction below whose sandbox double has no
@@ -4919,3 +4919,236 @@ def test_nul_in_path_is_rejected_not_raised(parts):
     assert tool_msgs and tool_msgs[0]["tool_call_id"] == "c1"
     assert tool_msgs[0]["content"].startswith("ERROR:")
     assert _events(tmp)[-1]["event"] == "run_end"
+
+
+# ---- Issue #139: the static and file tools take the common gate path -------
+
+_HARNESS_METHODS = frozenset({"bash", "drain_notices"})
+_RECORDED_METHODS = (*PATH_KINDS, *sorted(_HARNESS_METHODS))
+
+
+class _AllMethodsSandbox(HostSandbox):
+    """A HostSandbox that records every sandbox method a tool can call as
+    (method_name, positional_args). `tool_calls()` drops the harness-initiated
+    entries: the change-guard fingerprint goes through `bash` and the Runner
+    reads `drain_notices` itself, so a forced-deny run still shows both."""
+
+    def __init__(self, worktree):
+        super().__init__(worktree)
+        self.calls = []
+
+    def tool_calls(self):
+        return [c for c in self.calls if c[0] not in _HARNESS_METHODS]
+
+
+def _record_call(method_name):
+    real = getattr(HostSandbox, method_name)
+
+    def recorded(self, *args, **kwargs):
+        self.calls.append((method_name, args))
+        return real(self, *args, **kwargs)
+
+    recorded.__name__ = method_name
+    return recorded
+
+
+for _method_name in _RECORDED_METHODS:
+    setattr(_AllMethodsSandbox, _method_name, _record_call(_method_name))
+
+
+def _gate_run(tmp, box, batches, tag="g", **runner_kwargs):
+    """Run one scripted Runner over `box`: each item of `batches` is one
+    model turn's list of tool calls, then a final text reply. Returns
+    (result, events, provider); the transcript is `<tag>.jsonl` under tmp."""
+    transcript = Transcript(tmp / f"{tag}.jsonl")
+    registry = default_registry(transcript=transcript)
+    provider = FakeProvider([_resp(tool_calls=b) for b in batches] + [_resp(content="done")])
+    result = Runner(provider, registry, box, transcript, model="m", **runner_kwargs).run("s", "t")
+    transcript.close()
+    events = [json.loads(l) for l in (tmp / f"{tag}.jsonl").read_text().splitlines()]
+    return result, events, provider
+
+
+def _firewall_denials(events):
+    return [e for e in events if e["event"] == "firewall_denial"]
+
+
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_gate_forced_deny_benign_call_never_reaches_implementation(parts, monkeypatch, kind):
+    # The AC1 proof (issue #139): a benign call that the real policy ALLOWs is
+    # forced to DENY at the evaluate seam; none of the nine tools may then
+    # reach its sandbox method. The control run, with no patch, shows the
+    # recording sandbox does see the call, so a zero count is not vacuous.
+    import dirtywork.firewall.policy as fw_policy
+    from dirtywork.firewall import Decision, PolicyDecision, ReasonCode
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "a.txt").write_text("a\nb\n")
+    call = _call("c1", kind, file_args(kind, "a.txt"))
+    real = fw_policy.evaluate
+
+    def forced(action, context):
+        assert real(action, context).policy.decision is Decision.ALLOW
+        return fw_policy.Verdict(action, PolicyDecision(
+            Decision.DENY, ReasonCode.PATH_OUTSIDE_WORKSPACE, "forced by test"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fw_policy, "evaluate", forced)
+        box = _AllMethodsSandbox(wt)
+        result, events, provider = _gate_run(tmp, box, [[call]], tag="forced")
+    assert result.status == "completed"
+    assert box.tool_calls() == []
+    assert (wt / "a.txt").read_text() == "a\nb\n"
+    assert [e["result"] for e in _tool_events(events)] == ["BLOCKED: forced by test"]
+    denials = _firewall_denials(events)
+    assert len(denials) == 1
+    assert denials[0]["reason_code"] == "path_outside_workspace"
+    assert denials[0]["reason_class"] == "authority"
+    assert denials[0]["kind"] == kind
+    assert next(e for e in events if e["event"] == "run_end")["firewall_denials"] == 1
+
+    control_box = _AllMethodsSandbox(wt)
+    _, control_events, _ = _gate_run(tmp, control_box, [[call]], tag="control")
+    assert [c[0] for c in control_box.tool_calls()] == [kind]
+    assert _firewall_denials(control_events) == []
+
+
+@pytest.mark.parametrize("context", ["host", "docker"])
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_gate_denied_static_call_never_reaches_sandbox(parts, kind, context):
+    wt, registry, sandbox, transcript, tmp = parts
+    box = _AllMethodsSandbox(wt)
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    call = _call("c1", kind, file_args(kind, "../x"))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    assert result.status == "completed"
+    assert box.tool_calls() == []
+    assert not (wt.parent / "x").exists()
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 1 and results[0].startswith("BLOCKED:")
+    denials = _firewall_denials(events)
+    assert len(denials) == 1
+    assert denials[0]["reason_code"] == "path_outside_workspace"
+    assert denials[0]["kind"] == kind
+
+
+@pytest.mark.parametrize("context", ["host", "docker"])
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_gate_denied_git_write_never_reaches_sandbox(parts, kind, context):
+    wt, registry, sandbox, transcript, tmp = parts
+    box = _AllMethodsSandbox(wt)
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    call = _call("c1", kind, file_args(kind, ".git/config"))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    assert result.status == "completed"
+    assert box.tool_calls() == []
+    assert not (wt / ".git").exists()
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 1 and results[0].startswith("BLOCKED:")
+    denials = _firewall_denials(events)
+    assert len(denials) == 1
+    assert denials[0]["reason_code"] == "repo_metadata_target"
+    assert denials[0]["kind"] == kind
+
+
+def test_gate_static_denial_matches_bash_contract_reset(parts):
+    # Run 1: a path-rule denial resets the strike streak like a bash denial.
+    # Two argument_missing strikes, the write_file denial (reset), then two
+    # more strikes: the streak never reaches MAX_CONSECUTIVE_FAILURES (3).
+    wt, registry, sandbox, transcript, tmp = parts
+    box = _AllMethodsSandbox(wt)
+    result, events, provider = _gate_run(tmp, box, [
+        [_call("c1", "read_file", {})],
+        [_call("c2", "read_file", {})],
+        [_call("c3", "write_file", file_args("write_file", "../x"))],
+        [_call("c4", "read_file", {})],
+        [_call("c5", "read_file", {})],
+    ])
+    assert result.status == "completed"
+    assert [d["reason_code"] for d in _firewall_denials(events)] == [
+        "argument_missing", "argument_missing", "path_outside_workspace",
+        "argument_missing", "argument_missing"]
+    assert box.tool_calls() == []
+
+
+def test_gate_static_denial_matches_bash_contract_events(parts):
+    # Run 2: one write_file denial and one bash `git push` denial in the same
+    # batch carry the same contract; only the per-action fields differ.
+    wt, registry, sandbox, transcript, tmp = parts
+    box = _AllMethodsSandbox(wt)
+    result, events, provider = _gate_run(tmp, box, [[
+        _call("w1", "write_file", file_args("write_file", "../x")),
+        _bash_call("b1", "git push"),
+    ]])
+    assert result.status == "completed"
+    denials = _firewall_denials(events)
+    assert [d["call_id"] for d in denials] == ["w1", "b1"]
+    file_denial, bash_denial = denials
+    assert set(file_denial) == set(bash_denial)
+    for key in ("schema_version", "stage", "decision", "reason_class"):
+        assert file_denial[key] == bash_denial[key]
+    assert file_denial["reason_class"] == "authority"
+    for key in ("kind", "call_id", "reason_code", "action_identity", "tool"):
+        assert file_denial[key] != bash_denial[key]
+    assert file_denial["tool"] == "write_file" and bash_denial["tool"] == "bash"
+    assert file_denial["reason_code"] == "path_outside_workspace"
+    assert bash_denial["reason_code"] == "repo_publish"
+    assert file_denial["semantic_status"] == "semantic_known"
+    assert bash_denial["semantic_status"] == "semantic_unknown"
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 2 and all(r.startswith("BLOCKED:") for r in results)
+    tool_msgs = [m for m in provider.requests[1] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_msgs] == ["w1", "b1"]
+    assert next(e for e in events if e["event"] == "run_end")["firewall_denials"] == 2
+    assert box.tool_calls() == []
+    assert [c for c in box.calls if c[0] == "bash" and "git push" in c[1][0]] == []
+
+
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_gate_canonical_handoff_for_every_path_kind(parts, kind):
+    # `./a//b.txt` is canonicalized once at the gate: the sandbox method
+    # receives `a/b.txt`, not the model's spelling.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "a").mkdir()
+    (wt / "a" / "b.txt").write_text("a\nb\n")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "./a//b.txt"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    assert result.status == "completed"
+    assert _firewall_denials(events) == []
+    assert box.tool_calls() == [(kind, handoff_args(kind, "a/b.txt"))]
+
+
+_NUL_CALLS = {
+    "path": ("read_file", file_args("read_file", "a\x00b")),
+    "pattern": ("grep", {"pattern": "x\x00y"}),
+    "glob": ("grep", {"pattern": "x", "glob": "*.t\x00xt"}),
+    "command": ("bash", {"command": "echo a\x00b"}),
+}
+
+
+@pytest.mark.parametrize("field", sorted(_NUL_CALLS))
+def test_gate_rejected_nul_call_contract(parts, field):
+    # A NUL-rejected call and a valid neighbour in one batch: the rejected one
+    # never reaches the sandbox, the neighbour runs, nothing on disk changes.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "a.txt").write_text("a\nb\n")
+    before = {p.name: p.read_bytes() for p in wt.iterdir()}
+    expected = HostSandbox(wt).read_file("a.txt")
+    box = _AllMethodsSandbox(wt)
+    tool, args = _NUL_CALLS[field]
+    result, events, provider = _gate_run(tmp, box, [[
+        _call("n1", tool, args),
+        _call("n2", "read_file", file_args("read_file", "a.txt")),
+    ]])
+    assert result.status == "completed"
+    assert [c for c in box.calls if "\\x00" in repr(c)] == []
+    assert [c for c in box.calls if c[0] == "bash" and "echo a" in repr(c)] == []
+    assert box.tool_calls() == [("read_file", handoff_args("read_file", "a.txt"))]
+    tool_msgs = [m for m in provider.requests[1] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_msgs] == ["n1", "n2"]
+    assert tool_msgs[0]["content"].startswith("ERROR:")
+    assert tool_msgs[1]["content"] == expected
+    denials = _firewall_denials(events)
+    assert [d["reason_code"] for d in denials] == ["argument_type_invalid"]
+    assert denials[0]["call_id"] == "n1"
+    assert {p.name: p.read_bytes() for p in wt.iterdir()} == before
