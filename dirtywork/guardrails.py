@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .firewall.paths import is_git_component
+
 
 class GuardrailError(Exception):
     """Raised when a tool call violates a containment rule."""
@@ -29,7 +31,7 @@ def resolve_in_worktree(path_str: str, worktree: Path, writing: bool = False) ->
         )
     if writing:
         rel_parts = resolved.relative_to(wt).parts
-        if rel_parts and rel_parts[0].lower() == ".git":
+        if rel_parts and is_git_component(rel_parts[0]):
             raise GuardrailError(
                 f"Writing inside .git/ is not allowed (got '{path_str}')."
             )

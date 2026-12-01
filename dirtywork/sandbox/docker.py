@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from ..budget import BudgetExceeded
+from ..firewall.paths import is_git_component
 from ..guardrails import check_bash_command
 from ..procs import Captured, run_capped
 from ..tools import (
@@ -91,7 +92,7 @@ def _rel(path: str, *, writing: bool = False):
             f"ERROR: path '{path}' resolves outside the worktree "
             f"('..' escapes are not allowed)"
         )
-    if writing and parts and parts[0].lower() == ".git":
+    if writing and parts and is_git_component(parts[0]):
         return None, f"ERROR: writing inside .git/ is not allowed (got '{path}')"
     # Issue #146: a bare `-` is stdin to head/rg/grep/stat and $OLDPWD to
     # `cd`, and `--` does not change that. Every consumer puts this value in
