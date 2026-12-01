@@ -7,6 +7,8 @@ import pytest
 
 from dirtywork.guardrails import GuardrailError, resolve_in_worktree
 
+from .firewall_cases import WRITE_PATH_KINDS, file_args
+
 
 @pytest.fixture()
 def worktree(tmp_path: Path) -> Path:
@@ -72,15 +74,8 @@ def test_dotgit_prefixed_names_stay_writable(worktree: Path, name):
     resolve_in_worktree(name, worktree, writing=True)
 
 
-@pytest.mark.parametrize("kind,args", [
-    ("write_file", {"content": "x"}),
-    ("append_file", {"text": "x"}),
-    ("edit_file", {"old_string": "bare = false", "new_string": "bare = true"}),
-    ("apply_edits", {"edits": [{"old": "bare = false", "new": "bare = true"}]}),
-    ("insert_before", {"anchor": "[core]", "text": "x\n"}),
-    ("insert_after", {"anchor": "[core]", "text": "x\n"}),
-])
-def test_case_variant_git_write_leaves_real_git_config_unchanged(tmp_path: Path, kind, args):
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_case_variant_git_write_leaves_real_git_config_unchanged(tmp_path: Path, kind):
     import os
     import shutil
     import subprocess
@@ -100,7 +95,7 @@ def test_case_variant_git_write_leaves_real_git_config_unchanged(tmp_path: Path,
     config = repo / ".git" / "config"
     config.write_text("[core]\n\tbare = false\n")
     before = config.read_bytes()
-    result = default_registry().execute(
-        kind, {"path": ".GIT/config", **args}, sandbox=HostSandbox(repo), deadline=None)
+    args = file_args(kind, ".GIT/config", old="[core]", new="x\n")
+    result = default_registry().execute(kind, args, sandbox=HostSandbox(repo), deadline=None)
     assert result.text.startswith("ERROR:")
     assert config.read_bytes() == before

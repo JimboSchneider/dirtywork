@@ -50,6 +50,7 @@ from .provider_doubles import FingerprintSandbox
 from .provider_doubles import assert_strict_template_legal
 from .provider_doubles import TimeoutThenFailingVerifySandbox as _TimeoutThenFailingVerifySandbox
 from .markers import TOOL_CALL_OPEN, TOOL_CALL_CLOSE, TOOL_CALLS
+from .firewall_cases import WRITE_PATH_KINDS
 
 # Spec #138 §3: docker mode's empty-roots context, passed explicitly at
 # every direct Runner(...) construction below whose sandbox double has no
@@ -2395,8 +2396,7 @@ def test_mutating_tools_includes_every_tool_that_changes_a_file():
     # Spec §6: a run whose only progress is inserts/batches/appends must not be
     # called stalled. _MUTATING_TOOLS is what ProgressTracker reads.
     from dirtywork.runner import _MUTATING_TOOLS
-    assert set(_MUTATING_TOOLS) == {"write_file", "append_file", "edit_file",
-                                    "apply_edits", "insert_before", "insert_after"}
+    assert set(_MUTATING_TOOLS) == set(WRITE_PATH_KINDS)
 
 
 # --- spec §1.4/§1.5: the output cap and the recorded finish reason.
