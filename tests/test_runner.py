@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import stat
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -50,7 +53,7 @@ from .provider_doubles import FingerprintSandbox
 from .provider_doubles import assert_strict_template_legal
 from .provider_doubles import TimeoutThenFailingVerifySandbox as _TimeoutThenFailingVerifySandbox
 from .markers import TOOL_CALL_OPEN, TOOL_CALL_CLOSE, TOOL_CALLS
-from .firewall_cases import PATH_KINDS, WRITE_PATH_KINDS, file_args, handoff_args
+from .firewall_cases import PATH_KINDS, READ_PATH_KINDS, WRITE_PATH_KINDS, file_args, handoff_args
 
 # Spec #138 §3: docker mode's empty-roots context, passed explicitly at
 # every direct Runner(...) construction below whose sandbox double has no
@@ -5152,3 +5155,338 @@ def test_gate_rejected_nul_call_contract(parts, field):
     assert [d["reason_code"] for d in denials] == ["argument_type_invalid"]
     assert denials[0]["call_id"] == "n1"
     assert {p.name: p.read_bytes() for p in wt.iterdir()} == before
+
+
+# ---- Issue #139 (W2b): allowed behaviour and second-line protections ------
+
+# Runner-level pins: after the gate ALLOWs, the tool's own refusals still
+# fire (symlinks, file type, size), and allowed calls reach the sandbox with
+# the canonical path. Refusal text comes back as an `ERROR:` tool result
+# (kind "ok"), so these tests assert the text and the absence of a
+# `firewall_denial` event, not a result kind.
+
+_REAL_TEXT = "a\nxb\n"  # holds the builders' default `old` ("a") and the grep pattern ("x")
+# write_file and append_file open the target directly; the other write kinds
+# read it first and then write, so they refuse a bad target earlier and in
+# different words.
+_PLAIN_WRITERS = ("write_file", "append_file")
+assert set(_PLAIN_WRITERS) <= set(WRITE_PATH_KINDS)  # a renamed write kind fails at import
+_READ_MODIFY_WRITERS = tuple(k for k in WRITE_PATH_KINDS if k not in _PLAIN_WRITERS)
+
+
+def _gate_run_guarded(tmp, box, batches, tag="g", limit=20):
+    """`_gate_run` on a daemon thread, so a target that blocks (a FIFO) fails
+    the test after `limit` seconds instead of hanging the suite."""
+    out = []
+
+    def target():
+        try:
+            out.append(_gate_run(tmp, box, batches, tag=tag))
+        except BaseException as exc:
+            out.append(exc)
+
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+    worker.join(limit)
+    assert not worker.is_alive(), "the run blocked"
+    if isinstance(out[0], BaseException):
+        raise out[0]
+    return out[0]
+
+
+def _make_git_dir(wt):
+    """A hand-made `.git` (config and one hook). Not a valid repository on
+    purpose: the change guard then stays quiet and one scripted turn is enough."""
+    (wt / ".git" / "hooks").mkdir(parents=True)
+    (wt / ".git" / "config").write_text("[core]\n")
+    (wt / ".git" / "hooks" / "pre-push.sample").write_text("#!/bin/sh\n")
+
+
+def _assert_tool_refused(box, events, kind):
+    """The gate let the call through (no denial, the tool's sandbox method ran
+    once) and the tool answered; returns the single tool result text."""
+    assert _firewall_denials(events) == []
+    assert [c[0] for c in box.tool_calls()] == [kind]
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 1
+    return results[0]
+
+
+@pytest.mark.parametrize("context, spelling, expected", [
+    ("host", "a/b.txt", "a/b.txt"),
+    ("docker", "a/b.txt", "a/b.txt"),
+    ("host", "a//b.txt", "a/b.txt"),
+    ("docker", "a//b.txt", "a/b.txt"),
+    ("host", "./a/b.txt", "a/b.txt"),
+    ("docker", "./a/b.txt", "a/b.txt"),
+    ("host", "ABSOLUTE", "ABSOLUTE"),
+])
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_gate_allowed_matrix_host_and_docker_context(parts, kind, context, spelling, expected):
+    # The docker context here drives a HostSandbox double: it proves the gate's
+    # verdict and handoff, not DockerSandbox. An in-worktree absolute path is
+    # allowed in the host context only, and is handed over as written.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "a").mkdir()
+    (wt / "a" / "b.txt").write_text("a\nb\n")
+    if spelling == "ABSOLUTE":
+        spelling = expected = str(wt / "a" / "b.txt")
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, spelling))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    assert result.status == "completed"
+    assert _firewall_denials(events) == []
+    assert box.tool_calls() == [(kind, handoff_args(kind, expected))]
+    assert not [e["result"] for e in _tool_events(events)][0].startswith("BLOCKED:")
+
+
+@pytest.mark.parametrize("context", ["host", "docker"])
+@pytest.mark.parametrize("path", [".git", ".git/config"])
+@pytest.mark.parametrize("kind", READ_PATH_KINDS)
+def test_gate_git_read_allowed_reaches_sandbox(parts, kind, path, context):
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / ".git").mkdir()
+    (wt / ".git" / "config").write_text("[core]\n")
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, path))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    assert _firewall_denials(events) == []
+    assert box.tool_calls() == [(kind, handoff_args(kind, path))]
+    assert not [e["result"] for e in _tool_events(events)][0].startswith("BLOCKED:")
+
+
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_gate_symlink_escape_refused_by_tool_after_allow(parts, kind):
+    # `link -> <dir outside the worktree>`: the gate sees a plain relative path,
+    # the tool's containment check refuses after resolving physically.
+    wt, registry, sandbox, transcript, tmp = parts
+    outside = tmp / "outside"
+    outside.mkdir()
+    (outside / "x").write_text("secret\n")
+    os.symlink(outside, wt / "link")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "link/x"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    assert text.startswith("ERROR: Path 'link/x' resolves outside the worktree")
+    assert (outside / "x").read_text() == "secret\n"
+    assert sorted(p.name for p in outside.iterdir()) == ["x"]
+
+
+@pytest.mark.parametrize("path", ["glink/pre-commit", "glink/../config"])
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_gate_symlink_into_git_write_refused_by_tool_after_allow(parts, kind, path):
+    # `glink -> .git/hooks`: lexically innocent, so the gate allows; the tool's
+    # writing guard refuses once it resolves the link. `glink/../config` is the
+    # spelling whose lexical collapse (`config`) differs from the physical one.
+    wt, registry, sandbox, transcript, tmp = parts
+    _make_git_dir(wt)
+    os.symlink(".git/hooks", wt / "glink")
+    config = (wt / ".git" / "config").read_bytes()
+    hooks = sorted(os.listdir(wt / ".git" / "hooks"))
+    entries = sorted(p.name for p in wt.iterdir())
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, path))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    assert text == f"ERROR: Writing inside .git/ is not allowed (got '{path}')."
+    assert (wt / ".git" / "config").read_bytes() == config
+    assert sorted(os.listdir(wt / ".git" / "hooks")) == hooks
+    assert sorted(p.name for p in wt.iterdir()) == entries
+
+
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_gate_final_symlink_refused_by_tool_after_allow(parts, kind):
+    # The in-worktree case: `link.txt -> real.txt` is refused by the no-follow
+    # open in the tool. An outside-target link is refused earlier by
+    # containment (see the symlink escape test) and never reaches O_NOFOLLOW.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "real.txt").write_text(_REAL_TEXT)
+    os.symlink("real.txt", wt / "link.txt")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "link.txt"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    assert text.startswith("ERROR: 'link.txt' is a symlink; writing through a symlink "
+                           "is not allowed even when its target is inside the worktree")
+    assert (wt / "real.txt").read_bytes() == _REAL_TEXT.encode()
+    assert os.path.islink(wt / "link.txt")
+    assert os.readlink(wt / "link.txt") == "real.txt"
+
+
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_gate_final_directory_symlink_refused_by_tool_after_allow(parts, kind):
+    # `dlink -> sub`: the two plain writers hit the symlink guard first; the
+    # four read-modify-write writers read first and fail on the file type, so
+    # the two groups do not share one text.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "sub").mkdir()
+    os.symlink("sub", wt / "dlink")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "dlink"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    if kind in _PLAIN_WRITERS:
+        assert text.startswith("ERROR: 'dlink' is a symlink; writing through a symlink")
+    else:
+        assert text.startswith("ERROR: cannot read 'dlink'")
+        assert text.endswith("is not a regular file (refusing FIFO/device/socket)")
+    assert os.path.islink(wt / "dlink")
+    assert list((wt / "sub").iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ["read_file", "grep"])
+def test_gate_readers_follow_in_worktree_final_symlink(parts, kind):
+    # Readers follow an in-worktree link by design; only writers refuse it.
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "real.txt").write_text(_REAL_TEXT)
+    os.symlink("real.txt", wt / "link.txt")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "link.txt"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    assert "xb" in text and not text.startswith("ERROR:")
+
+
+def _non_regular_expectation(kind, target):
+    """(prefix, suffix) of the tool text for `kind` aimed at a directory
+    (`adir`) or a FIFO (`fifo`)."""
+    if kind in _PLAIN_WRITERS:
+        if target == "fifo":
+            return "ERROR: 'fifo' is not a regular file (refusing FIFO/device/socket)", ""
+        verb = "write" if kind == "write_file" else "append to"
+        return f"ERROR: cannot {verb} 'adir': [Errno 21] Is a directory", ""
+    return f"ERROR: cannot read '{target}':", "is not a regular file (refusing FIFO/device/socket)"
+
+
+@pytest.mark.parametrize("target", ["adir", "fifo"])
+@pytest.mark.parametrize("kind", ["read_file", *WRITE_PATH_KINDS])
+def test_gate_non_regular_target_refused_by_tool_after_allow(parts, kind, target):
+    # grep is deliberately absent: grep on a FIFO blocks for its full 30 s
+    # timeout (spec section 6.3, a known gap tracked outside issue #139).
+    wt, registry, sandbox, transcript, tmp = parts
+    if target == "adir":
+        (wt / "adir").mkdir()
+    else:
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("os.mkfifo is unavailable")
+        os.mkfifo(wt / "fifo")
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, target))
+    result, events, provider = _gate_run_guarded(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    prefix, suffix = _non_regular_expectation(kind, target)
+    assert text.startswith(prefix) and text.endswith(suffix)
+    mode = os.lstat(wt / target).st_mode
+    assert (stat.S_ISDIR(mode) if target == "adir" else stat.S_ISFIFO(mode))
+
+
+def _big_text():
+    # 2,700,000 characters of two UTF-8 bytes each: 5,400,000 bytes. Under the
+    # 5 Mi character bound the gate enforces, over the 5 MiB byte limit the
+    # tools enforce.
+    return "\u00e9" * 2_700_000
+
+
+_WRITE_LIMIT_TAIL = "bytes, over the 5242880-byte write limit; nothing was written"
+
+
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_gate_oversize_bytes_refused_by_tool_after_allow(parts, kind):
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "real.txt").write_text(_REAL_TEXT)
+    big = _big_text()
+    args = file_args(kind, "new.txt" if kind == "write_file" else "real.txt", new=big)
+    box = _AllMethodsSandbox(wt)
+    result, events, provider = _gate_run(tmp, box, [[_call("c1", kind, args)]])
+    assert _firewall_denials(events) == []
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 1
+    text = results[0]
+    if kind == "apply_edits":
+        # The registry refuses the oversize input before the tool is reached.
+        assert box.tool_calls() == []
+        assert text.startswith("ERROR: bad arguments for apply_edits: input is ")
+        assert text.endswith("over the 2097152-byte limit.")
+    else:
+        assert [c[0] for c in box.tool_calls()] == [kind]
+        if kind == "write_file":
+            assert text.startswith("ERROR: content is 5400000 bytes, over the 5242880-byte write limit")
+        elif kind == "append_file":
+            assert text.startswith("ERROR: text is 5400000 bytes, over the 5242880-byte write limit")
+        else:
+            assert text.startswith("ERROR: result is ") and _WRITE_LIMIT_TAIL in text
+    assert (wt / "real.txt").read_text() == _REAL_TEXT
+    assert not (wt / "new.txt").exists()
+
+
+@pytest.mark.parametrize("kind", ["read_file", *_READ_MODIFY_WRITERS])
+def test_gate_read_cap_refused_by_tool_after_allow(parts, kind):
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "big.txt").write_bytes(b"a" * (5 * 1024 * 1024 + 10))
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, "big.txt"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, kind)
+    assert text.startswith("ERROR: cannot read 'big.txt':")
+    assert "over the 5242880-byte read limit" in text
+    assert (wt / "big.txt").stat().st_size == 5 * 1024 * 1024 + 10
+
+
+def test_gate_append_over_write_limit_refused_and_file_unchanged(parts):
+    wt, registry, sandbox, transcript, tmp = parts
+    (wt / "near.txt").write_bytes(b"a" * (5 * 1024 * 1024 - 5))
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", "append_file", file_args("append_file", "near.txt", new="0123456789"))
+    result, events, provider = _gate_run(tmp, box, [[call]])
+    text = _assert_tool_refused(box, events, "append_file")
+    assert text == "ERROR: result is 5242885 bytes, over the 5242880-byte write limit; nothing was written"
+    assert (wt / "near.txt").stat().st_size == 5 * 1024 * 1024 - 5
+
+
+@pytest.mark.parametrize("context", ["host", "docker"])
+@pytest.mark.parametrize("kind, path", [(k, ".GIT/config") for k in WRITE_PATH_KINDS]
+                         + [("write_file", ".Git/hooks/x")])
+def test_gate_case_variant_git_write_never_changes_real_git(parts, kind, path, context):
+    # Filesystem-sensitive: on a case-insensitive volume `.GIT` is the real
+    # `.git`. The gate denies the spelling before any sandbox method runs. The
+    # docker context only proves the policy verdict (a HostSandbox double
+    # stands in); it is not covered by Docker execution.
+    wt, registry, sandbox, transcript, tmp = parts
+    _make_git_dir(wt)
+    (tmp / "CaseProbe").write_text("x")
+    if not (tmp / "caseprobe").exists():
+        pytest.skip("case-sensitive volume")
+    config = (wt / ".git" / "config").read_bytes()
+    hooks = sorted(os.listdir(wt / ".git" / "hooks"))
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", kind, file_args(kind, path))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    assert box.tool_calls() == []
+    results = [e["result"] for e in _tool_events(events)]
+    assert len(results) == 1 and results[0].startswith("BLOCKED:")
+    denials = _firewall_denials(events)
+    assert len(denials) == 1
+    assert denials[0]["reason_code"] == "repo_metadata_target"
+    assert denials[0]["kind"] == kind
+    assert (wt / ".git" / "config").read_bytes() == config
+    assert sorted(os.listdir(wt / ".git" / "hooks")) == hooks
+
+
+@pytest.mark.parametrize("context", ["host", "docker"])
+def test_gate_option_like_path_allowed_and_handed_over(parts, context):
+    # `-delete` is a plain relative name to the gate and reaches the sandbox
+    # as written. The Docker `_rel` anchoring (`./-delete`) is pinned at unit
+    # level in tests/test_docker_sandbox.py; no Docker run here.
+    wt, registry, sandbox, transcript, tmp = parts
+    extra = {"policy_context": GATE_CTX} if context == "docker" else {}
+    box = _AllMethodsSandbox(wt)
+    call = _call("c1", "list_dir", file_args("list_dir", "-delete"))
+    result, events, provider = _gate_run(tmp, box, [[call]], **extra)
+    text = _assert_tool_refused(box, events, "list_dir")
+    assert box.tool_calls() == [("list_dir", handoff_args("list_dir", "-delete"))]
+    assert text.startswith("ERROR: cannot list '-delete':")
+    assert not (wt / "-delete").exists()
