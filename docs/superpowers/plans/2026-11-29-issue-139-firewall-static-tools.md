@@ -304,7 +304,7 @@ def test_is_git_component_is_case_insensitive_and_exact():
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_firewall_paths.py tests/test_firewall_policy.py tests/test_guardrails_paths.py tests/test_docker_sandbox.py tests/test_runner.py` (expect all pass).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect: `2743 passed, 9 skipped, 38 deselected` on a case-insensitive volume (host macOS). Inside the Linux worker container (case-sensitive) `test_case_variant_git_write_leaves_real_git_config_unchanged` skips, so expect one more skip: `2742 passed, 10 skipped, 38 deselected` (inferred, not run).
+   Expect: `2743 passed, 9 skipped, 38 deselected` on a case-insensitive volume (host macOS). Inside the Linux worker container (case-sensitive) expect `2738 passed, 14 skipped, 38 deselected` (the observed Linux baseline at 0.14.1 is 2737 passed, 14 skipped: the six cases of `test_case_variant_git_write_leaves_real_git_config_unchanged` skip there; this brief adds one passing test; computed, not run).
 If a count differs, report it; do not edit tests to make it match.
 `````
 
@@ -1006,7 +1006,7 @@ NEW:
    `python3 -m pytest -q -p no:cacheprovider tests/test_firewall_policy.py tests/test_firewall_gate.py tests/test_guardrails_paths.py tests/test_runner.py`
    Expect the three firewall/guardrail files to gain 100 net new cases (base 198, now 298; run them without test_runner.py to compare) and `test_mutating_tools_includes_every_tool_that_changes_a_file` to pass. Case-variant tests skip on a case-sensitive volume only where they already did at the base.
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect on the macOS host: `2842 passed, 9 skipped, 38 deselected` (base was 2742 passed, same skips). Inside the Linux container the skip count may differ by existing platform-conditional tests outside the touched files.
+   Expect on the macOS host: `2842 passed, 9 skipped, 38 deselected` (base was 2742 passed, same skips). Inside the Linux worker container (case-sensitive) expect `2837 passed, 14 skipped, 38 deselected` (the observed Linux baseline at 0.14.1 is 2737 passed, 14 skipped: the six cases of `test_case_variant_git_write_leaves_real_git_config_unchanged` skip there; this brief adds 100 passing cases and no skip; computed, not run).
 No test may FAIL; if a count differs, report it; do not edit production code or existing tests.
 `````
 
@@ -1373,7 +1373,7 @@ def test_gate_rejected_nul_call_contract(parts, field):
 1. Touched file: `python3 -m pytest -q -p no:cacheprovider tests/test_runner.py`
    Expect `306 passed` (252 existing + 54 new), both on a case-insensitive volume and inside the Linux worker container (case-sensitive). No new test skips on either: none uses symlinks, mkfifo or case-insensitivity.
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect `2896 passed, 9 skipped, 38 deselected` on a case-insensitive volume (baseline at the W1 tree was 2842 passed, 9 skipped, 38 deselected). Inside the Linux container expect the same 54 added to that environment's baseline (the 9 baseline skips are unrelated and may differ there).
+   Expect `2896 passed, 9 skipped, 38 deselected` on a case-insensitive volume (baseline at the W1 tree was 2842 passed, 9 skipped, 38 deselected). Inside the Linux worker container (case-sensitive) expect `2891 passed, 14 skipped, 38 deselected` (the Linux figure after W1 is 2837 passed, 14 skipped; this brief adds 54 passing cases and no skip; computed, not run).
 No test may FAIL; if a count differs, report it; do not edit production code or existing tests.
 `````
 
@@ -1851,7 +1851,7 @@ def test_gate_option_like_path_allowed_and_handed_over(parts, context):
 1. Touched file: `python3 -m pytest -q -p no:cacheprovider tests/test_runner.py`
    Expect `458 passed` (306 existing + 152 new) on a case-insensitive volume (macOS). Inside the Linux worker container (case-sensitive) expect `444 passed, 14 skipped`: the 14 cases of `test_gate_case_variant_git_write_never_changes_real_git` skip with "case-sensitive volume"; the FIFO cases run because os.mkfifo exists on Linux (they would skip only where it is missing).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect `3048 passed, 9 skipped, 38 deselected` on a case-insensitive volume (the W2a state was 2896 passed, 9 skipped, 38 deselected). Inside the Linux container expect that environment's own baseline plus 138 passed and 14 skipped (the 9 baseline skips are unrelated and may differ there).
+   Expect `3048 passed, 9 skipped, 38 deselected` on a case-insensitive volume (the W2a state was 2896 passed, 9 skipped, 38 deselected). Inside the Linux worker container (case-sensitive) expect `3029 passed, 28 skipped, 38 deselected` (the Linux figure after W2a is 2891 passed, 14 skipped; this brief adds 138 passing cases and 14 skips; computed, not run).
 No test may FAIL; if a count differs, report it; do not edit production code or existing tests.
 `````
 
