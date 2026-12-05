@@ -11,7 +11,7 @@ from .bounds import MAX_DETAIL_CHARS
 from .capabilities import ActionKind, Capability, FILE_TARGET_RULES
 from .errors import FirewallInternalError
 from .normalize import WRITE_KINDS, Normalization, canonicalize, duplicate_positions
-from .paths import TargetClass, normalize_path
+from .paths import TargetClass, is_git_component, normalize_path
 from .reasons import ReasonCode
 from .request import Rejection
 from .schema import (
@@ -121,7 +121,7 @@ def _deny_relative(rel: str, kind: ActionKind) -> Optional[PolicyDecision]:
         return PolicyDecision(
             Decision.DENY, ReasonCode.PATH_OUTSIDE_WORKSPACE, DETAIL_PATH_OUTSIDE_WORKSPACE
         )
-    if first_component is not None and first_component.lower() == ".git" and kind in WRITE_KINDS:
+    if first_component is not None and is_git_component(first_component) and kind in WRITE_KINDS:
         return PolicyDecision(
             Decision.DENY, ReasonCode.REPO_METADATA_TARGET, DETAIL_REPO_METADATA_TARGET
         )

@@ -44,10 +44,20 @@ def normalize_path(raw: str) -> NormalizedPath:
     return NormalizedPath(path=path, target=_target_class(kept, is_absolute))
 
 
+def is_git_component(part: str) -> bool:
+    """True when a single path component names the repository metadata
+    directory. The one statement of the rule: the comparison with '.git'
+    is case-insensitive, so '.GIT' and '.Git' match. A comparison only,
+    never a rewrite. `part` must be a `str` (None-safety is the caller's
+    job); a name that merely starts with '.git' (for example '.github')
+    does not match."""
+    return part.lower() == ".git"
+
+
 def _target_class(kept: list, is_absolute: bool) -> TargetClass:
     if is_absolute or (kept and kept[0] == ".."):
         return TargetClass.OUTSIDE
-    if kept and kept[0].lower() == ".git" and ".." not in kept:
+    if kept and is_git_component(kept[0]) and ".." not in kept:
         return TargetClass.REPO_METADATA
     if ".." in kept:
         return TargetClass.PARENT_REF

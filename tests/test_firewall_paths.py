@@ -7,7 +7,7 @@ import pytest
 
 from dirtywork.firewall import bounds
 from dirtywork.firewall.capabilities import ActionKind, Capability
-from dirtywork.firewall.paths import NormalizedPath, TargetClass, normalize_path
+from dirtywork.firewall.paths import NormalizedPath, TargetClass, is_git_component, normalize_path
 from dirtywork.firewall.schema import (
     CanonicalAction,
     ReadFileArgs,
@@ -147,3 +147,10 @@ def test_target_class_vocabulary_pin():
         "repo_metadata",
         "workspace",
     ]
+
+
+def test_is_git_component_is_case_insensitive_and_exact():
+    for name in (".git", ".GIT", ".Git", ".gIt"):
+        assert is_git_component(name) is True
+    for name in ("", ".", "..", "git", ".github", ".gitx", "x.git", ".git ", ".gi"):
+        assert is_git_component(name) is False

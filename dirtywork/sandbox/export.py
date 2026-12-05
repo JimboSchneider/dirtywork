@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..firewall.paths import is_git_component
 from ..osfs import open_nofollow
 from ..workspace import MAX_FILES_CHANGED
 from . import RunArtifacts, SandboxError, docker_args, docker_cli, lifecycle
@@ -47,7 +48,7 @@ def parse_git_entries(output: bytes) -> list[str]:
         token = chunk.decode("utf-8", errors="replace")
         if token.startswith("/work/"):
             last_component = token.rsplit("/", 1)[-1]
-            if last_component.lower() == ".git":
+            if is_git_component(last_component):
                 entries.append(token)
     return entries
 
@@ -233,7 +234,7 @@ def extract_validated(stream, dest: Path, *, max_files: int, max_bytes: int) -> 
                     raise ExportError(
                         f"export archive contains an invalid path component in '{name}'"
                     )
-                if any(p.lower() == ".git" for p in parts):
+                if any(is_git_component(p) for p in parts):
                     raise ExportError(f"export archive contains a .git-named entry '{name}'")
 
                 target_path = dest / name
