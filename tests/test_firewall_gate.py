@@ -14,8 +14,10 @@ import pytest
 from dirtywork import toolspec
 from dirtywork.builtin_tools import default_registry
 from dirtywork.firewall import ActionRequest, PolicyContext, decide
+from dirtywork.firewall.bounds import MAX_PATH_CHARS, MAX_STRING_CHARS
+from dirtywork.firewall.capabilities import BASE_CAPABILITIES, ActionKind
 from dirtywork.firewall.errors import FirewallInternalError
-from dirtywork.firewall.normalize import canonicalize
+from dirtywork.firewall.normalize import FIELD_TABLE, canonicalize
 from dirtywork.firewall.reasons import ReasonCode
 from dirtywork.firewall.schema import FirewallEvent
 from dirtywork.providers import ToolCall
@@ -30,6 +32,8 @@ from dirtywork.firewall_gate import (
     execution_args,
     policy_context_for,
 )
+
+from .firewall_cases import PATH_KINDS, WRITE_PATH_KINDS, file_args
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -480,3 +484,149 @@ def test_subprocess_import_isolation_for_firewall_package_still_passes():
         env={"PYTHONPATH": str(_REPO_ROOT), "PATH": os.environ.get("PATH", "")},
     )
     assert proc.returncode == 0
+
+
+# --- issue #139: the nine static and file tools take the common gate path -----
+
+
+def test_registry_kinds_field_table_and_capabilities_agree():
+    kinds = {k.value for k in ActionKind}
+    assert set(default_registry().names()) == kinds
+    assert {k.value for k in FIELD_TABLE} == kinds
+    assert {k.value for k in BASE_CAPABILITIES} == kinds
+    assert set(FIELD_TABLE) == set(BASE_CAPABILITIES) == set(ActionKind)
+    # The registry's own schemas name the path-bearing tools independently of
+    # the field table that tests/firewall_cases.py derives PATH_KINDS from.
+    schema_path_kinds = {
+        s["function"]["name"] for s in default_registry().schemas()
+        if "path" in s["function"]["parameters"]["properties"]
+    }
+    assert schema_path_kinds == set(PATH_KINDS)
+
+
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_oversize_char_content_denied_for_every_writer(kind):
+    # The gate counts characters (MAX_STRING_CHARS); the tool counts bytes
+    # (MAX_WRITE_BYTES). One character over the bound is denied at the gate.
+    assert MAX_STRING_CHARS == 5 * 1024 * 1024
+    args = file_args(kind, "a.txt", new="a" * (MAX_STRING_CHARS + 1))
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        outcome = _outcome_for(kind, args, ctx=ctx)
+        assert outcome.policy.decision.value == "deny", (ctx.mode, kind)
+        assert outcome.policy.reason_code is ReasonCode.STRING_TOO_LONG, (ctx.mode, kind)
+        assert outcome.event.to_dict()["reason_class"] == "bounds"
+
+
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_multibyte_content_under_char_bound_allowed_at_gate(kind):
+    # 2,700,000 two-byte characters: under the character bound, over the
+    # 5 MiB write-byte limit. The gate allows; the tool refuses afterwards.
+    text = "\u00e9" * 2_700_000
+    assert len(text) < MAX_STRING_CHARS < len(text.encode("utf-8"))
+    args = file_args(kind, "a.txt", new=text)
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        outcome = _outcome_for(kind, args, ctx=ctx)
+        assert outcome.policy.decision.value == "allow", (ctx.mode, kind)
+
+
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_oversize_path_denied_for_every_path_kind(kind):
+    assert MAX_PATH_CHARS == 4096
+    outcome = _outcome_for(kind, file_args(kind, "a" * (MAX_PATH_CHARS + 1)))
+    assert outcome.policy.decision.value == "deny"
+    assert outcome.policy.reason_code is ReasonCode.STRING_TOO_LONG
+
+
+def _execute_call_sites(source):
+    """Every `<expr>.execute(...)` call in `source`, as (call, ancestors) with
+    ancestors listed from the call's parent outwards. Matches `ast.Call` nodes
+    only, so comments and docstrings are ignored."""
+    tree = ast.parse(source)
+    parents = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    sites = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "execute":
+            chain = []
+            cur = node
+            while cur in parents:
+                cur = parents[cur]
+                chain.append(cur)
+            sites.append((node, chain))
+    return sites
+
+
+def _mentions_deny(test):
+    return any(isinstance(n, ast.Attribute) and n.attr == "DENY" for n in ast.walk(test))
+
+
+def _gate_shape_problems(call, chain):
+    """Reasons `call` does not look like the gated dispatch: not inside a
+    function that also calls decide_turn, not after that call, or not in the
+    else branch of an if/elif whose test mentions Decision.DENY."""
+    problems = []
+    func = next((a for a in chain if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef))), None)
+    gate_lines = []
+    if func is not None:
+        gate_lines = [
+            n.lineno for n in ast.walk(func)
+            if isinstance(n, ast.Call) and (
+                (isinstance(n.func, ast.Name) and n.func.id == "decide_turn")
+                or (isinstance(n.func, ast.Attribute) and n.func.attr == "decide_turn"))
+        ]
+    if not gate_lines:
+        problems.append("no decide_turn call in the enclosing function")
+    elif min(gate_lines) > call.lineno:
+        problems.append("execute precedes decide_turn")
+    nodes = [call] + list(chain)
+    in_else = any(
+        isinstance(anc, ast.If) and nodes[i] in anc.orelse and _mentions_deny(anc.test)
+        for i, anc in enumerate(nodes[1:])
+    )
+    if not in_else:
+        problems.append("not in the else branch of a Decision.DENY test")
+    return problems
+
+
+def test_runner_is_only_caller_of_registry_execute():
+    # An architectural heuristic, not the proof that dispatch stays gated.
+    # Limits: it does not see a second dispatch under another method name, a
+    # direct `sandbox.read_file(...)` call, getattr or alias dispatch, or the
+    # harness calls (change-guard fingerprint, drain_notices, verify command).
+    # Enforcement is proved by the Runner-level forced-deny test.
+    found = []
+    for path in sorted((_REPO_ROOT / "dirtywork").rglob("*.py")):
+        for call, chain in _execute_call_sites(path.read_text()):
+            found.append((path.relative_to(_REPO_ROOT).as_posix(), call, chain))
+    assert [f[0] for f in found] == ["dirtywork/runner.py"], [f[0] for f in found]
+    _, call, chain = found[0]
+    assert _gate_shape_problems(call, chain) == []
+
+
+def test_execute_call_site_walker_flags_misplaced_calls():
+    gated = (
+        "def run(self):\n"
+        "    outcomes = decide_turn(calls)\n"
+        "    if truncated:\n"
+        "        pass\n"
+        "    elif outcome.policy.decision is Decision.DENY:\n"
+        "        pass\n"
+        "    else:\n"
+        "        self.registry.execute(name, args)\n"
+    )
+    ungated = {
+        "no gate": "def run(self):\n    self.registry.execute(n, a)\n",
+        "deny branch": gated.replace("Decision.DENY:\n        pass\n    else:\n        self.registry", "Decision.DENY:\n        self.registry"),
+        "wrong test": gated.replace("Decision.DENY", "Decision.ALLOW"),
+        "before gate": gated.replace("    outcomes = decide_turn(calls)\n", "    self.registry.execute(n, a)\n")
+        + "    decide_turn(calls)\n",
+        "other function": gated + "\ndef other(self):\n    self.registry.execute(n, a)\n",
+    }
+    sites = _execute_call_sites(gated)
+    assert len(sites) == 1
+    assert _gate_shape_problems(*sites[0]) == []
+    for label, source in ungated.items():
+        problems = [p for site in _execute_call_sites(source) for p in _gate_shape_problems(*site)]
+        assert problems, label

@@ -14,7 +14,7 @@ from dataclasses import replace
 import pytest
 
 from dirtywork.firewall.bounds import MAX_DETAIL_CHARS
-from dirtywork.firewall.capabilities import ActionKind, Capability
+from dirtywork.firewall.capabilities import BASE_CAPABILITIES, ActionKind, Capability
 from dirtywork.firewall.errors import FirewallInternalError
 from dirtywork.firewall.normalize import canonicalize
 from dirtywork.firewall.policy import (
@@ -36,6 +36,14 @@ from dirtywork.firewall.schema import (
     action_identity,
 )
 from dirtywork.firewall.shell import SHELL_RULES
+
+from .firewall_cases import (
+    PATH_KINDS,
+    READ_PATH_KINDS,
+    WRITE_PATH_KINDS,
+    file_args,
+    handoff_args,
+)
 
 
 def _req(tool, arguments, call_id="call_1", turn=1, batch_index=0, batch_size=1):
@@ -116,27 +124,14 @@ def test_policy_context_all_slash_root_is_rejected():
 
 # --- group 2 (file-target rules) --------------------------------------------
 
-_PATH_KIND_ARGS = {
-    "read_file": lambda p: {"path": p},
-    "write_file": lambda p: {"path": p, "content": "x"},
-    "append_file": lambda p: {"path": p, "text": "x"},
-    "edit_file": lambda p: {"path": p, "old_string": "a", "new_string": "b"},
-    "apply_edits": lambda p: {"path": p, "edits": [{"old": "a", "new": "b"}]},
-    "insert_before": lambda p: {"path": p, "anchor": "a", "text": "b"},
-    "insert_after": lambda p: {"path": p, "anchor": "a", "text": "b"},
-    "list_dir": lambda p: {"path": p},
-    "grep": lambda p: {"pattern": "x", "path": p},
-}
-
-
-@pytest.mark.parametrize("kind", sorted(_PATH_KIND_ARGS))
+@pytest.mark.parametrize("kind", PATH_KINDS)
 def test_benign_relative_path_allowed_for_every_path_kind(kind):
     # No option-like rule any more (decision reversed): a plain relative
     # path -- including one that used to be flagged as option-like, such as
     # a leading "-" -- ALLOWs for every path-bearing ActionKind, in both
     # modes, so kind coverage is preserved (spec §4).
     for ctx in (_ctx_host("/wt"), _ctx_docker()):
-        action = _action(kind, _PATH_KIND_ARGS[kind]("src/thing.py"))
+        action = _action(kind, file_args(kind, "src/thing.py"))
         v = evaluate(action, ctx)
         assert v.policy.decision is Decision.ALLOW
         assert v.action is action
@@ -1008,16 +1003,11 @@ def test_internal_error_detail_with_no_event_suffix_stays_bounded(monkeypatch):
     assert len(outcome.policy.detail) <= MAX_DETAIL_CHARS
 
 
-_CASE_WRITE_KINDS = (
-    "write_file", "append_file", "edit_file", "apply_edits", "insert_before", "insert_after",
-)
-
-
-@pytest.mark.parametrize("kind", _CASE_WRITE_KINDS)
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
 @pytest.mark.parametrize("path", [".GIT/config", ".Git/hooks/x"])
 def test_case_variant_git_write_denied_both_modes_with_unfolded_path(kind, path):
     for ctx in (_ctx_host("/wt"), _ctx_docker()):
-        args = _PATH_KIND_ARGS[kind](path)
+        args = file_args(kind, path)
         v = evaluate(_action(kind, args), ctx)
         assert v.policy.decision is Decision.DENY, (ctx.mode, kind, path)
         assert v.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
@@ -1041,13 +1031,131 @@ def test_case_variant_git_write_via_host_root_alias_denied():
 @pytest.mark.parametrize("path", [".GIT/config", ".Git/hooks/x", ".git/config"])
 def test_case_variant_git_reads_allowed_both_modes(path):
     for ctx in (_ctx_host("/wt"), _ctx_docker()):
-        for kind in ("read_file", "list_dir", "grep"):
-            v = evaluate(_action(kind, _PATH_KIND_ARGS[kind](path)), ctx)
+        for kind in READ_PATH_KINDS:
+            v = evaluate(_action(kind, file_args(kind, path)), ctx)
             assert v.policy.decision is Decision.ALLOW, (ctx.mode, kind, path)
 
 
 @pytest.mark.parametrize("path", [".github/x", ".gitignore", ".gitattributes", ".GitHub/x"])
 def test_dotgit_prefixed_names_stay_writable_both_modes(path):
     for ctx in (_ctx_host("/wt"), _ctx_docker()):
-        v = evaluate(_action("write_file", {"path": path, "content": "x"}), ctx)
+        v = evaluate(_action("write_file", file_args("write_file", path)), ctx)
         assert v.policy.decision is Decision.ALLOW, (ctx.mode, path)
+
+
+# --- issue #139: the nine static and file tools through the file-target rules --
+
+_MODES = ("host", "docker")
+
+
+def _ctx_for(mode):
+    return _ctx_host("/wt") if mode == "host" else _ctx_docker()
+
+
+def test_shared_kind_sets_match_the_spec_names():
+    # The one hand-typed copy of the nine names (spec issue #139 section 5);
+    # tests/firewall_cases.py derives its sets from the production tables.
+    nine = {
+        "read_file", "list_dir", "grep", "write_file", "append_file", "edit_file",
+        "apply_edits", "insert_before", "insert_after",
+    }
+    assert set(PATH_KINDS) == nine
+    assert set(READ_PATH_KINDS) == {"read_file", "list_dir", "grep"}
+    assert set(WRITE_PATH_KINDS) == nine - set(READ_PATH_KINDS)
+    for kind in PATH_KINDS:
+        write = kind in WRITE_PATH_KINDS
+        expected = Capability.WORKSPACE_WRITE if write else Capability.WORKSPACE_READ
+        assert BASE_CAPABILITIES[ActionKind(kind)] == frozenset({expected}), kind
+        assert file_args(kind, "p")["path"] == "p", kind
+        assert "p" in handoff_args(kind, "p"), kind
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_path_kind_deny_for_every_kind_outside(kind, mode):
+    ctx = _ctx_for(mode)
+    args = file_args(kind, "../x")
+    v = evaluate(_action(kind, args), ctx)
+    assert v.policy.decision is Decision.DENY
+    assert v.policy.reason_code is ReasonCode.PATH_OUTSIDE_WORKSPACE
+    assert v.policy.detail == DETAIL_PATH_OUTSIDE_WORKSPACE
+    assert Capability.HOST_FS in v.action.capabilities
+    assert BASE_CAPABILITIES[ActionKind(kind)] <= v.action.capabilities
+    outcome = decide(_req(kind, args), ctx)
+    assert outcome.policy.decision is Decision.DENY
+    assert outcome.policy.reason_code is ReasonCode.PATH_OUTSIDE_WORKSPACE
+    fields = outcome.event.to_dict()
+    assert fields["reason_class"] == "authority"
+    assert "host_fs" in fields["capabilities"]
+    assert fields["kind"] == kind
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_git_write_deny_for_every_write_kind(kind, mode):
+    ctx = _ctx_for(mode)
+    args = file_args(kind, ".git/config")
+    v = evaluate(_action(kind, args), ctx)
+    assert v.policy.decision is Decision.DENY
+    assert v.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
+    assert v.policy.detail == DETAIL_REPO_METADATA_TARGET
+    assert Capability.REPO_CONTROL in v.action.capabilities
+    assert Capability.WORKSPACE_WRITE in v.action.capabilities
+    assert Capability.HOST_FS not in v.action.capabilities
+    outcome = decide(_req(kind, args), ctx)
+    assert outcome.policy.reason_code is ReasonCode.REPO_METADATA_TARGET
+    fields = outcome.event.to_dict()
+    assert fields["reason_class"] == "authority"
+    assert "repo_control" in fields["capabilities"]
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("path", [".git/config", ".git"])
+@pytest.mark.parametrize("kind", READ_PATH_KINDS)
+def test_git_read_allowed_for_read_kinds(kind, path, mode):
+    action = _action(kind, file_args(kind, path))
+    v = evaluate(action, _ctx_for(mode))
+    assert v.policy.decision is Decision.ALLOW
+    assert v.action is action
+    assert Capability.REPO_CONTROL not in v.action.capabilities
+
+
+@pytest.mark.parametrize("path", [".git.", ".git ", ".git\u200c/config", ".git\u200c"])
+@pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
+def test_git_lookalike_names_stay_allowed_for_every_write_kind(kind, path):
+    # Sibling entries on APFS, not aliases of `.git`: the case fold must not
+    # grow into a general normalizer. HFS+ and NTFS aliasing is not claimed.
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        v = evaluate(_action(kind, file_args(kind, path)), ctx)
+        assert v.policy.decision is Decision.ALLOW, (ctx.mode, kind, path)
+
+
+@pytest.mark.parametrize("kind", PATH_KINDS)
+def test_lexical_strictness_pinned(kind):
+    # Spec issue #139 section 4 items 2 to 4: the gate is lexical, so it is
+    # stricter than a resolving tool. Each denial below was legal for the
+    # legacy tool.
+    write = kind in WRITE_PATH_KINDS
+    # A path that leaves the worktree and re-enters it by name.
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        for path in ("../wt/f.txt", "sub/../../wt/f.txt", "a/../../x"):
+            v = evaluate(_action(kind, file_args(kind, path)), ctx)
+            assert v.policy.decision is Decision.DENY, (ctx.mode, path)
+            assert v.policy.reason_code is ReasonCode.PATH_OUTSIDE_WORKSPACE, (ctx.mode, path)
+    # `..` over a symlink, expressed lexically: collapsed by normpath, so a
+    # write sees `.git/x` and a read sees an ordinary path.
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        v = evaluate(_action(kind, file_args(kind, "a/../.git/x")), ctx)
+        if write:
+            assert v.policy.decision is Decision.DENY, ctx.mode
+            assert v.policy.reason_code is ReasonCode.REPO_METADATA_TARGET, ctx.mode
+        else:
+            assert v.policy.decision is Decision.ALLOW, ctx.mode
+    # An absolute path through an alias root: only the two given roots count.
+    roots = _ctx_host("/wt", "/real/wt")
+    for path in ("/wt/f.txt", "/real/wt/f.txt"):
+        assert evaluate(_action(kind, file_args(kind, path)), roots).policy.decision is Decision.ALLOW, path
+    v = evaluate(_action(kind, file_args(kind, "/alias/wt/f.txt")), roots)
+    assert v.policy.decision is Decision.DENY
+    assert v.policy.reason_code is ReasonCode.PATH_OUTSIDE_WORKSPACE
+    assert Capability.HOST_FS in v.action.capabilities
