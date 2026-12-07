@@ -1056,6 +1056,29 @@ def test_build_system_prompt_no_context(tmp_path: Path):
     assert "Repository conventions" not in p
 
 
+def test_build_system_prompt_path_rule_gives_the_relative_form(tmp_path: Path):
+    # issue #225: the rule must show the relative form, in both sandbox modes.
+    for root in ("/work", tmp_path):
+        p = build_system_prompt(root, None)
+        assert "Paths are relative to" not in p
+        assert "with no leading slash" in p
+        assert f"`src/app.py`, not `{root}/src/app.py`" in p
+        assert "take paths relative to the working directory" in p
+        assert "`.` is the working directory itself" in p
+
+
+def test_build_system_prompt_path_rule_names_every_path_taking_file_tool():
+    from dirtywork.builtin_tools import default_registry
+    expected = [s["function"]["name"] for s in default_registry().schemas()
+                if "path" in s["function"]["parameters"]["properties"]]
+    lines = [ln for ln in build_system_prompt("/work", None).splitlines()
+             if ln.startswith("- File tools (")]
+    assert len(lines) == 1
+    line = lines[0]
+    named = line[len("- File tools ("):line.index(")")].split(", ")
+    assert named == expected
+
+
 def test_main_bad_repo_exits_2(tmp_path: Path, capsys):
     rc = main(["run", "--repo", str(tmp_path / "nope"), "do things"])
     assert rc == 2

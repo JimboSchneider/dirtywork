@@ -95,7 +95,7 @@ Complete the task, then reply with a plain-text summary of what you changed and 
 Rules:
 - Use edit_file, apply_edits (several exact replacements in one file at once), insert_before, insert_after, write_file or append_file for ALL file changes. Never modify files via bash (no sed -i, no echo redirects, no heredocs).
 - A file too large for one reply: write_file the first part, then append_file each following part. append_file adds your text to the END of an existing file with nothing inserted between, so include a leading newline when the file does not end with one.
-- Paths are relative to {display_root}.
+- File tools (read_file, write_file, append_file, edit_file, apply_edits, insert_before, insert_after, list_dir, grep) take paths relative to the working directory, with no leading slash: `src/app.py`, not `{display_root}/src/app.py`; `.` is the working directory itself.
 - Explore before editing: use list_dir, grep, and read_file to understand the code first.
 - Verify your work: run the repo's tests or build via bash before declaring the task complete.
 {commit_rule}
