@@ -1,6 +1,6 @@
 # dirtywork MCP server: a local stdio server for the worker — implementation plan
 
-> **For agentic workers:** this plan is executed by the released `dirtywork` with a local worker model, per the repository's dogfood rule. Each worker brief is one task. Claude generates each brief from a dry run on a scratch clone, reviews the produced branch byte for byte, and writes the docs. Verbatim brief text is NOT in this plan yet: it is added to this file in each milestone's own docs PR, after that milestone's dry run (section "Briefs" below says why).
+> **For agentic workers:** this plan is executed by the released `dirtywork` with a local worker model, per the repository's dogfood rule. Each worker brief is one task. Claude generates each brief from a dry run on a scratch clone, reviews the produced branch byte for byte, and writes the docs. M1's verbatim briefs are in this plan (added on 2026-12-08 in M1's docs PR, after a stacked dry run at base `6903a10`). M2 to M7 remain outlines: their verbatim brief text is added to this file in each milestone's own docs PR, after that milestone's dry run (section "Briefs" below says why).
 
 **Goal:** ship `dirtywork mcp`, a stdio MCP server behind an optional `dirtywork[mcp]` extra, so an MCP-capable orchestrator can start, follow, cancel and review local-worker runs with the same contract and receipts as the CLI, without loosening containment.
 
@@ -8,7 +8,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-issue-112-mcp-server-design.md`
 
-**Base commit:** `f272abe` (`main`, release 0.14.1), as read on 2026-12-04. `main` moved to `7f9b712` later that day (PR #220 and PR #221: `tests/test_runner.py` and ledgers only). Every later brief re-pins its own base and counts at its dry run. This plan was amended on 2026-12-08 after the review of PR #223 and a second review round; the line numbers those amendments cite were read at `4b80db6`.
+**Base commit:** `f272abe` (`main`, release 0.14.1), as read on 2026-12-04. `main` moved to `7f9b712` later that day (PR #220 and PR #221: `tests/test_runner.py` and ledgers only). M1's six briefs were dry-run on base `6903a10` (`main` on 2026-12-08, release 0.14.1; see "M1: CLI groundwork"). Every later brief re-pins its own base and counts at its dry run. This plan was amended on 2026-12-08 after the review of PR #223 and a second review round; the line numbers those amendments cite were read at `4b80db6`.
 
 ## Global Constraints
 
@@ -33,7 +33,8 @@
 
 - Released dirtywork through `pipx run --spec 'dirtywork==<latest>'`. Check PyPI for the current release at run time; the spec was written against 0.14.1.
 - Model `qwen/qwen3.6-35b-a3b` on Bionic 1.2.3 with the Splash 1.7.3 engine, served at `http://localhost:1234/v1`, as in the issue #139 plan. Confirm at run time that the server is up and what it lists.
-- Docker sandbox. M1 is stdlib only and uses the usual pytest image, `dirtywork-worker-pytest:0.13` (`FROM ghcr.io/jimboschneider/dirtywork-worker:0.13` plus `python3-pytest`, per "Derived images" in `docker/README.md`).
+- Docker sandbox. M1 is stdlib only and uses the usual pytest image, `dirtywork-worker-pytest:0.14` (the image the issue #225 run used; an earlier version of this plan said 0.13). It is the maintained worker image plus `python3-pytest`, per "Derived images" in `docker/README.md`.
+- Release for M1: 0.14.1, unless PyPI has a newer one at run time. 0.14.1 lacks the issue #225 path rule (that fix is on `main`, unreleased, and Jim ruled on 2026-12-08 that no release precedes the M1 runs), which is why every M1 brief carries a line telling the worker to use paths relative to the working directory with no leading slash. Reasoning is off for M1: `--reasoning-effort none --max-tokens 16384`.
 - **From M2 on**, the verify gate must run SDK tests inside the worker container, which has no network and no `mcp` package. A derived image with the extra installed is a prerequisite, per issue #212. The maintained image has apt `python3` and `python3-venv` but no `python3-pip` in its apt list, so whether pip can run in the build is unknown until M2 builds it (spec section 6). Name and tag of that image: to be fixed in M2.
 - Start the sampler first, in the background: `tools/soak_sampler.sh <csv> &` (it blocks in the foreground).
 
@@ -43,13 +44,14 @@
 pipx run --spec 'dirtywork==<latest>' dirtywork run "$(cat brief-112-<id>.txt)" \
   --repo /Users/jimschneider/repos/dirtywork \
   [--branch-from @<previous slug>] \
-  --model qwen/qwen3.6-35b-a3b --base-url http://localhost:1234/v1 --max-tokens 16384 \
+  --model qwen/qwen3.6-35b-a3b --base-url http://localhost:1234/v1 \
+  --reasoning-effort none --max-tokens 16384 \
   --sandbox docker --image <worker image for this milestone> \
   --verify "python3 -m pytest -q -p no:cacheprovider" --verify-rounds 2 \
   --max-turns 60 --timeout 1800
 ```
 
-Write each brief's text to `brief-112-<id>.txt` first. Confirm the flag spellings against `dirtywork run --help` for the release in use; the recipe follows the issue #139 plan and has not been re-run for this feature. The `--base-url` line is needed only if the local server is not the default endpoint. For M2 onward the image is the derived image with the extra; for M1 it is `dirtywork-worker-pytest:0.13`.
+Write each brief's text to `brief-112-<id>.txt` first. Confirm the flag spellings against `dirtywork run --help` for the release in use; the recipe follows the issue #139 plan and has not been re-run for this feature. The `--base-url` line is needed only if the local server is not the default endpoint. For M2 onward the image is the derived image with the extra; for M1 it is `dirtywork-worker-pytest:0.14`. The M1 run commands are written out under "M1: CLI groundwork", section "Run".
 
 ## Run order and bases
 
@@ -57,8 +59,8 @@ Dependencies are exactly the issue lines (spec section 5).
 
 | Milestone | Issue | Needs | Base for the worker run |
 |-----------|-------|-------|-------------------------|
-| M0 | issue #210 | none | docs only (this PR) |
-| M1 | issue #211 | issue #210 | `main` for M1-W1; M1-W2 to M1-W5 stacked in one chain (see M1) |
+| M0 | issue #210 | none | docs only (PR #223) |
+| M1 | issue #211 | issue #210 | `main` for M1-W1; then M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, each with `--branch-from @<previous slug>`, six briefs in one stack (see M1) |
 | M2 | issue #212 | issue #211 | `main` after M1 merged |
 | M3 | issue #213 | issue #211, issue #212 | `main` after M1 and M2 merged |
 | M4 | issue #214 | issue #211, issue #212 | `main` after M1, M2 and the M3 policy briefs (M3-W1, M3-W3) merged; see below |
@@ -66,7 +68,7 @@ Dependencies are exactly the issue lines (spec section 5).
 | M6 | issue #216 | issue #212, issue #215 | `main` after M2 and M5 merged |
 | M7 | issue #217 | issue #211 to issue #216 | `main` after all merged |
 
-Side by side: none by default. Issue #214 depends only on issue #211 and issue #212, but M4-W1 applies the recorded-repo allowlist check, and that code is written in M3-W1 and wired to the server's launch arguments in M3-W3. So M4-W1 runs after those two briefs merge (spec section 10, question 1). M4 does not wait for M3's live run unless Jim says so. Do not run two worker runs at once on one local model server unless free RAM and the other run's state have been checked (a past contention incident produced junk output with a silent `completed`). The server's cap guards against the same thing, which is why spec section 4.5 makes it count launches still in preflight and reserve under a lock. M5 and M6 are sequential (M6 needs M5). Inside M1, the five briefs run as one stack (see M1).
+Side by side: none by default. Issue #214 depends only on issue #211 and issue #212, but M4-W1 applies the recorded-repo allowlist check, and that code is written in M3-W1 and wired to the server's launch arguments in M3-W3. So M4-W1 runs after those two briefs merge (spec section 10, question 1). M4 does not wait for M3's live run unless Jim says so. Do not run two worker runs at once on one local model server unless free RAM and the other run's state have been checked (a past contention incident produced junk output with a silent `completed`). The server's cap guards against the same thing, which is why spec section 4.5 makes it count launches still in preflight and reserve under a lock. M5 and M6 are sequential (M6 needs M5). Inside M1, the six briefs run as one stack (see M1).
 
 Each PR merges in order after review and a green host suite. Stacked PRs: merge the first, retarget the next to `main`, then the next, per the stacked-PR recipe of the issue #137 notes. Never merge a PR or cut a release without Jim's explicit per-action go-ahead. Before any `--branch-from` run, `git status` must be empty and every asset must be committed.
 
@@ -80,30 +82,3998 @@ Each PR merges in order after review and a green host suite. Stacked PRs: merge 
 
 ## Briefs
 
-**Why no verbatim brief text yet.** The house plan reproduces each brief verbatim from a dry run. Here that is impossible for most milestones: M2 to M7 change code that does not exist until M1 and M2 merge, and line numbers, symbol names and pair counts move with every merge (the issue #139 docs already cite pre-W0b line numbers). So every milestone below is a table of proposed briefs. Each milestone's own docs PR replaces its outline with verbatim brief text: dry-run on a scratch clone of then-current `main`, generate the brief from the same edit pairs, replay it byte for byte, put line numbers next to anchors. Counts, line numbers and file lists below are proposals marked "unverified" where they are not read from the checkout.
+**Why M2 to M7 have no verbatim brief text yet.** The house plan reproduces each brief verbatim from a dry run. Here that was impossible for M2 to M7, which change code that does not exist until M1 and M2 merge, and line numbers, symbol names and pair counts move with every merge (the issue #139 docs already cite pre-W0b line numbers). So M2 to M7 below are tables of proposed briefs. M1 had its verbatim briefs added on 2026-12-08. Each of the other milestones' own docs PR replaces its outline with verbatim brief text: dry-run on a scratch clone of then-current `main`, generate the brief from the same edit pairs, replay it byte for byte, put line numbers next to anchors. Counts, line numbers and file lists below are proposals marked "unverified" where they are not read from the checkout.
 
-File names below are real only where they come from the grounding reports at `f272abe`: `dirtywork/__main__.py` (`_execute`, `_write_run_json_start`, `_emit_result`, `_fail_setup`, `_fail_run`, `_add_run_flags`), `dirtywork/review.py` (`effective_run_status`, `review_eligible`, `start_review`, `record_verdict`), `dirtywork/runs.py` (`cmd_list`, `cmd_verdict`), `dirtywork/dashboard_data.py` (`RunStore.review_action`), `dirtywork/rundir.py` (`write_run_json`, `update_run_json`, `run_dir_for`), `dirtywork/resume.py` (`pid_alive`, `resolve_run_dir`), `dirtywork/runner.py` (`Runner.run`), `dirtywork/sandbox/docker.py` (`DockerSandbox`), `dirtywork/contract/machine-contract.md`, `dirtywork/contract/SKILL.md`, `dirtywork/contract/__init__.py` (`render_skill`, `dispatch`). Existing test files for these modules, checked by their import lines at `f272abe`: `tests/test_main.py` (`dirtywork.__main__`), `tests/test_contract.py` (`dirtywork.__main__`, `dirtywork.contract`), `tests/test_review_status.py` (`dirtywork.review`), `tests/test_review_timer.py` and `tests/test_runs.py` (`dirtywork.runs`, `dirtywork.rundir`), `tests/test_dashboard.py` (`RunStore`), `tests/test_rundir.py`, `tests/test_resume.py`, `tests/test_runner.py`, `tests/test_docker_sandbox.py` (`DockerSandbox`). Brief ids: M1 uses W1 to W5 in dependency order; M2 starts at W0 for infrastructure. "New" means the file does not exist at `f272abe`.
+M1's file lists further below come from the dry run at `6903a10`, not from `f272abe`. File names below are real only where they come from the grounding reports at `f272abe`: `dirtywork/__main__.py` (`_execute`, `_write_run_json_start`, `_emit_result`, `_fail_setup`, `_fail_run`, `_add_run_flags`), `dirtywork/review.py` (`effective_run_status`, `review_eligible`, `start_review`, `record_verdict`), `dirtywork/runs.py` (`cmd_list`, `cmd_verdict`), `dirtywork/dashboard_data.py` (`RunStore.review_action`), `dirtywork/rundir.py` (`write_run_json`, `update_run_json`, `run_dir_for`), `dirtywork/resume.py` (`pid_alive`, `resolve_run_dir`), `dirtywork/runner.py` (`Runner.run`), `dirtywork/sandbox/docker.py` (`DockerSandbox`), `dirtywork/contract/machine-contract.md`, `dirtywork/contract/SKILL.md`, `dirtywork/contract/__init__.py` (`render_skill`, `dispatch`). Existing test files for these modules, checked by their import lines at `f272abe`: `tests/test_main.py` (`dirtywork.__main__`), `tests/test_contract.py` (`dirtywork.__main__`, `dirtywork.contract`), `tests/test_review_status.py` (`dirtywork.review`), `tests/test_review_timer.py` and `tests/test_runs.py` (`dirtywork.runs`, `dirtywork.rundir`), `tests/test_dashboard.py` (`RunStore`), `tests/test_rundir.py`, `tests/test_resume.py`, `tests/test_runner.py`, `tests/test_docker_sandbox.py` (`DockerSandbox`). Brief ids: M1 uses W1 to W4, W5a and W5b in dependency order; M2 starts at W0 for infrastructure. "New" means the file does not exist at `f272abe`.
 
 ### M1: CLI groundwork (issue #211)
 
-Fullest split; order is a proposal (spec section 9). Edit-pair counts are unknown until a dry run.
+M1 gives anything outside the run process (the MCP server, the dashboard, a script) a stable way to learn a run's identity, get its final result, cancel it, and apply the same review rules as the CLI. It is stdlib only. The authority on its scope and acceptance is the body of issue #211 as Jim rewrote it on 2026-12-08. His rulings of that day are recorded in spec section 10. The choices the dry run made that Jim has not ruled on are spec D17 onward; they are proposals, the briefs implement them, and Jim may override any of them. Those that depart from the letter of a ruling or of issue #211:
 
-| Id | Goal | Files touched | Tests it adds | Issue acceptance it proves | Size (unverified) | Claude writes after |
-|----|------|---------------|---------------|----------------------------|-------------------|---------------------|
-| M1-W1 | One status reader and shared verdict rules. `runs list` goes through `effective_run_status`; the timer, no-overwrite and eligibility checks move into `record_verdict`; `RunStore.review_action` calls the shared rules. Define what a dead run reports (status string or the `inactive` activity value; spec section 10, question 6). The pid-reuse guard waits on spec section 10, question 7. | `dirtywork/review.py`, `dirtywork/runs.py`, `dirtywork/dashboard_data.py`, `tests/test_runs.py` | Verdict refusals for no timer, a second different verdict, a still-running run; `runs list --json` with a dead `host_pid`; existing dashboard tests (`tests/test_dashboard.py`) unchanged; the three `tests/test_runs.py` verdict tests that pin the old no-timer behaviour (`test_cmd_verdict_records_fields`, `test_cmd_verdict_missing_ended_leaves_time_to_verdict_none`, `test_cmd_verdict_naive_ended_timestamp_assumes_utc`) change; re-check `tests/test_review_timer.py` | `runs verdict` refusals; dashboard behaves as before; `runs list --json` shows a dead run as not running | medium, about 15 pairs | machine-contract text on list status and verdict (`machine-contract.md` lines 53-57), `docs/operating.md` lines 95 and 128-132, `dirtywork/contract/SKILL.md` lines 94-98 and 120-122, all of which describe `--review-seconds` without a timer; whether that path survives is open (spec section 10, question 12) |
-| M1-W2 | Note without a verdict. Add the command (proposed `runs note <slug> <text>`, spec D1). Which of the shared rules apply to a note alone is unknown (spec section 10, question 13). It writes `run.json` only. | `dirtywork/__main__.py` (runs parser), `dirtywork/runs.py`, `dirtywork/review.py` | Note recorded alone; refused on a superseded run only if the dry run or Jim confirms that rule (no source states it); nothing outside `run.json` changes | A note can be recorded without a verdict | small, about 8 pairs. Needs M1-W1 | contract text for the note command |
-| M1-W3 | Run-info file. `--run-info-file PATH` on `run` and `resume` (added where `_add_run_flags` is shared, or per parser; the dry run decides), written atomically right after `_write_run_json_start`. Fields `{slug, run_dir, transcript, worktree, branch, host_pid}`. | `dirtywork/__main__.py` | File exists before the first model turn on `run` and on `resume`; includes `host_pid`; atomic write (no partial file) | Run-info file acceptance | small, about 8 pairs | contract text for the flag |
-| M1-W4 | Result file. `--result-file PATH` receives the stdout JSON and the exit code, atomically, on the three emit paths (normal end, `_fail_setup`, `_fail_run`). Preflight exit 2 prints no JSON today; the brief fixes what the file holds there (spec section 10, question 5). On a preflight failure raised inside `main` (exit 2) the file must exist and hold the exit code: the server's launch states read it (spec section 4.5). Question 5 settles what else it holds, not whether it exists. An argument-parsing exit 2 happens inside `parse_args` before the flag is known and leaves no file (the server reads it as `launch_failed`). | `dirtywork/__main__.py` | Byte equality with stdout, plus exit code, for completed, failed, interrupted and preflight-error runs; one case through `run_once`, where stdout is redirected, so the file write cannot depend on the real stdout; a preflight exit 2 raised inside `main`, with `--result-file`, leaves a file holding exit code 2 | Result file acceptance | medium, about 12 pairs. Stacked on M1-W3 (same function) | contract text for the flag |
-| M1-W5 | Signals. SIGTERM and SIGHUP handlers that work before `Runner.run`, during the loop, and after `runner.run()` returns: status `interrupted`, JSON and result file written, worktree intact, container and volume cleaned up. First settle by test the unknowns of spec section 6 (SIGINT inheritance, container exit when the host dies, exit code of an uncaught `KeyboardInterrupt`). What a signal does during preflight, before a slug exists, follows spec section 10, question 19; the brief waits for that answer. | `dirtywork/__main__.py`, `dirtywork/runner.py`; `dirtywork/sandbox/docker.py` only if the dry run shows it is needed (unverified) | SIGTERM before the loop and during the loop: status, JSON, no container left; handler restore on exit; a SIGHUP case; handlers installed only for signals the platform has (SIGHUP is Unix-only per Python's documentation, unchecked here; what cancel means on native Windows is unknown); handlers installed and restored per `main()` call, with a `run_once` test, because `dirtywork bench` calls `main()` in-process through `run_once` in `dirtywork/__main__.py`; the preflight-window tests (if question 19 places them here) are listed under this table | Signals acceptance | largest; split in two if the dry run shows more than about 25 pairs. Stacked on M1-W4 | contract text; note on the interrupt guarantee |
+- `runs list` prints the status the shared reader returns, so a record that says `running` whose transcript holds a complete end lists as that end status with activity `ended`, and a record with no status lists `unknown` (the ruling says "keep `status` as stored").
+- A SIGTERM or SIGHUP is held from the moment the slug exists until the sandbox has started, not only until `run.json` is written; a cancel waits for what runs in that window.
+- An error that ends the held window keeps its own outcome: a sandbox that fails to start ends `sandbox_error` and the run's own worktree and branch are removed, and any other error ends `model_error`; the held signal is dropped (the ruling says `interrupted` with the worktree preserved).
+- A preflight refusal while a signal is held still exits 2, and when the run directory cannot be created the run's own worktree and branch are removed.
+- Ctrl-C after `run.json` exists also ends the run `interrupted`, and before the sandbox has started it removes the worktree and branch the run owns (issue #211 names only SIGTERM and SIGHUP).
+- A signal that arrives while the run is already ending does not change the run's result.
+- A cancel before a slug still writes the result file (`{"exit_code": 143, "stdout": ""}`), and a cancel during a `--branch-from @<slug>` snapshot waits for the snapshot, whose commit stays.
+- The dashboard's 409 refusal texts change: the shared rule supplies them (status codes and what is written do not change).
+- M1-W5 is two briefs (M1-W5a and M1-W5b), six worker runs in all, not five.
 
-M1-W5 preflight-window tests, if question 19 places them here:
-- SIGTERM before `make_slug` creates nothing; a `--branch-from` snapshot commit is the stated exception.
-- Between worktree creation and `run.json` the owned worktree and branch are removed (a resume's is left alone).
-- Exit code not 2 and no JSON in both windows.
-- The result file is as question 5 settles.
-- A `docker pull` in progress is stopped by the handler itself, since it runs in its own session (spec section 6; whether it outlives the parent is not tested). The `docker start -ai` tether is not in its own session (spec section 4.5).
+Two more departures are gaps and not choices, spec D27 and D28; they are under "Known gaps and what was not verified" below.
 
-After all five: the existing stdout JSON contract tests must pass unchanged and no runtime dependency is added (acceptance of issue #211). Claude updates `dirtywork/contract/machine-contract.md` for the two flags, the note command and the changed verdict behaviour in the PR of the brief that changes each, as the "Claude writes after" column says. Bases (proposal): one stack. M1-W1 from `main`; M1-W2 to M1-W5 each stacked on the previous (`--branch-from @<slug>`), because W2 and W3 both edit `dirtywork/__main__.py`; merge the first, retarget the next to `main`, in order. M1's briefs wait for Jim's answer to spec section 10, question 4, and for the open M1 questions (5, 6, 12, 13, 16, 19 and 24, the M1 parts of 7, 17 and 23, and 20 and 21 only if Jim picks the CLI option).
+Choices the rulings do not cover, also proposals: a second `runs note` replaces the first; a SIGHUP before a slug exits 129; the result file has exactly the keys `exit_code` and `stdout`; the human list has a column `ACTIVITY_STATE` after `STATUS`. Where the dry run found something unknown or not verified, the dry-run record below says so and names the step that settles it.
+
+Deferred to M3 by the defaults Jim accepted, so in no M1 brief: the pid-reuse guard (question 7), the resume pin (question 17), launch-directory retention (question 20), counting shell-started runs (question 21), the result-file path in `run.json` (question 23) and the shared resume rule (question 24).
+
+#### Preconditions
+
+- The main checkout `/Users/jimschneider/repos/dirtywork` is fast-forwarded to the commit that holds this plan's M1 briefs, and `git status` is empty.
+- The model `qwen/qwen3.6-35b-a3b` is loaded on Bionic, served at `http://localhost:1234/v1`, and no other run or sweep is in progress.
+- The image `dirtywork-worker-pytest:0.14` exists (`docker image ls dirtywork-worker-pytest`).
+- PyPI latest was 0.14.1 when the dry run was recorded (2026-12-08). Check it before running; if a newer release exists, use it, say so in the ledger, and check whether it carries the issue #225 path rule (0.14.1 does not).
+- Never merge a PR or cut a release without Jim's explicit per-action go-ahead. Jim ruled on 2026-12-08 that no release precedes the M1 worker runs.
+- Before each stacked run (every brief after M1-W1), the previous run's worktree holds only that run's reviewed change. `--branch-from @<slug>` snapshots the previous run's worktree (as read in `_resolve_branch_from`, `dirtywork/__main__.py`), committing everything in it as a `wip:` commit on that run's branch, so undo the mutation spot-check and remove stray files first. The main checkout is not what is snapshotted; the brief files and the sampler CSV may sit untracked in it.
+
+#### Dry run
+
+Done on 2026-12-08 in a scratch clone at `/private/tmp/claude-501/s/578456875615/scratchpad/m1/dry` (branch `m1-dry`, tag `m1-dry-final`, never pushed), on base `6903a10` (`main`, release 0.14.1). Six stacked commits, one per brief. M1-W5 of the first outline became two briefs because as one brief it measured about 26 edit pairs plus about 900 lines of new test files. If the scratch files are gone, rebuild each state by replaying the brief on a clean export of its parent.
+
+Baseline at `6903a10`: host (macOS, Python 3.12.11, pytest 9.2.0) `3051 passed, 9 skipped, 38 deselected`; worker container (`dirtywork-worker-pytest:0.14`, Linux, Python 3.11.2, `--network none`) `3031 passed, 29 skipped, 38 deselected`.
+
+Each state was measured on its own fresh clone of that commit: full suite on the host and in the container, then the brief's touched test files in both, then "red", which is the brief's test files run on its parent's production code on the host. In the table "pairs" is edit pairs plus new files, and "touched files" is the touched test files in the container.
+
+| Brief | Dry-run commit | Parent | Pairs | Bytes | Host full suite | Container full suite | Touched files | Red on the parent |
+|-------|----------------|--------|-------|------:|-----------------|----------------------|---------------|-------------------|
+| M1-W1 | `472fc20` | `6903a10` | 14 (14 + 0) | 29496 | 3080 passed, 9 skipped, 38 deselected | 3060 passed, 29 skipped, 38 deselected | 232 passed | 25 failed, 207 passed |
+| M1-W2 | `a1f2f51` | `472fc20` | 10 (10 + 0) | 13114 | 3095 passed, 9 skipped, 38 deselected | 3075 passed, 29 skipped, 38 deselected | 236 passed | 15 failed, 221 passed |
+| M1-W3 | `c0bb7f2` | `a1f2f51` | 8 (7 + 1) | 14554 | 3102 passed, 9 skipped, 38 deselected | 3082 passed, 29 skipped, 38 deselected | 34 passed | 7 failed, 27 passed |
+| M1-W4 | `7c7e4fe` | `c0bb7f2` | 4 (3 + 1) | 16515 | 3119 passed, 9 skipped, 38 deselected | 3099 passed, 29 skipped, 38 deselected | 17 passed | 16 failed, 1 passed |
+| M1-W5a | `f5d2c23` | `7c7e4fe` | 4 (2 + 2) | 22045 | 3138 passed, 9 skipped, 38 deselected | 3118 passed, 29 skipped, 38 deselected | 42 passed, 2 skipped | 1 error |
+| M1-W5b | `c53a82d` | `f5d2c23` | 19 (16 + 3) | 54892 | 3185 passed, 9 skipped, 38 deselected | 3165 passed, 29 skipped, 38 deselected | 47 passed | 43 failed, 4 passed |
+
+M1-W5a's red result is one collection error: `tests/test_cancel.py` cannot be imported because `dirtywork.cancel` does not exist on the parent. The whole change `6903a10..c53a82d` touches 20 files; none is a doc.
+
+How the briefs were made: each brief was generated from its commit's diff by a generator and replayed onto a fresh export of its parent by a replay script (both in the scratchpad, not in the repository). All six replays were byte-identical to the dry-run commit. The generator asserts that each OLD block occurs exactly once in the file at the base and at its turn, that no block starts or ends on a blank line, and that no block holds a five-backtick fence or a tool-call marker. Neighbouring hunks of one file separated by at most 8 unchanged lines are folded into one pair. The generator and the replay were first checked on two merged changes (`f272abe`, PR #219, and `4586a61`, PR #205); both replayed byte-identical. Every brief carries one line that says to use paths relative to the working directory with no leading slash, exactly once (it reads "Use paths relative to the working directory, with no leading slash", followed by an example).
+
+Result-file validation, which Jim asked for on 2026-12-08: 13 real `python -m dirtywork run|resume` processes in host mode against a stub model server, then 35 more in Docker mode during the live checks. In every one that wrote a file, the file is one JSON object with exactly the keys `exit_code` and `stdout`; `stdout` encoded equals the bytes the process wrote to fd 1; `exit_code` equals the process exit status; a watcher polling the path never read a partial file. The cases were: completed (exit 0); failed with HTTP 500 from the model (exit 1, `model_error`); `--max-turns` reached (exit 1, `max_turns`); SIGTERM while blocked on the model (exit 1, `interrupted`); SIGTERM the moment the run-info file appears (exit 1, `interrupted`); a preflight exit 2 inside `main` (`{"exit_code": 2, "stdout": ""}`); an argparse error (exit 2, no file, by design); SIGTERM before a slug (exit 143, `{"exit_code": 143, "stdout": ""}`); resume with feedback; resume refused in preflight (exit 2, file with code 2). In the same runs the run-info file held the six fields `slug`, `run_dir`, `transcript`, `worktree`, `branch`, `host_pid`, `host_pid` equalled the child's pid, and the file was present when the first chat request reached the stub.
+
+Live check against a real Docker daemon (Docker 29.7.2, image `dirtywork-worker-pytest:0.14`, stub model server, no model loaded): SIGTERM the moment the run-info file appears and SIGTERM while blocked on the model, twice each, ended `interrupted` with the host worktree filled and clean, no container or volume left, about 1.7 s and about 1.06 s from signal to exit, and resume allowed; SIGTERM before a slug, twice, exited 143 with nothing created (0.008 s); variants (during the prep container, with the tether alive and the container `Created`, after the gate opened, after the worker wrote a file, and to the whole process group) ended `interrupted` with nothing left in Docker, except that a SIGTERM to the whole group during sandbox start ended `sandbox_error` with the worktree and branch removed, nothing left in Docker. The host-mode validation above and the first live check ran before the last fix round; the three cases re-checked at the final code (Ctrl-C during sandbox start, SIGTERM in the held window, SIGTERM blocked on the model) ran on production code identical to the tag. SIGHUP was not sent in the live check.
+
+Changes made after the first review of the stack, each in the final commits:
+
+1. A signal held while the held window ends in an error does not turn the error into `interrupted`. The error keeps its base outcome; for a sandbox that fails to start that is `sandbox_error` with the owned worktree and branch removed. Reason: in Docker mode the worktree is created with `--no-checkout`, and "interrupted with the worktree kept" would leave an empty shell that `resume` accepts. A Ctrl-C during Docker sandbox start was first seen to leave exactly that shell, and a real resume showed the worker every tracked file deleted.
+2. A run interrupted by Ctrl-C after `run.json` exists but before its sandbox started ends `interrupted` and removes the worktree and branch it owns (a resume's worktree is left alone). After the fix two re-checks showed `interrupted`, worktree and branch gone, and a real `dirtywork resume` exiting 2 with "worktree ... is missing; nothing to resume".
+3. `_fail_run` and `_fail_setup` record the outcome in `run.json` first, then write the stderr line through a helper that ignores `OSError`. Reading the final code narrowed the claim: the two stderr lines printed just before `run.json` is written are not guarded (see "Known gaps and what was not verified").
+4. The signal tests are three files, so that no new file is above 15 KB.
+5. Review-history comments were removed from the test files.
+
+How the stack was reviewed: three code readers, one architect and four critics produced 25 design findings (24 applied, 1 in part); each brief then had one implementer, one independent reviewer with mutation probes, one fixer and a second review. No blocker in any brief; one major (M1-W4: with `--result-file`, a process started with stdout closed crashed in the tee; fixed). The whole stack then had an acceptance audit sentence by sentence, a platform and brief-fit audit, and the result-file validation above. These are reports of the dry run's agents and probes; the tag was re-read afterwards, and 43 one-edit mutation runs and 21 probes were made on scratch clones of it (macOS host, Python 3.12.11).
+
+Known gaps and what was not verified:
+
+- Nothing was run on Windows. The signal test files carry a module-level skip there; `tests/test_run_info_file.py` and `tests/test_result_file.py` are not skipped (one real-process test in `tests/test_result_file.py` is POSIX-skipped). `os.replace` over a file another process holds open fails on Windows. M3's Windows work settles how `run_cancel` signals there (spec section 10, question 16); the advisory `windows-unit` job on each M1 code PR is the first place to see the rest (spec section 10, question 32).
+- "No container left behind" is proven in the suite only against a fake `DockerSandbox`. The live check above is the real-daemon evidence; a Docker-marked SIGTERM test is a follow-up (spec section 10, question 29).
+- A SIGTERM in the first 20 to 50 ms of the process (interpreter start, imports, argument parsing, before `main` installs the handlers) ends the process by the signal: the parent sees death by signal 15, with no result file and nothing created. From 50 ms on it exits 143 with the result file. The window was measured once; the final-code review confirmed the mechanism, not the figure. M3's launcher must read "killed by the signal, no result file, no run-info file" as "nothing was created".
+- If the terminal has hung up, the two stderr lines `transcript:` and `worktree:` printed before `run.json` is written can fail; the `OSError` then leaves `main` with the worktree left, no `run.json` and no result file (shown by a probe that makes the write fail, not on a real pty). It is not worse than the base. A launcher that gives the child a file for stderr, as the MCP server will, is not affected unless the reader has gone. Whether to fix it in M1-W5b before the worker runs is spec section 10, question 34.
+- Ctrl-C during Docker sandbox start still leaves the volume `dw-<slug>-work` behind (present at the base; the name is recorded after the create call returns). A follow-up, in no brief (spec section 10, question 28).
+- A non-sandbox exception before the sandbox started in Docker mode (for example an unwritable `--run-info-file`) ends `model_error` with the never-checked-out worktree kept, and `resume` does not look at what a worktree holds. The general fix belongs in the resume preflight and bears on M3's `resume_start` (spec section 10, question 27).
+- Cancel latency in the held window is bounded by what runs there (Docker name check 10 s, `git worktree add`, 60 s per Docker call during sandbox start, resume seed 300 s). M3's cancel must wait at least that long before any SIGKILL, or clean up by the names in `run.json` (spec section 10, question 30).
+- A run-info or result file left by an earlier launch at the same path survives a launch that exits before writing (read in the code and reproduced by two reviewers; not re-run in the final check). No step is planned; M3's launcher uses a fresh launch directory per launch (spec D40).
+- Not tested, by reading only: `runs verdict --note` has no length limit; `record_verdict` does not check the verdict value (both callers whitelist it); `runs note <slug> ""` stores an empty note; a one-word note that starts with a dash needs `--` before it, except a negative number; a cancel before a slug prints nothing on stderr; no result file when an exception escapes `main` or on the last-resort path in `main`. The verdict-note limit is spec section 10, question 31; no step is planned for the rest.
+- The reported exit status 120 with a dead stdout at interpreter exit is a reviewer's report, not re-run. No step is planned.
+- The machine contract (`dirtywork/contract/machine-contract.md`), `docs/operating.md` and `dirtywork/contract/SKILL.md` describe the old behaviour until Claude writes the text named under each brief, in that brief's code PR. A known leftover: "eligible and not superseded" is still spelled inline at two dashboard projections in `dirtywork/dashboard_data.py` (a parity test ties them) and "running and host alive" in `dirtywork/runs.py` and `dirtywork/resume.py`; the shared resume rule is spec section 10, question 24 (M3).
+
+#### Brief M1-W1
+
+Makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (reviewable, no existing verdict, not superseded by a resume, and a started review timer or an explicit valid `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard call it, and gives every `runs list` row its `status` and an `activity_state` from `effective_run_status`, with an `ACTIVITY_STATE` column in the table. It proves acceptance sentence 4 of issue #211 (`runs verdict` refusals; the dashboard behaves as before) and sentence 6 (`runs list --json` reports `activity_state: inactive` for a dead host while keeping the stored status; the human list shows inactivity).
+
+Files: `dirtywork/dashboard_data.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_review_timer.py`, `tests/test_runs.py`.
+
+- [x] Dry run done: commit `472fc20` on `6903a10`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract and doc text by Claude in the same PR: the `runs verdict` paragraph (replaces `dirtywork/contract/machine-contract.md` lines 53 to 57 as read at `f272abe`: a verdict needs a started timer or an explicit `--review-seconds`, with neither it exits 2 and writes nothing, `cleanup` follows the same rule, any existing verdict, an active or unknown run and a superseded run are refused, the dashboard applies the same checks and always needs its timer); a paragraph on `runs list --json`, which gives each run a `status` and an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended`, `unknown`) from the dashboard's reader, keeps `running` with `inactive` for a dead host without a terminal record, lists a record that says `running` but whose transcript holds a complete end as that end status, never rewrites `run.json`, and shows the value in an `ACTIVITY_STATE` column; and the lines that still describe `--review-seconds` without a timer in `docs/operating.md` (lines 95 and 128 to 132) and `dirtywork/contract/SKILL.md` (lines 94 to 98 and 120 to 122), line numbers as the earlier outline had them and to be re-read. Also stale after this brief, line numbers read at `6903a10` and to be re-read: `docs/operating.md` 355 to 357 (the `runs list` fields, without `activity_state`), `docs/transcript-schema.md` 383 and 389 to 396 (a verdict without a timer), `README.md` 212 to 214. Add the needle `activity_state` to the contract test (see "After all six").
+
+Save as `brief-112-m1-w1.txt` (29496 bytes, 14 pairs: 14 edits, 0 new files).
+
+<!-- brief m1-w1 -->
+```````text
+Issue #211, brief M1-W1. Today `runs list` prints the raw `run.json` status and `runs verdict` skips the review checks that the dashboard applies. This makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (the run is reviewable, it has no verdict yet, and it has a started review timer or an explicit `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard both call it, and gives every `runs list` row its `status` and a new `activity_state` from `effective_run_status`.
+
+Touch ONLY these files: `dirtywork/dashboard_data.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_review_timer.py`, `tests/test_runs.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/dashboard_data.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_review_timer.py`, `tests/test_runs.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/dashboard_data.py
+KIND: edit_file
+old is line 17 at the base.
+
+OLD:
+`````text
+from .review import start_review, record_verdict, effective_run_status, review_eligible
+`````
+
+NEW:
+`````text
+from .review import start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
+`````
+
+## PAIR 2
+FILE: dirtywork/dashboard_data.py
+KIND: edit_file
+old is lines 361-381 at the base; the nearest definition above the change is `review_action` (line 340), inside `RunStore` (line 298).
+
+OLD:
+`````text
+            end = self._transcript(directory)["end"]
+            status, activity = effective_run_status(data, end)
+            if not review_eligible(status, activity) or data.get("resumed_by"):
+                raise RuntimeError("This run is still running, unknown, or superseded; refresh to see its state.")
+            now = datetime.now(timezone.utc)
+            if action == "start":
+                try:
+                    updated = start_review(data, now, end=end)
+                except ValueError as e:
+                    raise RuntimeError(str(e)) from e
+            else:
+                if data.get("verdict"):
+                    if data["verdict"] == action:
+                        return self._detail(slug, now)
+                    raise RuntimeError("This run already has a verdict; refresh to see it.")
+                if not data.get("review_started_at"):
+                    raise RuntimeError("Start review before accepting or rejecting the run.")
+                try:
+                    updated = record_verdict(data, action, note or None, None, now)
+                except ValueError as e:
+                    raise RuntimeError(str(e)) from e
+`````
+
+NEW:
+`````text
+            end = self._transcript(directory)["end"]
+            now = datetime.now(timezone.utc)
+            try:
+                require_reviewable(data, end=end)
+                if action == "start":
+                    updated = start_review(data, now, end=end)
+                elif data.get("verdict") == action:
+                    # The browser repeated a request that already succeeded:
+                    # answer it again without a second write. Every other
+                    # request on a judged run is refused by record_verdict.
+                    updated = data
+                else:
+                    updated = record_verdict(data, action, note or None, None, now, end=end)
+            except ValueError as e:
+                raise RuntimeError(str(e)) from e
+`````
+
+## PAIR 3
+FILE: dirtywork/review.py
+KIND: edit_file
+old is lines 47-55 at the base; the nearest definition above the change is `effective_run_status` (line 46).
+
+OLD:
+`````text
+    """Return display status and activity without modifying stored metadata."""
+    if end is None and run_dir is not None:
+        end = _terminal_event(run_dir)
+    status = data.get("status")
+    status = status if isinstance(status, str) and status else "unknown"
+    if end and (status in ("running", "unknown")):
+        terminal_status = end.get("status")
+        status = (terminal_status if isinstance(terminal_status, str)
+                  and terminal_status and terminal_status != "running" else "ended")
+`````
+
+NEW:
+`````text
+    """Return display status and activity without modifying stored metadata."""
+    status = data.get("status")
+    status = status if isinstance(status, str) and status else "unknown"
+    if status in ("running", "unknown"):
+        # Only a run that still looks open needs the transcript's terminal
+        # record. An ended status never consults it, so `runs list` does not
+        # read every transcript in the store.
+        if end is None and run_dir is not None:
+            end = _terminal_event(run_dir)
+        if end:
+            terminal_status = end.get("status")
+            status = (terminal_status if isinstance(terminal_status, str)
+                      and terminal_status and terminal_status != "running" else "ended")
+`````
+
+## PAIR 4
+FILE: dirtywork/review.py
+KIND: edit_file
+old is lines 76-112 at the base; the nearest definition above the change is `start_review` (line 76).
+
+OLD:
+`````text
+def start_review(data, now, *, run_dir=None, end=None):
+    if data.get("resumed_by"):
+        raise ValueError("Run is superseded by a resumed run.")
+    if data.get("verdict"):
+        raise ValueError("Run already has a verdict.")
+    status, activity = effective_run_status(data, end, run_dir=run_dir)
+    if not review_eligible(status, activity):
+        raise ValueError("Wait for the worker to finish before starting review.")
+    if data.get("review_started_at") is not None:
+        if review_timestamp(data["review_started_at"]) > now:
+            raise ValueError("Review start is in the future.")
+        return dict(data)
+    return {**data, "review_started_at": now.isoformat()}
+
+
+def record_verdict(data, verdict, note, review_seconds, now):
+    data = dict(data)
+    source = data.get("review_seconds_source")
+    if review_seconds is not None:
+        try:
+            valid = not isinstance(review_seconds, bool) and review_seconds >= 0 and math.isfinite(review_seconds)
+        except (TypeError, OverflowError):
+            valid = False
+        if not valid:
+            raise ValueError("Review seconds must be a finite, non-negative number.")
+        source = "manual"
+    elif data.get("review_seconds") is not None:
+        review_seconds = data["review_seconds"]
+    elif data.get("review_started_at") is not None:
+        review_seconds = (now - review_timestamp(data["review_started_at"])).total_seconds()
+        if review_seconds < 0:
+            raise ValueError("Review start is in the future; supply --review-seconds to override.")
+        source = "timer"
+    data.update(verdict=verdict, note=note, verdict_at=now.isoformat(),
+                review_seconds=review_seconds, time_to_verdict_s=None)
+    if source:
+        data["review_seconds_source"] = source
+`````
+
+NEW:
+`````text
+def _require_no_verdict(data):
+    if data.get("verdict"):
+        raise ValueError("Run already has a verdict.")
+
+
+def require_reviewable(data, *, end=None, run_dir=None):
+    """Refuse a run that review cannot act on: superseded by a resume, or still
+    active or of unknown state. start_review and record_verdict both begin
+    here; the dashboard calls it before its retry shortcut."""
+    if data.get("resumed_by"):
+        raise ValueError("Run is superseded by a resumed run.")
+    status, activity = effective_run_status(data, end, run_dir=run_dir)
+    if not review_eligible(status, activity):
+        raise ValueError("Wait for the worker to finish before starting review.")
+
+
+def start_review(data, now, *, run_dir=None, end=None):
+    require_reviewable(data, end=end, run_dir=run_dir)
+    _require_no_verdict(data)
+    if data.get("review_started_at") is not None:
+        if review_timestamp(data["review_started_at"]) > now:
+            raise ValueError("Review start is in the future.")
+        return dict(data)
+    return {**data, "review_started_at": now.isoformat()}
+
+
+def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, end=None):
+    """Record a verdict. The ONE place the verdict rules live (issue #211): the
+    run must be reviewable, must not already have a verdict, and needs a
+    started review timer or an explicit valid duration, for every verdict,
+    `cleanup` included. `runs verdict` and the dashboard both call this."""
+    require_reviewable(data, end=end, run_dir=run_dir)
+    _require_no_verdict(data)
+    data = dict(data)
+    if review_seconds is not None:
+        try:
+            valid = not isinstance(review_seconds, bool) and review_seconds >= 0 and math.isfinite(review_seconds)
+        except (TypeError, OverflowError):
+            valid = False
+        if not valid:
+            raise ValueError("Review seconds must be a finite, non-negative number.")
+        source = "manual"
+    elif data.get("review_started_at") is not None:
+        review_seconds = (now - review_timestamp(data["review_started_at"])).total_seconds()
+        if review_seconds < 0:
+            raise ValueError("Review start is in the future; supply --review-seconds to override.")
+        source = "timer"
+    else:
+        raise ValueError("Start review before recording a verdict, or supply an explicit review duration.")
+    data.update(verdict=verdict, note=note, verdict_at=now.isoformat(),
+                review_seconds=review_seconds, review_seconds_source=source,
+                time_to_verdict_s=None)
+`````
+
+## PAIR 5
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 25-33 at the base.
+
+OLD:
+`````text
+from .review import start_review, record_verdict
+from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
+                      preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .sandbox import docker_args, docker_cli, export
+from .tools import is_timeout_result
+from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
+
+COLUMN_GAP = "  "
+LIST_COLUMNS = ("slug", "status", "started", "resumed", "branch", "worktree",
+`````
+
+NEW:
+`````text
+from .review import effective_run_status, record_verdict, start_review
+from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
+                      preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .sandbox import docker_args, docker_cli, export
+from .tools import is_timeout_result
+from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
+
+COLUMN_GAP = "  "
+LIST_COLUMNS = ("slug", "status", "activity_state", "started", "resumed", "branch", "worktree",
+`````
+
+## PAIR 6
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 173-182 at the base; the nearest definition above the change is `cmd_list` (line 163).
+
+OLD:
+`````text
+            rows.append({"slug": slug, "status": "?", "started": "?", "resumed": "?",
+                         "branch": "?", "worktree": "?", "container": "?", "volume": "?",
+                         "error": f"unreadable run.json: {e}"})
+            continue
+        present = _worktree_present(data.get("repo", ""), data.get("worktree", ""))
+        container_name = data.get("container")
+        volume_name = data.get("volume")
+        rows.append({
+            "slug": slug,
+            "status": data.get("status", "?"),
+`````
+
+NEW:
+`````text
+            rows.append({"slug": slug, "status": "?", "activity_state": "unknown", "started": "?", "resumed": "?",
+                         "branch": "?", "worktree": "?", "container": "?", "volume": "?",
+                         "error": f"unreadable run.json: {e}"})
+            continue
+        present = _worktree_present(data.get("repo", ""), data.get("worktree", ""))
+        container_name = data.get("container")
+        volume_name = data.get("volume")
+        status, activity_state = effective_run_status(data, run_dir=run_dir)
+        rows.append({
+            "slug": slug,
+            "status": status,
+            "activity_state": activity_state,
+`````
+
+## PAIR 7
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is line 797 at the base; the nearest definition above the change is `cmd_verdict` (line 790).
+
+OLD:
+`````text
+                current, args.verdict, args.note, args.review_seconds, now))
+`````
+
+NEW:
+`````text
+                current, args.verdict, args.note, args.review_seconds, now, run_dir=run_dir))
+`````
+
+## PAIR 8
+FILE: tests/test_dashboard.py
+KIND: edit_file
+old is line 785 at the base; the nearest definition above the change is `test_bundled_wopr_font_is_served` (line 781).
+
+OLD:
+`````text
+    assert body[:4] == b'\x00\x01\x00\x00'
+`````
+
+NEW:
+`````text
+    assert body[:4] == b'\x00\x01\x00\x00'
+
+
+def test_browser_verdict_refusals_come_from_the_shared_rule(tmp_path):
+    record(tmp_path, 'untimed', {'status': 'completed'})
+    record(tmp_path, 'judged', {'status': 'completed', 'verdict': 'accept',
+           'review_started_at': '2026-10-18T10:00:00Z'})
+    record(tmp_path, 'superseded', {'status': 'completed', 'verdict': 'accept', 'resumed_by': 'new'})
+    store = RunStore(tmp_path)
+    with pytest.raises(RuntimeError, match=r'^Start review before recording a verdict'):
+        store.review_action('untimed', 'accept')
+    with pytest.raises(RuntimeError, match=r'^Run already has a verdict\.$'):
+        store.review_action('judged', 'reject')
+    assert store.review_action('judged', 'accept')['verdict'] == 'accept'    # a retry is answered, not re-recorded
+    with pytest.raises(RuntimeError, match=r'^Run is superseded by a resumed run\.$'):
+        store.review_action('superseded', 'accept')                         # 409 even for a retry
+
+    def unreadable(slug, now):
+        raise ValueError('Invalid run slug.')
+
+    store._detail = unreadable
+    with pytest.raises(ValueError, match=r'^Invalid run slug\.$'):
+        store.review_action('judged', 'accept')                             # a retry's read error is a 400
+
+
+def test_browser_verdict_uses_the_terminal_record_like_review_start(tmp_path):
+    # stored `running`, host alive, but the transcript holds a complete run_end:
+    # start and accept must agree, which needs record_verdict to be given `end`.
+    path = record(tmp_path, 'ended', {'status': 'running', 'host_pid': os.getpid()},
+                  [{'event': 'run_end', 'status': 'completed'}])
+    store = RunStore(tmp_path)
+    assert store.review_action('ended', 'start')['review_in_progress']
+    assert store.review_action('ended', 'accept')['verdict'] == 'accept'
+    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+`````
+
+## PAIR 9
+FILE: tests/test_review_status.py
+KIND: edit_file
+old is lines 54-56 at the base; the nearest definition above the change is `test_symlink_transcript_is_not_terminal_evidence` (line 51).
+
+OLD:
+`````text
+    (tmp_path / "transcript.jsonl").symlink_to(target)
+    with pytest.raises(ValueError):
+        review.start_review({"status": "running"}, NOW, run_dir=tmp_path)
+`````
+
+NEW:
+`````text
+    (tmp_path / "transcript.jsonl").symlink_to(target)
+    with pytest.raises(ValueError):
+        review.start_review({"status": "running"}, NOW, run_dir=tmp_path)
+
+
+def test_status_reader_opens_the_transcript_only_for_an_open_run(tmp_path, monkeypatch):
+    reads = []
+    monkeypatch.setattr(review, "_terminal_event", lambda run_dir: reads.append(run_dir))
+    assert review.effective_run_status({"status": "completed"}, run_dir=tmp_path) == ("completed", "ended")
+    assert reads == []
+    assert review.effective_run_status({"status": "running"}, run_dir=tmp_path) == ("running", "unconfirmed")
+    assert reads == [tmp_path]
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_verdict_needs_a_timer_or_an_explicit_duration(verdict):
+    with pytest.raises(ValueError, match="Start review"):
+        review.record_verdict({"status": "completed"}, verdict, None, None, NOW)
+    with pytest.raises(ValueError, match="Start review"):    # a stored duration is neither a timer nor explicit
+        review.record_verdict(
+            {"status": "completed", "review_seconds": 7, "review_seconds_source": "manual"}, verdict, None, None, NOW)
+    manual = review.record_verdict({"status": "completed"}, verdict, None, 5, NOW)
+    assert (manual["verdict"], manual["review_seconds"], manual["review_seconds_source"]) == (verdict, 5, "manual")
+    timed = review.record_verdict(
+        {"status": "completed", "review_started_at": "2026-10-17T23:59:30Z"}, verdict, None, None, NOW)
+    assert (timed["review_seconds"], timed["review_seconds_source"]) == (30, "timer")
+
+
+@pytest.mark.parametrize("data,message", [
+    ({"status": "completed", "verdict": "accept"}, "already has a verdict"),
+    ({"status": "completed", "resumed_by": "new"}, "superseded"),
+    ({"status": "running", "host_pid": os.getpid()}, "finish"),
+    ({"status": "running"}, "finish"),
+    ({}, "finish"),
+])
+def test_verdict_refusals_live_in_the_shared_rule(data, message):
+    with pytest.raises(ValueError, match=message):
+        review.record_verdict(data, "accept", None, 1, NOW)
+
+
+def test_verdict_uses_terminal_evidence_like_review_start(tmp_path):
+    (tmp_path / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    data = {"status": "running", "host_pid": os.getpid()}
+    updated = review.record_verdict(data, "reject", None, 1, NOW, run_dir=tmp_path)
+    assert updated["verdict"] == "reject" and updated["status"] == "running"
+    assert review.record_verdict(data, "reject", None, 1, NOW, end={"event": "run_end"})["verdict"] == "reject"
+    assert "verdict" not in data
+
+
+def test_start_review_and_record_verdict_begin_with_the_one_shared_refusal(monkeypatch):
+    # red if start_review keeps its own inline copy of the checks
+    def probe(data, *, end=None, run_dir=None):
+        raise ValueError("probe: the shared refusal ran")
+
+    monkeypatch.setattr(review, "require_reviewable", probe)
+    with pytest.raises(ValueError, match="probe"):
+        review.start_review({"status": "completed"}, NOW)
+    with pytest.raises(ValueError, match="probe"):
+        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+`````
+
+## PAIR 10
+FILE: tests/test_review_timer.py
+KIND: edit_file
+old is lines 47-55 at the base; the nearest definition above the change is `test_repeated_start_does_not_reset_timer_and_repeated_verdict_preserves_duration` (line 47).
+
+OLD:
+`````text
+def test_repeated_start_does_not_reset_timer_and_repeated_verdict_preserves_duration(review_run):
+    directory, clock = review_run
+    assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
+    clock["now"] += timedelta(seconds=20)
+    assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
+    clock["now"] += timedelta(seconds=22)
+    assert runs.cmd_verdict(verdict()) == 0
+    clock["now"] += timedelta(seconds=120)
+    assert runs.cmd_verdict(verdict()) == 0
+`````
+
+NEW:
+`````text
+def test_repeated_start_does_not_reset_timer_and_second_verdict_is_refused(review_run):
+    directory, clock = review_run
+    assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
+    clock["now"] += timedelta(seconds=20)
+    assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
+    clock["now"] += timedelta(seconds=22)
+    assert runs.cmd_verdict(verdict()) == 0
+    saved = (directory / "run.json").read_bytes()
+    clock["now"] += timedelta(seconds=120)
+    assert runs.cmd_verdict(verdict()) == 2            # the same verdict again
+    assert runs.cmd_verdict(verdict(5)) == 2           # and with an explicit duration
+    assert (directory / "run.json").read_bytes() == saved
+`````
+
+## PAIR 11
+FILE: tests/test_runs.py
+KIND: edit_file
+old is line 12 at the base.
+
+OLD:
+`````text
+from dirtywork import rundir, runs
+`````
+
+NEW:
+`````text
+from dirtywork import review, rundir, runs
+`````
+
+## PAIR 12
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 858-860 at the base; the nearest definition above the change is `test_cmd_verdict_missing_ended_leaves_time_to_verdict_none` (line 856).
+
+OLD:
+`````text
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "running"})
+    rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="cleanup",
+                                             note=None, review_seconds=None))
+`````
+
+NEW:
+`````text
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="cleanup",
+                                             note=None, review_seconds=0))
+`````
+
+## PAIR 13
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 871-872 at the base; the nearest definition above the change is `test_cmd_verdict_naive_ended_timestamp_assumes_utc` (line 866).
+
+OLD:
+`````text
+    rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="accept",
+                                             note=None, review_seconds=None))
+`````
+
+NEW:
+`````text
+    rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="accept",
+                                             note=None, review_seconds=0))
+`````
+
+## PAIR 14
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 883-885 at the base; the nearest definition above the change is `test_cmd_verdict_unknown_slug_exits_2` (line 879).
+
+OLD:
+`````text
+                                             note=None, review_seconds=None))
+    assert rc == 2
+    assert "no such run" in capsys.readouterr().err
+`````
+
+NEW:
+`````text
+                                             note=None, review_seconds=None))
+    assert rc == 2
+    assert "no such run" in capsys.readouterr().err
+
+
+def _verdict_args(verdict="accept", seconds=None, note=None, slug="slug1"):
+    return argparse.Namespace(slug=slug, verdict=verdict, note=note, review_seconds=seconds)
+
+
+def _refused_unchanged(run_dir, args, capsys, needle):
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_verdict(args) == 2
+    assert needle in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_cmd_verdict_refuses_without_timer_or_explicit_seconds(tmp_path, monkeypatch, capsys, verdict):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    _refused_unchanged(run_dir, _verdict_args(verdict), capsys, "Start review")
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_cmd_verdict_accepts_a_started_timer_without_explicit_seconds(tmp_path, monkeypatch, capsys, verdict):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "review_started_at": "2026-08-16T00:00:00+00:00"})
+    assert runs.cmd_verdict(_verdict_args(verdict)) == 0
+    data = json.loads((run_dir / "run.json").read_text())
+    assert data["verdict"] == verdict
+    assert data["review_seconds_source"] == "timer" and data["review_seconds"] > 0
+
+
+@pytest.mark.parametrize("second", ["accept", "reject"])
+def test_cmd_verdict_refuses_any_existing_verdict(tmp_path, monkeypatch, capsys, second):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "verdict": "accept", "note": "first"})
+    _refused_unchanged(run_dir, _verdict_args(second, seconds=1), capsys, "already has a verdict")
+
+
+@pytest.mark.parametrize("data", [
+    {"status": "running"},                              # no host_pid: unconfirmed
+    {"status": "running", "host_pid": os.getpid()},     # still alive
+    {},                                                 # no status: unknown
+])
+def test_cmd_verdict_refuses_an_active_or_unknown_run(tmp_path, monkeypatch, capsys, data):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", data)
+    _refused_unchanged(run_dir, _verdict_args(seconds=1), capsys, "finish")
+
+
+def test_cmd_verdict_refuses_a_superseded_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed", "resumed_by": "newer-run"})
+    _refused_unchanged(run_dir, _verdict_args(seconds=1), capsys, "superseded")
+
+
+def test_cmd_verdict_accepts_a_dead_host_and_a_terminal_transcript(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(review, "pid_alive", lambda pid: pid == 7)
+    dead = _write_run(tmp_path / "runs", "slug1", {"status": "running", "host_pid": 4242})
+    assert runs.cmd_verdict(_verdict_args(seconds=1)) == 0
+    assert json.loads((dead / "run.json").read_text())["status"] == "running"   # never rewritten
+    ended = _write_run(tmp_path / "runs", "slug2", {"status": "running", "host_pid": 7})
+    (ended / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    assert runs.cmd_verdict(_verdict_args(seconds=1, slug="slug2")) == 0
+
+
+def _no_docker(monkeypatch):
+    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1))
+
+
+def _activity_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(review, "pid_alive", lambda pid: pid == 7)
+    _no_docker(monkeypatch)
+    root = tmp_path / "runs"
+    dead = _write_run(root, "a-dead", {"status": "running", "host_pid": 4242})
+    _write_run(root, "b-live", {"status": "running", "host_pid": 7})
+    _write_run(root, "c-nopid", {"status": "running"})
+    _write_run(root, "d-done", {"status": "completed"})
+    ended = _write_run(root, "e-ended", {"status": "running", "host_pid": 7})
+    (ended / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    _write_run(root, "f-nostatus", {})
+    (root / "g-broken").mkdir()
+    (root / "g-broken" / "run.json").write_text("{not json")
+    return dead
+
+
+def test_cmd_list_json_reports_activity_state_and_keeps_the_stored_status(tmp_path, monkeypatch, capsys):
+    dead = _activity_store(tmp_path, monkeypatch)
+    stored = {p.parent.name: p.read_bytes() for p in (tmp_path / "runs").glob("*/run.json")}
+    assert runs.cmd_list(argparse.Namespace(json=True)) == 0
+    rows = {r["slug"]: r for r in json.loads(capsys.readouterr().out)}
+    assert {slug: (r["status"], r["activity_state"]) for slug, r in rows.items()} == {
+        "a-dead": ("running", "inactive"),       # dead host, no terminal record: the stored status
+        "b-live": ("running", "running"),
+        "c-nopid": ("running", "unconfirmed"),
+        "d-done": ("completed", "ended"),
+        "e-ended": ("completed", "ended"),       # the transcript's run_end, as the dashboard shows it
+        "f-nostatus": ("unknown", "unknown"),
+        "g-broken": ("?", "unknown"),
+    }
+    # listing never rewrites a record, the dead run's `running` included
+    assert {p.parent.name: p.read_bytes() for p in (tmp_path / "runs").glob("*/run.json")} == stored
+    assert json.loads((dead / "run.json").read_text())["status"] == "running"
+
+
+def test_cmd_list_takes_status_and_activity_from_one_reader_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    _no_docker(monkeypatch)
+    _write_run(tmp_path / "runs", "only", {"status": "running"})
+    calls = []
+
+    def reader(data, end=None, *, run_dir=None):
+        calls.append(run_dir)
+        return "from-the-reader", "also-from-the-reader"
+
+    monkeypatch.setattr(runs, "effective_run_status", reader)
+    assert runs.cmd_list(argparse.Namespace(json=True)) == 0
+    row = json.loads(capsys.readouterr().out)[0]
+    assert (row["status"], row["activity_state"]) == ("from-the-reader", "also-from-the-reader")
+    assert calls == [tmp_path / "runs" / "only"]
+
+
+def test_cmd_list_table_shows_inactivity(tmp_path, monkeypatch, capsys):
+    _activity_store(tmp_path, monkeypatch)
+    assert runs.cmd_list(argparse.Namespace(json=False)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[:3] == ["SLUG", "STATUS", "ACTIVITY_STATE"]
+    assert next(l for l in lines if l.startswith("a-dead")).split()[1:3] == ["running", "inactive"]
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_review_timer.py tests/test_runs.py` (expect `232 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3060 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: the order of the two refusals in `start_review` and in `record_verdict` (reviewable is checked before "already has a verdict"; at the base `start_review` checked the verdict first, so a run that is both active and judged now gets "Wait for the worker to finish before starting review."). Choices a reviewer should know are not rulings: the status the list prints is the reader's, not always the stored one (two tests change if Jim reverses it); the dashboard's 409 texts change (three old messages become four); an unreadable `run.json` lists `?` with activity `unknown`. The reader opens a transcript only for a record that says `running` or has no status, and M3's count must not add its own skip.
+
+#### Brief M1-W2
+
+Adds `runs note <slug> <text>`: at most 2,000 characters, stored in the existing `note` field with no author metadata, no review timer needed, allowed on running and on superseded or resumed runs, refused once a verdict exists, and kept by a later verdict that brings no note. The dashboard's note path uses the same shared rule. It proves acceptance sentence 5 of issue #211.
+
+Files: `dirtywork/__main__.py`, `dirtywork/dashboard.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_runs.py`.
+
+- [x] Dry run done: commit `a1f2f51` on `472fc20`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W1.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract text by Claude in the same PR: a paragraph after the verdict paragraph. `runs note <slug> <text>` stores a note of at most 2,000 characters in `note` (exit 0); needs no timer; allowed on running, superseded and resumed runs; exits 2 without writing when the run has a verdict, the text is longer, or the run does not exist; a later verdict without `--note` keeps the note. Two sentences in it are dry-run choices that Jim has not ruled on and must be worded as such or left out until he does: a second note replaces the first, and an empty text is accepted and stores an empty note. Also stale after this brief: `docs/transcript-schema.md` 381 (the `note` row says it is written by a verdict), line number read at `6903a10` and to be re-read. Add the needle `runs note`.
+
+Save as `brief-112-m1-w2.txt` (13114 bytes, 10 pairs: 10 edits, 0 new files).
+
+<!-- brief m1-w2 -->
+```````text
+Issue #211, brief M1-W2. Adds `dirtywork runs note <slug> <text>`: a note recorded without a verdict. `record_note` and the one note-length rule `checked_note` (2,000 characters) live in `dirtywork/review.py`; the dashboard uses the same length rule, and a later verdict without a note keeps the note.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `dirtywork/dashboard.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_runs.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/__main__.py`, `dirtywork/dashboard.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_runs.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 1164 at the base; the nearest definition above the change is `_add_runs_parsers` (line 1126).
+
+OLD:
+`````text
+                           help="explicit review duration; overrides the review-start timer")
+`````
+
+NEW:
+`````text
+                           help="explicit review duration; overrides the review-start timer")
+    note_p = runs_sub.add_parser("note", help="record a note on a run without a verdict")
+    note_p.add_argument("slug")
+    note_p.add_argument("text", help="the note, at most 2,000 characters; replaces an earlier note")
+`````
+
+## PAIR 2
+FILE: dirtywork/dashboard.py
+KIND: edit_file
+old is line 14 at the base.
+
+OLD:
+`````text
+from .dashboard_data import RunStore
+`````
+
+NEW:
+`````text
+from .dashboard_data import RunStore
+from .review import checked_note
+`````
+
+## PAIR 3
+FILE: dirtywork/dashboard.py
+KIND: edit_file
+old is lines 120-122 at the base; the nearest definition above the change is `do_POST` (line 91), inside `DashboardHandler` (line 26).
+
+OLD:
+`````text
+                note = payload.get("note", "")
+                if not isinstance(note, str) or len(note) > 2000:
+                    raise ValueError("Review notes must be at most 2,000 characters.")
+`````
+
+NEW:
+`````text
+                note = checked_note(payload.get("note", ""))
+`````
+
+## PAIR 4
+FILE: dirtywork/review.py
+KIND: edit_file
+old is lines 129-137 at the base; the nearest definition above the change is `record_verdict` (line 106).
+
+OLD:
+`````text
+    data.update(verdict=verdict, note=note, verdict_at=now.isoformat(),
+                review_seconds=review_seconds, review_seconds_source=source,
+                time_to_verdict_s=None)
+    try:
+        ended = review_timestamp(data.get("ended"))
+        data["time_to_verdict_s"] = (now - ended).total_seconds()
+    except ValueError:
+        pass
+    return data
+`````
+
+NEW:
+`````text
+    data.update(verdict=verdict, note=data.get("note") if note is None else note,
+                verdict_at=now.isoformat(),
+                review_seconds=review_seconds, review_seconds_source=source,
+                time_to_verdict_s=None)
+    try:
+        ended = review_timestamp(data.get("ended"))
+        data["time_to_verdict_s"] = (now - ended).total_seconds()
+    except ValueError:
+        pass
+    return data
+
+
+MAX_NOTE_CHARS = 2000
+
+
+def checked_note(note):
+    """The one note-length rule: `runs note` and the dashboard's review notes."""
+    if not isinstance(note, str) or len(note) > MAX_NOTE_CHARS:
+        raise ValueError(f"Review notes must be at most {MAX_NOTE_CHARS:,} characters.")
+    return note
+
+
+def record_note(data, note):
+    """A note on its own (issue #211): no review timer, no eligibility rule,
+    allowed on running and on superseded or resumed runs; refused once a
+    verdict exists. A second note replaces the first."""
+    _require_no_verdict(data)
+    return {**data, "note": checked_note(note)}
+`````
+
+## PAIR 5
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is line 25 at the base.
+
+OLD:
+`````text
+from .review import effective_run_status, record_verdict, start_review
+`````
+
+NEW:
+`````text
+from .review import effective_run_status, record_note, record_verdict, start_review
+`````
+
+## PAIR 6
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 804-807 at the base; the nearest definition above the change is `cmd_snapshot` (line 807).
+
+OLD:
+`````text
+    return 0
+
+
+def cmd_snapshot(args) -> int:
+`````
+
+NEW:
+`````text
+    return 0
+
+
+def cmd_note(args) -> int:
+    """Record a note on its own; a later verdict keeps it unless it brings one."""
+    try:
+        run_dir, data = _open_run(args.slug)
+        rundir.update_run_json(run_dir, lambda current: record_note(current, args.text))
+    except (RunsError, OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"recorded note for '{args.slug}'")
+    return 0
+
+
+def cmd_snapshot(args) -> int:
+`````
+
+## PAIR 7
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is line 882 at the base; the nearest definition above the change is `dispatch` (line 867).
+
+OLD:
+`````text
+        "verdict": cmd_verdict,
+`````
+
+NEW:
+`````text
+        "verdict": cmd_verdict,
+        "note": cmd_note,
+`````
+
+## PAIR 8
+FILE: tests/test_dashboard.py
+KIND: edit_file
+old is line 818 at the base; the nearest definition above the change is `test_browser_verdict_uses_the_terminal_record_like_review_start` (line 810).
+
+OLD:
+`````text
+    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+`````
+
+NEW:
+`````text
+    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+
+
+def test_browser_verdict_without_a_note_keeps_a_standalone_note(tmp_path):
+    path = record(tmp_path, 'noted', {'status': 'completed', 'note': 'standalone'})
+    store = RunStore(tmp_path)
+    store.review_action('noted', 'start')
+    store.review_action('noted', 'accept', '')
+    assert json.loads((path / 'run.json').read_text())['note'] == 'standalone'
+
+
+def test_browser_note_limit_is_the_shared_rule(dashboard_http, monkeypatch):
+    # red if dashboard.py keeps its own inline length check
+    import dirtywork.dashboard as dashboard
+    server, root = dashboard_http
+    record(root, 'safe', {'status': 'completed'})
+
+    def probe(note):
+        raise ValueError('probe: the shared note rule ran')
+
+    monkeypatch.setattr(dashboard, 'checked_note', probe)
+    status, _, body = review_request(server, 'safe', 'start')
+    assert status == 400 and 'probe' in json.loads(body)['error']
+`````
+
+## PAIR 9
+FILE: tests/test_review_status.py
+KIND: edit_file
+old is line 112 at the base; the nearest definition above the change is `probe` (line 105), inside `test_start_review_and_record_verdict_begin_with_the_one_shared_refusal` (line 103).
+
+OLD:
+`````text
+        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+`````
+
+NEW:
+`````text
+        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+
+
+def test_note_rule_is_pure_and_refuses_a_judged_run():
+    data = {"status": "running"}
+    assert review.record_note(data, "x") == {"status": "running", "note": "x"}
+    assert data == {"status": "running"}
+    with pytest.raises(ValueError, match="already has a verdict"):
+        review.record_note({"status": "completed", "verdict": "reject"}, "x")
+    for bad in ("x" * 2001, None, 5):
+        with pytest.raises(ValueError, match="2,000"):
+            review.record_note(data, bad)
+
+
+def test_note_limit_message_states_the_constant(monkeypatch):
+    # red if the message keeps its own copy of the limit
+    monkeypatch.setattr(review, "MAX_NOTE_CHARS", 1234)
+    assert review.checked_note("x" * 1234) == "x" * 1234
+    with pytest.raises(ValueError, match="at most 1,234 characters"):
+        review.checked_note("x" * 1235)
+
+
+def test_verdict_without_a_note_keeps_the_existing_note():
+    data = {"status": "completed", "note": "standalone"}
+    assert review.record_verdict(data, "accept", None, 1, NOW)["note"] == "standalone"
+    assert review.record_verdict(data, "accept", "new", 1, NOW)["note"] == "new"
+    assert review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)["note"] is None
+`````
+
+## PAIR 10
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 950-953 at the base; the nearest definition above the change is `_no_docker` (line 953).
+
+OLD:
+`````text
+    assert runs.cmd_verdict(_verdict_args(seconds=1, slug="slug2")) == 0
+
+
+def _no_docker(monkeypatch):
+`````
+
+NEW:
+`````text
+    assert runs.cmd_verdict(_verdict_args(seconds=1, slug="slug2")) == 0
+
+
+def _note_args(text, slug="slug1"):
+    return argparse.Namespace(slug=slug, text=text)
+
+
+def test_cmd_note_records_a_note_without_timer_or_verdict(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("check the migration")) == 0
+    assert capsys.readouterr().out == "recorded note for 'slug1'\n"
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "completed", "note": "check the migration"}
+    assert sorted(p.name for p in run_dir.iterdir()) == [".run.json.lock", "run.json"]
+
+
+@pytest.mark.parametrize("data", [
+    {"status": "running", "host_pid": os.getpid()},
+    {"status": "completed", "resumed_by": "newer-run"},
+    {"status": "max_turns", "resumed_from": "older-run"},
+])
+def test_cmd_note_is_allowed_on_running_and_resumed_runs(tmp_path, monkeypatch, capsys, data):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", data)
+    assert runs.cmd_note(_note_args("n")) == 0
+    assert json.loads((run_dir / "run.json").read_text()) == {**data, "note": "n"}
+
+
+def test_cmd_note_refuses_a_run_with_a_verdict(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "verdict": "accept", "note": "first"})
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_note(_note_args("second")) == 2
+    assert "already has a verdict" in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+def test_cmd_note_length_limit_is_2000_characters(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("x" * 2000)) == 0
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_note(_note_args("x" * 2001)) == 2
+    assert "2,000" in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+def test_second_note_replaces_the_first(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("first")) == 0
+    assert runs.cmd_note(_note_args("second")) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == "second"
+
+
+@pytest.mark.parametrize("given,kept", [(None, "standalone"), ("with the verdict", "with the verdict")])
+def test_verdict_keeps_a_standalone_note_unless_it_brings_its_own(tmp_path, monkeypatch, capsys, given, kept):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("standalone")) == 0
+    assert runs.cmd_verdict(_verdict_args(seconds=1, note=given)) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == kept
+
+
+def test_runs_note_through_the_parser(tmp_path, monkeypatch, capsys):
+    from dirtywork.__main__ import main
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "running"})
+    assert main(["runs", "note", "slug1", "from the command line"]) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == "from the command line"
+    assert main(["runs", "note", "nope", "x"]) == 2
+    assert "no such run" in capsys.readouterr().err
+
+
+def _no_docker(monkeypatch):
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_runs.py` (expect `236 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3075 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: the help strings of `runs note` (`dirtywork/__main__.py`), which carry the literal "2,000" and "replaces an earlier note". The literal `2,000` sits beside the constant `MAX_NOTE_CHARS` because using the constant would need a new import in `dirtywork/__main__.py`. A note that starts with a dash needs `--` before it (argparse), except a negative number. `runs verdict --note` is not capped and an empty `runs verdict --note ""` replaces a standalone note with the empty string, while the dashboard's empty note keeps it; no test pins either.
+
+#### Brief M1-W3
+
+Adds `--run-info-file PATH` to `run` and `resume`. The file holds `{slug, run_dir, transcript, worktree, branch, host_pid}`, is written atomically through a new shared writer `write_json_atomic` in `dirtywork/rundir.py` (which `run.json` also uses), after `run.json` exists and before the sandbox is built, so it is present before the first model turn. An unwritable path fails the run with status `model_error`, exit 1. It proves acceptance sentence 1 of issue #211.
+
+Files: `dirtywork/__main__.py`, `dirtywork/rundir.py`, `tests/test_run_info_file.py` (new), `tests/test_rundir.py`.
+
+- [x] Dry run done: commit `c0bb7f2` on `a1f2f51`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W2.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract text by Claude in the same PR: one synopsis line after `--allow-commit` in the `run` block (`machine-contract.md` line 41 at `f272abe`) and a sentence below it: the file receives the six fields once `run.json` exists and before the first model turn, on `run` and `resume`, written atomically; if the path cannot be written the run ends `model_error`, exit 1 (in Docker mode the worktree is kept and was never checked out, a known gap). Add the needle `--run-info-file`. `dirtywork/contract/SKILL.md` gets the flag only after the parser has it, because `tests/test_contract.py` fails for a flag the parser lacks.
+
+Save as `brief-112-m1-w3.txt` (14554 bytes, 8 pairs: 7 edits, 1 new file).
+
+<!-- brief m1-w3 -->
+```````text
+Issue #211, brief M1-W3. `run` and `resume` take `--run-info-file PATH` and write `{slug, run_dir, transcript, worktree, branch, host_pid}` there once `run.json` exists, before the first model turn. The atomic JSON write moves out of `write_run_json` into one helper, `rundir.write_json_atomic`, which both use.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `dirtywork/rundir.py`, `tests/test_run_info_file.py`, `tests/test_rundir.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/__main__.py`, `dirtywork/rundir.py`, `tests/test_rundir.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given. New files (`tests/test_run_info_file.py`): write_file once each, with exactly the CONTENT below and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 32 at the base.
+
+OLD:
+`````text
+                     run_dir_for, write_run_json, update_run_json)
+`````
+
+NEW:
+`````text
+                     run_dir_for, write_json_atomic, write_run_json, update_run_json)
+`````
+
+## PAIR 2
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 553-556 at the base; the nearest definition above the change is `_emit_result` (line 556).
+
+OLD:
+`````text
+        pass
+
+
+def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: Path,
+`````
+
+NEW:
+`````text
+        pass
+
+
+def _write_run_info(path: Path, ctx: RunContext, *, run_dir: Path, transcript_path: Path) -> None:
+    """--run-info-file (issue #211): how a launcher learns which run it
+    started. Written once run.json exists. The values are converted exactly as
+    `_emit_result` and `_write_run_json_start` convert them, so the stdout
+    JSON, run.json and this file always agree."""
+    write_json_atomic(path, {
+        "slug": ctx.slug,
+        "run_dir": str(run_dir),
+        "transcript": str(transcript_path),
+        "worktree": str(ctx.worktree),
+        "branch": ctx.branch,
+        "host_pid": os.getpid(),
+    })
+
+
+def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: Path,
+`````
+
+## PAIR 3
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 926-927 at the base; the nearest definition above the change is `_execute` (line 901).
+
+OLD:
+`````text
+    runner = None
+    try:
+`````
+
+NEW:
+`````text
+    runner = None
+    try:
+        if args.run_info_file is not None:
+            _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
+                            transcript_path=transcript_path)
+`````
+
+## PAIR 4
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 1123 at the base; the nearest definition above the change is `_add_run_flags` (line 1055).
+
+OLD:
+`````text
+                        "(resume inherits this from the run it continues)")
+`````
+
+NEW:
+`````text
+                        "(resume inherits this from the run it continues)")
+    p.add_argument("--run-info-file", type=Path, default=None, metavar="PATH",
+                   help="write the run's identity (slug, run_dir, transcript, worktree, "
+                        "branch, host_pid) as JSON to PATH once run.json exists, before "
+                        "the first model turn; written atomically")
+`````
+
+## PAIR 5
+FILE: dirtywork/rundir.py
+KIND: edit_file
+old is lines 151-154 at the base; the nearest definition above the change is `write_run_json` (line 154).
+
+OLD:
+`````text
+        os.close(fd)
+
+
+def write_run_json(run_dir: Path, data: dict, *, expected_signature=None) -> None:
+`````
+
+NEW:
+`````text
+        os.close(fd)
+
+
+def write_json_atomic(path: Path, data) -> None:
+    """Write `data` as JSON to `path` atomically: a private temporary file in
+    the same directory (exclusive create, mode 0600, never through a symlink),
+    then os.replace. A reader sees the old file or the whole new one, never a
+    part. The one writer for run.json, --run-info-file and --result-file."""
+    path = Path(path)
+    for _ in range(100):
+        tmp_path = path.parent / f".{path.name}.{secrets.token_hex(16)}.tmp"
+        try:
+            fd = open_nofollow(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, cloexec=True)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise OSError(f"cannot allocate a private temporary file beside {path}")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(str(tmp_path), str(path))
+    finally:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def write_run_json(run_dir: Path, data: dict, *, expected_signature=None) -> None:
+`````
+
+## PAIR 6
+FILE: dirtywork/rundir.py
+KIND: edit_file
+old is lines 165-183 at the base; the nearest definition above the change is `write_run_json` (line 154).
+
+OLD:
+`````text
+        for _ in range(100):
+            tmp_path = run_dir / f".run.json.{secrets.token_hex(16)}.tmp"
+            try:
+                fd = open_nofollow(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, cloexec=True)
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise OSError("cannot allocate a private run metadata temporary file")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+            os.replace(str(tmp_path), str(run_dir / "run.json"))
+        finally:
+            try:
+                tmp_path.unlink()
+            except FileNotFoundError:
+                pass
+`````
+
+NEW:
+`````text
+        write_json_atomic(run_dir / "run.json", data)
+`````
+
+## PAIR 7
+FILE: tests/test_run_info_file.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""--run-info-file: the run's identity on disk once run.json exists (issue #211)."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from dirtywork.runner import RunResult
+
+from .test_main import _first_run, _host_repo, _install_host_harness
+from .test_rundir import _assert_atomic_renames, _spy_os_replace
+
+KEYS = {"slug", "run_dir", "transcript", "worktree", "branch", "host_pid"}
+
+
+def _spy_first_turn(monkeypatch, m, info_path):
+    """Stand in for the worker loop and record four moments: what run.json
+    said when the info file was written, how the file reached its path,
+    whether it was there when the sandbox was built, and what a launcher
+    could read when the first model turn would start."""
+    seen = {"replaced": _spy_os_replace(monkeypatch)}
+    real_write = m._write_run_info
+    real_sandbox = m._build_sandbox
+
+    def write_and_note(path, ctx, *, run_dir, transcript_path):
+        record = Path(run_dir) / "run.json"
+        seen["status_at_write"] = json.loads(record.read_text())["status"] if record.exists() else None
+        return real_write(path, ctx, run_dir=run_dir, transcript_path=transcript_path)
+
+    def sandbox_and_note(*args, **kwargs):
+        seen["info_at_sandbox"] = Path(info_path).exists()
+        return real_sandbox(*args, **kwargs)
+
+    def fake_run(self, system_prompt, task):
+        seen["info"] = json.loads(Path(info_path).read_text())
+        seen["run_json"] = json.loads((Path(seen["info"]["run_dir"]) / "run.json").read_text())
+        seen["siblings"] = sorted(p.name for p in Path(info_path).parent.iterdir())
+        return RunResult("completed", 1, "ok", {})
+
+    monkeypatch.setattr(m, "_write_run_info", write_and_note)
+    monkeypatch.setattr(m, "_build_sandbox", sandbox_and_note)
+    monkeypatch.setattr(m.Runner, "run", fake_run)
+    return seen
+
+
+def _assert_identity(seen, payload, info_path):
+    info = seen["info"]
+    assert set(info) == KEYS
+    assert seen["status_at_write"] == "running"            # run.json existed first (issue #211: "once run.json exists")
+    assert seen["info_at_sandbox"] is True                 # and the file was there before the sandbox was built
+    assert info["host_pid"] == os.getpid() == seen["run_json"]["host_pid"]
+    assert seen["run_json"]["status"] == "running"
+    assert info["slug"] == seen["run_json"]["slug"] == Path(payload["run_dir"]).name
+    for key in ("run_dir", "transcript", "worktree", "branch"):
+        assert info[key] == payload[key]
+    _assert_atomic_renames(seen["replaced"], info_path)   # written through the one atomic writer
+    assert seen["siblings"] == ["run-info.json"]          # and no temporary file left beside it
+
+
+def _launch_dir(tmp_path):
+    launch = tmp_path / "launch"
+    launch.mkdir()
+    return launch / "run-info.json"
+
+
+def test_run_info_file_is_written_before_the_first_model_turn_on_run(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    info = _launch_dir(tmp_path)
+    seen = _spy_first_turn(monkeypatch, m, info)
+    rc = m.main(["run", "--repo", str(repo), "--sandbox", "none", "--run-info-file", str(info), "t"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0, payload
+    _assert_identity(seen, payload, info)
+
+
+def test_run_info_file_is_written_before_the_first_model_turn_on_resume(tmp_path, monkeypatch, capsys):
+    m, repo, rc = _first_run(monkeypatch, tmp_path, None)
+    first = json.loads(capsys.readouterr().out)
+    info = _launch_dir(tmp_path)
+    seen = _spy_first_turn(monkeypatch, m, info)
+    rc = m.main(["resume", Path(first["run_dir"]).name, "--feedback", "keep going",
+                 "--run-info-file", str(info)])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0, payload
+    _assert_identity(seen, payload, info)
+    assert seen["info"]["slug"] != Path(first["run_dir"]).name
+    assert seen["info"]["worktree"] == first["worktree"]
+    assert seen["info"]["branch"] == first["branch"]
+
+
+def test_no_run_info_file_without_the_flag(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("_write_run_info called without --run-info-file")
+
+    monkeypatch.setattr(m, "_write_run_info", must_not_run)
+    assert m.main(["run", "--repo", str(repo), "--sandbox", "none", "t"]) == 0
+
+
+def test_unwritable_run_info_file_fails_the_run_with_its_json(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    info = tmp_path / "no-such-dir" / "run-info.json"
+    rc = m.main(["run", "--repo", str(repo), "--sandbox", "none", "--run-info-file", str(info), "t"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert payload["status"] == "model_error" and "unexpected error" in payload["final_message"]
+    assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == "model_error"
+    assert Path(payload["worktree"]).is_dir()
+    assert not info.exists()
+`````
+
+## PAIR 8
+FILE: tests/test_rundir.py
+KIND: edit_file
+old is line 243 at the base; the nearest definition above the change is `test_metadata_lock_refuses_hardlink_without_touching_target` (line 236).
+
+OLD:
+`````text
+    assert victim.read_text() == 'untouched'
+`````
+
+NEW:
+`````text
+    assert victim.read_text() == 'untouched'
+
+
+def _spy_os_replace(monkeypatch):
+    """Record every os.replace(src, dst) made while a test runs; the real
+    rename still happens. Shared with the --run-info-file and --result-file
+    tests, which import it from here."""
+    from dirtywork import rundir
+    calls = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        calls.append((Path(src), Path(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(rundir.os, "replace", replace)
+    return calls
+
+
+def _assert_atomic_renames(calls, target, count=1):
+    """`count` renames onto `target`, each from a private temporary file
+    beside it. A direct open-and-write of `target` makes none."""
+    sources = [src for src, dst in calls if dst == Path(target)]
+    assert len(sources) == count, calls
+    for src in sources:
+        assert src.parent == Path(target).parent
+        assert src.name.startswith(f".{Path(target).name}.") and src.name.endswith(".tmp")
+
+
+def test_write_json_atomic_replaces_the_whole_file_through_a_private_temp(tmp_path: Path, monkeypatch):
+    from dirtywork import rundir
+    target = tmp_path / "result.json"
+    replaced = _spy_os_replace(monkeypatch)
+    rundir.write_json_atomic(target, {"a": 1})
+    rundir.write_json_atomic(target, {"b": "two"})
+    assert target.read_text() == '{\n  "b": "two"\n}\n'
+    assert [p.name for p in tmp_path.iterdir()] == ["result.json"]
+    _assert_atomic_renames(replaced, target, count=2)    # one rename per write
+    if os.name == "posix":
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+
+
+def test_write_run_json_goes_through_the_one_atomic_writer(tmp_path: Path, monkeypatch):
+    # red if write_run_json keeps its own copy of the loop
+    from dirtywork import rundir
+    calls = []
+    monkeypatch.setattr(rundir, "write_json_atomic", lambda path, data: calls.append((path, data)))
+    rundir.write_run_json(tmp_path, {"status": "running"})
+    assert calls == [(tmp_path / "run.json", {"status": "running"})]
+
+
+def test_write_json_atomic_leaves_no_temp_when_the_rename_fails(tmp_path: Path):
+    from dirtywork import rundir
+    target = tmp_path / "result.json"
+    target.mkdir()
+    with pytest.raises(OSError):
+        rundir.write_json_atomic(target, {"a": 1})
+    assert [p.name for p in tmp_path.iterdir()] == ["result.json"]
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_run_info_file.py tests/test_rundir.py` (expect `34 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3082 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: `path = Path(path)` in `write_json_atomic` (`dirtywork/rundir.py`; every caller passes a `Path`); the new text of the "cannot allocate a private temporary file" error (the branch needs 100 name collisions); the help string of `--run-info-file`. The write's place relative to the opening of the transcript is not pinned and nothing depends on it. The run-info file is created with mode 0600 (so is the result file in M1-W4). A file left by an earlier launch at the same path survives a launch that exits before writing.
+
+#### Brief M1-W4
+
+Adds `--result-file PATH` to `run` and `resume`. The file is one JSON object, `{"exit_code": N, "stdout": "<the exact stdout text>"}`, written once, atomically, when the command returns, through a tee on stdout. On a preflight exit 2 raised inside `main` it holds `{"exit_code": 2, "stdout": ""}` and stdout stays empty. An argument-parsing exit 2 happens before the flag is known and leaves no file. The field names are a dry-run choice. It proves acceptance sentence 2 of issue #211.
+
+Files: `dirtywork/__main__.py`, `tests/test_result_file.py` (new).
+
+- [x] Dry run done: commit `7c7e4fe` on `c0bb7f2`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W3.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract text by Claude in the same PR: one synopsis line after the `--run-info-file` line; a paragraph stating that `--result-file` receives one JSON object when `run` or `resume` ends, with `exit_code` (the code the command returned) and `stdout` (exactly the text printed, the JSON object and its final newline, or the empty string on exit 2), written atomically, and that it is not written when argument parsing fails, when the process is killed by a signal, when an exception escapes `main`, or on a Ctrl-C before `run.json` exists; that if stdout can no longer be written the run still ends and the file holds its result, while the process exit status may then differ from `exit_code` (a status of 120 was reported by a reviewer and not re-run); and that an unwritable file gives one `error:` line on stderr with stdout and the exit code unchanged. One clause in the exit-code list (lines 510 to 511 at `f272abe`): exit 2 creates nothing, except the result file when one was asked for. Add the needle `--result-file`.
+
+Save as `brief-112-m1-w4.txt` (16515 bytes, 4 pairs: 3 edits, 1 new file).
+
+<!-- brief m1-w4 -->
+```````text
+Issue #211, brief M1-W4. `run` and `resume` take `--result-file PATH`; when the command ends the file holds `{"exit_code": N, "stdout": TEXT}`: the exit code and exactly the text printed to stdout (empty on a preflight exit 2). One tee around the body of `main` does it, so no place that prints the result changes; the old tail of `main` becomes `_run_or_resume`.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `tests/test_result_file.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/__main__.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given. New files (`tests/test_result_file.py`): write_file once each, with exactly the CONTENT below and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 1145 at the base; the nearest definition above the change is `_add_run_flags` (line 1073).
+
+OLD:
+`````text
+                        "the first model turn; written atomically")
+`````
+
+NEW:
+`````text
+                        "the first model turn; written atomically")
+    p.add_argument("--result-file", type=Path, default=None, metavar="PATH",
+                   help="when the command ends, write {\"exit_code\": N, \"stdout\": TEXT} "
+                        "to PATH: the exit code and exactly the text printed to stdout "
+                        "(empty on exit 2); written atomically")
+`````
+
+## PAIR 2
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 1273-1276 at the base; the nearest definition above the change is `run_once` (line 1276).
+
+OLD:
+`````text
+    return _build_parser().parse_args(argv)
+
+
+def run_once(argv: list) -> dict:
+`````
+
+NEW:
+`````text
+    return _build_parser().parse_args(argv)
+
+
+class _StdoutTee:
+    """A pass-through for sys.stdout that also keeps what was written, so
+    --result-file can hold exactly the text this invocation printed. If stdout
+    itself can no longer be written (the launcher closed its pipe, the terminal
+    hung up, the stream is closed) or is absent (sys.stdout is None when fd 1
+    was closed at start), the text is still kept and the run goes on: that is
+    the case the file exists for."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._parts = []
+
+    def write(self, text):
+        self._parts.append(text)
+        if self._inner is not None:
+            try:
+                self._inner.write(text)
+            except (OSError, ValueError):
+                pass
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
+def _write_result_file(path: Path, exit_code: int, stdout_text: str) -> None:
+    """--result-file (issue #211). Best effort: by now the run has ended and
+    printed its JSON, so a file that cannot be written must not change the
+    exit code. The launcher then falls back to the process's own exit status."""
+    try:
+        write_json_atomic(path, {"exit_code": exit_code, "stdout": stdout_text})
+    except OSError as e:
+        _err(f"cannot write --result-file {path}: {e}")
+
+
+def _with_result_file(args) -> int:
+    """Run `run`/`resume`; with --result-file, tee stdout and write the file
+    when the command returns. The ONE place the result file is written: every
+    return of _run_or_resume (exit 0, 1 and the preflight 2) passes through
+    here, and no emit site knows the file exists. sys.stdout is looked up at
+    call time, so this works under run_once's redirect too."""
+    if args.result_file is None:
+        return _run_or_resume(args)
+    tee = _StdoutTee(sys.stdout)
+    with contextlib.redirect_stdout(tee):
+        code = _run_or_resume(args)
+    _write_result_file(args.result_file, code, tee.text())
+    return code
+
+
+def run_once(argv: list) -> dict:
+`````
+
+## PAIR 3
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 1313 at the base; the nearest definition above the change is `main` (line 1300).
+
+OLD:
+`````text
+        return bench_mod.dispatch(args)
+`````
+
+NEW:
+`````text
+        return bench_mod.dispatch(args)
+    return _with_result_file(args)
+
+
+def _run_or_resume(args) -> int:
+    """The body of `run` and `resume`: preflight (exit 2), then _execute."""
+`````
+
+## PAIR 4
+FILE: tests/test_result_file.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""--result-file: the exit code and the exact stdout text, on disk (issue #211)."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from dirtywork.__main__ import DEFAULT_MODEL
+from dirtywork.llm import LLMError
+from dirtywork.sandbox import SandboxError
+
+from .provider_doubles import patch_provider, tool_call_body
+from .test_docker_lifecycle import _spawn_env, _start_fake_llm_server
+from .test_main import _ScriptedClient, _first_run, _host_repo, _install_host_harness
+from .test_rundir import _assert_atomic_renames, _spy_os_replace
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# A text-mode stdout turns "\n" into "\r\n" on Windows; the contract is the text.
+posix_bytes = pytest.mark.skipif(os.name == "nt", reason="byte equality with fd 1 is POSIX-only")
+
+
+def _real_run_argv(repo, server, *extra):
+    """A real `python -m dirtywork run`, host mode, against the stub model server."""
+    return [sys.executable, "-m", "dirtywork", "run", "--repo", str(repo), "--sandbox", "none",
+            "--base-url", f"http://127.0.0.1:{server.server_address[1]}/v1", *extra, "t"]
+
+
+def _real_run_env(tmp_path):
+    """The child's environment: a private HOME, so its runs directory is under tmp_path."""
+    home = tmp_path / "home"
+    home.mkdir()
+    return _spawn_env(home)
+
+
+def _run(m, repo, result, *extra):
+    """main() for a host-mode run with --result-file. A KeyboardInterrupt that
+    escapes would make pytest abort the session, so it becomes a failure."""
+    try:
+        return m.main(["run", "--repo", str(repo), "--sandbox", "none",
+                       "--result-file", str(result), *extra, "t"])
+    except KeyboardInterrupt:
+        raise AssertionError("KeyboardInterrupt escaped main()") from None
+
+
+def _assert_result(result: Path, rc: int, out: str) -> dict:
+    """The file is one JSON object: the exit code and exactly what went to stdout."""
+    assert json.loads(result.read_text()) == {"exit_code": rc, "stdout": out}
+    assert [p.name for p in result.parent.iterdir() if p.name.endswith(".tmp")] == []
+    return json.loads(out) if out else {}
+
+
+def test_result_file_for_a_completed_run(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    replaced = _spy_os_replace(monkeypatch)
+    rc = _run(m, repo, result)
+    assert rc == 0
+    assert _assert_result(result, 0, capsys.readouterr().out)["status"] == "completed"
+    _assert_atomic_renames(replaced, result)       # through the one atomic writer, not a direct write
+
+
+def test_result_file_for_a_run_that_ends_max_turns(tmp_path, monkeypatch, capsys):
+    loop = [tool_call_body("write_file", {"path": "new.txt", "content": "x\n"})]
+    m = _install_host_harness(monkeypatch, tmp_path, loop)
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    rc = _run(m, repo, result, "--max-turns", "2")
+    assert rc == 1
+    assert _assert_result(result, 1, capsys.readouterr().out)["status"] == "max_turns"
+
+
+def test_result_file_for_a_failed_run(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    def boom(self, system_prompt, task):
+        raise LLMError("connection dropped")
+
+    monkeypatch.setattr(m.Runner, "run", boom)
+    result = tmp_path / "result.json"
+    rc = _run(m, repo, result)
+    assert rc == 1
+    assert _assert_result(result, 1, capsys.readouterr().out)["status"] == "model_error"
+
+
+def test_result_file_for_a_setup_failure(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    class ExplodingHost:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self, *args, **kwargs):
+            raise SandboxError("boom at start")
+
+    monkeypatch.setattr(m, "HostSandbox", ExplodingHost)
+    result = tmp_path / "result.json"
+    rc = _run(m, repo, result)
+    assert rc == 1
+    assert _assert_result(result, 1, capsys.readouterr().out)["status"] == "sandbox_error"
+
+
+def test_result_file_for_an_interrupted_run(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    class Interrupting(_ScriptedClient):
+        def reply(self, model, messages, tools):
+            raise KeyboardInterrupt
+
+    patch_provider(monkeypatch, m, lambda base_url=None: Interrupting(base_url))
+    result = tmp_path / "result.json"
+    rc = _run(m, repo, result)
+    assert rc == 1
+    assert _assert_result(result, 1, capsys.readouterr().out)["status"] == "interrupted"
+
+
+def test_result_file_for_a_preflight_error_has_code_2_and_empty_stdout(tmp_path, capsys):
+    import dirtywork.__main__ as m
+    result = tmp_path / "result.json"
+    rc = m.main(["run", "--repo", str(tmp_path / "nope"), "--result-file", str(result), "t"])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert out == ""
+    _assert_result(result, 2, "")
+
+
+def test_result_file_for_a_run_dir_collision_has_code_2(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "make_slug", lambda task, now: "fixed-slug")
+    (tmp_path / "runs" / "fixed-slug").mkdir(parents=True)
+    result = tmp_path / "result.json"
+    rc = _run(m, repo, result)
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert out == ""
+    _assert_result(result, 2, "")
+
+
+def test_result_file_on_resume(tmp_path, monkeypatch, capsys):
+    m, repo, rc = _first_run(monkeypatch, tmp_path, None)
+    first = json.loads(capsys.readouterr().out)
+    result = tmp_path / "result.json"
+    rc = m.main(["resume", Path(first["run_dir"]).name, "--result-file", str(result)])
+    assert rc == 2                                   # a completed run needs --feedback
+    assert capsys.readouterr().out == ""
+    _assert_result(result, 2, "")
+
+    def boom(self, system_prompt, task):
+        raise LLMError("connection dropped")
+
+    monkeypatch.setattr(m.Runner, "run", boom)
+    rc = m.main(["resume", Path(first["run_dir"]).name, "--feedback", "keep going",
+                 "--result-file", str(result)])
+    assert rc == 1
+    assert _assert_result(result, 1, capsys.readouterr().out)["status"] == "model_error"
+
+
+def test_result_file_through_run_once(tmp_path, monkeypatch):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    before = sys.stdout
+    payload = m.run_once(["run", "--repo", str(repo), "--sandbox", "none",
+                          "--result-file", str(result), "t"])
+    assert sys.stdout is before
+    data = json.loads(result.read_text())
+    assert data["exit_code"] == 0
+    assert json.loads(data["stdout"]) == payload
+    assert data["stdout"].endswith("}\n")
+
+
+def test_argparse_error_leaves_no_result_file(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    with pytest.raises(SystemExit) as caught:
+        _run(m, repo, result, "--stall-turns", "-1")
+    assert caught.value.code == 2
+    assert not result.exists()
+
+
+def test_unwritable_result_file_keeps_stdout_and_exit_code(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    rc = _run(m, repo, tmp_path / "no-such-dir" / "result.json")
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert json.loads(captured.out)["status"] == "completed"
+    assert "cannot write --result-file" in captured.err
+
+
+def test_without_the_flag_stdout_is_not_wrapped(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    def must_not_wrap(inner):
+        raise AssertionError("stdout wrapped without --result-file")
+
+    monkeypatch.setattr(m, "_StdoutTee", must_not_wrap)
+    assert m.main(["run", "--repo", str(repo), "--sandbox", "none", "t"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "completed"
+
+
+def test_result_file_matches_the_bytes_a_launcher_captures(tmp_path):
+    """A real process with stdout on a pipe: the launcher's view of fd 1 and
+    the file agree. Preflight error only; no model is needed for it."""
+    result = tmp_path / "result.json"
+    cp = subprocess.run(
+        [sys.executable, "-m", "dirtywork", "run", "--repo", str(tmp_path / "nope"),
+         "--result-file", str(result), "t"],
+        capture_output=True, cwd=str(REPO_ROOT), timeout=120)
+    assert cp.returncode == 2
+    data = json.loads(result.read_text())
+    assert data == {"exit_code": 2, "stdout": ""}
+    assert cp.stdout == data["stdout"].encode()
+
+
+@posix_bytes
+def test_result_file_matches_the_bytes_of_a_completed_real_process(tmp_path):
+    """A real process, a non-empty stdout on a pipe: what the launcher read
+    from fd 1, byte for byte, is the file's `stdout`, and the process's exit
+    status is the file's `exit_code`."""
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    server, _ = _start_fake_llm_server(DEFAULT_MODEL, [])     # every chat request answers "done"
+    try:
+        cp = subprocess.run(_real_run_argv(repo, server, "--result-file", str(result)),
+                            env=_real_run_env(tmp_path), cwd=str(REPO_ROOT),
+                            capture_output=True, timeout=120)
+    finally:
+        server.shutdown()
+    assert result.exists(), cp.stderr.decode("utf-8", "replace")[-2000:]
+    data = json.loads(result.read_text())
+    assert cp.returncode == data["exit_code"] == 0, cp.stderr.decode("utf-8", "replace")[-2000:]
+    assert cp.stdout == data["stdout"].encode()
+    assert cp.stdout and json.loads(cp.stdout)["status"] == "completed"
+
+
+class _BrokenPipe(io.StringIO):
+    """The launcher closed its end: every write raises BrokenPipeError."""
+
+    def write(self, text):
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+def _closed_stream():
+    """A closed stream: every write raises ValueError."""
+    stream = io.StringIO()
+    stream.close()
+    return stream
+
+
+@pytest.mark.parametrize("dead_stdout", [_BrokenPipe, _closed_stream, lambda: None],
+                         ids=["broken-pipe", "closed", "absent"])
+def test_result_file_survives_a_stdout_that_cannot_be_written(tmp_path, monkeypatch, dead_stdout):
+    """The launcher is gone: stdout raises on every write, is closed, or is
+    absent (sys.stdout is None when fd 1 was closed at start). The run still
+    ends and the file holds its result. A tee that did not ignore each would
+    let out BrokenPipeError, ValueError or AttributeError and write no file."""
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    result = tmp_path / "result.json"
+    with contextlib.redirect_stdout(dead_stdout()):
+        rc = _run(m, repo, result)
+    assert rc == 0
+    data = json.loads(result.read_text())
+    assert data["exit_code"] == 0 and data["stdout"].endswith("}\n")
+    assert json.loads(data["stdout"])["status"] == "completed"
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_result_file.py` (expect `17 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3099 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: `_StdoutTee.__getattr__` and the `return len(text)` of `_StdoutTee.write` in `dirtywork/__main__.py`; the help string of `--result-file` (by reading only; no test reads a help string). The largest single block is 11,212 bytes; compare it byte for byte. The tee ignores `OSError` and `ValueError` and accepts an absent stdout. No test pins that an exception escaping `main` leaves no file. The file's mode is 0600, with sorted keys, indent 2 and a final newline from the shared writer.
+
+#### Brief M1-W5a
+
+Adds the cancel gate, `dirtywork/cancel.py`: an exception `RunCancelled` (a `KeyboardInterrupt`, so the runner's own interrupt path handles it), a gate that installs handlers for SIGTERM and SIGHUP only for signals the platform has, only on the main thread, never for a signal the process was started ignoring, remembers or raises a signal, and redelivers the first one under `run_once`. It also makes `run_capped` in `dirtywork/procs.py` kill its child when the wait is interrupted. No CLI behaviour changes except that kill; `cancel.py` is tested but not yet imported by `dirtywork/__main__.py`. It proves no acceptance sentence of issue #211 on its own; its own unit tests are its acceptance, and the "stop any in-flight preflight child" sentence is proven end to end in M1-W5b.
+
+Files: `dirtywork/cancel.py` (new), `dirtywork/procs.py`, `tests/test_cancel.py` (new), `tests/test_procs.py`.
+
+- [x] Dry run done: commit `f5d2c23` on `7c7e4fe`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract and doc text by Claude in the same PR: none; the gate is not reachable from the CLI until M1-W5b.
+
+Save as `brief-112-m1-w5a.txt` (22045 bytes, 4 pairs: 2 edits, 2 new files).
+
+<!-- brief m1-w5a -->
+```````text
+Issue #211, brief M1-W5a. A new module `dirtywork/cancel.py` turns SIGTERM, and SIGHUP where the platform has it, into `RunCancelled` (a `KeyboardInterrupt`) behind a gate that can hold a signal until it is safe to raise. `run_capped` in `dirtywork/procs.py` now kills its child when an interrupt arrives after the child was started. Nothing imports `cancel` yet; the next brief wires it into `main`.
+
+Touch ONLY these files: `dirtywork/cancel.py`, `dirtywork/procs.py`, `tests/test_cancel.py`, `tests/test_procs.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/procs.py`, `tests/test_procs.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given. New files (`dirtywork/cancel.py`, `tests/test_cancel.py`): write_file once each, with exactly the CONTENT below and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/cancel.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""Cancellation by signal for `dirtywork run` and `dirtywork resume` (issue #211).
+
+SIGTERM, and SIGHUP where the platform has it, become RunCancelled, a
+KeyboardInterrupt, so every path that already handles Ctrl-C (the runner loop,
+subprocess.run's child cleanup) handles a cancel the same way. A gate decides
+when the handler may raise:
+
+  held      the handler only remembers the first signal; release() raises it
+  raising   the handler holds the gate and raises RunCancelled, once
+
+The gate starts held. Handlers are installed for the length of one main() call
+and only from the main thread (signal.signal refuses any other); the previous
+handlers are put back afterwards, because `dirtywork bench` calls main()
+in-process. A signal that arrives ignored (as under nohup) stays ignored.
+
+The run consumes the signal. A caller that runs main() in-process and has its
+own reason to react to it (run_once, for `dirtywork bench`) calls
+redeliver_received() afterwards.
+"""
+from __future__ import annotations
+
+import signal
+import threading
+from contextlib import contextmanager
+
+SIGNAL_NAMES = ("SIGTERM", "SIGHUP")
+
+
+class RunCancelled(KeyboardInterrupt):
+    """A cancel signal arrived. `exit_code` is the shell convention, 128 plus
+    the signal number (143 for SIGTERM), used when nothing was created yet."""
+
+    def __init__(self, signum: int):
+        super().__init__(f"cancelled by {signal.Signals(signum).name}")
+        self.signum = signum
+        self.exit_code = 128 + signum
+
+
+class _Gate:
+    def __init__(self):
+        self.held = True
+        self.pending = None     # remembered while held; release() raises it
+        self.first = None       # the first signal this gate received at all
+
+    def on_signal(self, signum, frame):
+        if self.first is None:
+            self.first = signum
+        if self.held:
+            if self.pending is None:
+                self.pending = signum
+            return
+        self.held = True
+        raise RunCancelled(signum)
+
+    def take(self):
+        """Return the signal remembered while held, and forget it."""
+        signum, self.pending = self.pending, None
+        return signum
+
+
+_active = None          # the gate of the innermost main() call on the main thread
+_last_received = None   # what the gate that finished last received, for redeliver_received()
+
+
+def _gate():
+    """The active gate, for the main thread only. Signal handlers run there,
+    so no other thread may hold, open or empty the gate."""
+    if threading.current_thread() is threading.main_thread():
+        return _active
+    return None
+
+
+def hold() -> None:
+    """From now on a cancel signal is remembered, not raised."""
+    gate = _gate()
+    if gate is not None:
+        gate.held = True
+
+
+def release() -> None:
+    """Let a cancel signal raise. One remembered while the gate was held is
+    raised here, and the gate stays held afterwards."""
+    gate = _gate()
+    if gate is None:
+        return
+    # Open first, then take. A signal that lands between the two is raised by
+    # the handler; in the other order it would stay remembered behind an open
+    # gate and nothing would raise it.
+    gate.held = False
+    signum = gate.take()
+    if signum is not None:
+        gate.held = True
+        raise RunCancelled(signum)
+
+
+def redeliver_received() -> None:
+    """Send this process, once more, the first signal that the gate which
+    finished last received; do nothing if it received none. The handlers that
+    were there before the run are back by now, so the signal meets them (by
+    default it ends the process). For run_once: a SIGTERM must still stop
+    `dirtywork bench`, after the case in flight has ended and cleaned up."""
+    global _last_received
+    signum, _last_received = _last_received, None
+    if signum is not None:
+        signal.raise_signal(signum)
+
+
+@contextmanager
+def signals_cancel_run():
+    """Install the cancel handlers for one run, held; restore on exit."""
+    global _active, _last_received
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    gate = _Gate()
+    previous_gate, _active = _active, gate
+    _last_received = None
+    previous = {}
+    try:
+        for name in SIGNAL_NAMES:
+            signum = getattr(signal, name, None)
+            if signum is None or signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            previous[signum] = signal.signal(signum, gate.on_signal)
+        yield
+    finally:
+        gate.held = True
+        for signum, handler in previous.items():
+            if handler is not None:
+                signal.signal(signum, handler)
+        _active = previous_gate
+        _last_received = gate.first
+`````
+
+## PAIR 2
+FILE: dirtywork/procs.py
+KIND: edit_file
+old is lines 194-233 at the base; the nearest definition above the change is `run_capped` (line 181).
+
+OLD:
+`````text
+    captured = bytearray()
+    truncated = False
+    lock = threading.Lock()
+
+    def _drain() -> None:
+        nonlocal truncated
+        with proc.stdout:  # type: ignore[union-attr]
+            for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
+                with lock:
+                    room = cap - len(captured)
+                    if room > 0:
+                        captured.extend(chunk[:room])
+                    if len(chunk) > room:
+                        truncated = True  # keep draining so the child never blocks
+
+    reader = threading.Thread(target=_drain, daemon=True)
+    reader.start()
+
+    if stdin is not None:
+        def _feed() -> None:
+            try:
+                proc.stdin.write(stdin)  # type: ignore[union-attr]
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    proc.stdin.close()  # type: ignore[union-attr]
+                except OSError:
+                    pass
+
+        writer = threading.Thread(target=_feed, daemon=True)
+        writer.start()
+    else:
+        writer = None
+
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+`````
+
+NEW:
+`````text
+    try:
+        captured = bytearray()
+        truncated = False
+        lock = threading.Lock()
+
+        def _drain() -> None:
+            nonlocal truncated
+            with proc.stdout:  # type: ignore[union-attr]
+                for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
+                    with lock:
+                        room = cap - len(captured)
+                        if room > 0:
+                            captured.extend(chunk[:room])
+                        if len(chunk) > room:
+                            truncated = True  # keep draining so the child never blocks
+
+        reader = threading.Thread(target=_drain, daemon=True)
+        reader.start()
+
+        if stdin is not None:
+            def _feed() -> None:
+                try:
+                    proc.stdin.write(stdin)  # type: ignore[union-attr]
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()  # type: ignore[union-attr]
+                    except OSError:
+                        pass
+
+            writer = threading.Thread(target=_feed, daemon=True)
+            writer.start()
+        else:
+            writer = None
+
+        timed_out = False
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    except BaseException:
+        # Ctrl-C or a cancel signal (issue #211) after the child was started.
+        # It is in its own session or job, so nothing else will stop it: kill
+        # it, then let the interrupt go on.
+        _kill_tree(proc, tree, kill_group)
+        raise
+`````
+
+## PAIR 3
+FILE: tests/test_cancel.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""dirtywork.cancel: the SIGTERM/SIGHUP gate (issue #211). POSIX only."""
+from __future__ import annotations
+
+import functools
+import os
+import signal
+import threading
+
+import pytest
+
+from dirtywork import cancel
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+
+
+@pytest.fixture
+def sentinel():
+    """Catch SIGTERM and SIGHUP while a test runs. A signal the code under
+    test fails to handle lands here instead of killing pytest, and the
+    handler's identity proves the previous handlers were put back."""
+    seen = []
+
+    def handler(signum, frame):
+        seen.append(signum)
+
+    handler.seen = seen
+    previous = {s: signal.signal(s, handler) for s in (signal.SIGTERM, signal.SIGHUP)}
+    yield handler
+    for signum, old in previous.items():
+        signal.signal(signum, old)
+
+
+def no_escape(call):
+    """Wrap a test, or a call such as main(): an interrupt that gets out of it
+    becomes an AssertionError. pytest would take a KeyboardInterrupt for the
+    user's own Ctrl-C and abort the whole session, naming no test."""
+    @functools.wraps(call)
+    def guarded(*args, **kwargs):
+        try:
+            return call(*args, **kwargs)
+        except KeyboardInterrupt as e:
+            raise AssertionError(f"{type(e).__name__} escaped: {e}") from None
+    return guarded
+
+
+@pytest.mark.parametrize("name,code", [("SIGTERM", 143), ("SIGHUP", 129)])
+@no_escape
+def test_released_gate_raises_run_cancelled_once(sentinel, name, code):
+    signum = getattr(signal, name)
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled) as caught:
+            signal.raise_signal(signum)
+        assert isinstance(caught.value, KeyboardInterrupt)
+        assert (caught.value.signum, caught.value.exit_code) == (signum, code)
+        assert str(caught.value) == f"cancelled by {name}"
+        signal.raise_signal(signum)          # the gate raised once: now only remembered
+    assert sentinel.seen == []
+
+
+@no_escape
+def test_gate_starts_held_and_release_raises_the_first_remembered_signal(sentinel):
+    with cancel.signals_cancel_run():
+        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGHUP)
+        with pytest.raises(cancel.RunCancelled) as caught:
+            cancel.release()
+        assert caught.value.signum == signal.SIGTERM
+        signal.raise_signal(signal.SIGTERM)   # still held after raising
+
+
+@no_escape
+def test_release_raises_a_held_signal_once(sentinel):
+    with cancel.signals_cancel_run():
+        signal.raise_signal(signal.SIGTERM)   # held: remembered
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
+        cancel.release()                      # forgotten: nothing to raise a second time
+    assert sentinel.seen == []
+
+
+@no_escape
+def test_hold_defers_and_a_clean_release_reopens_the_gate(sentinel):
+    with cancel.signals_cancel_run():
+        cancel.release()
+        cancel.hold()
+        signal.raise_signal(signal.SIGTERM)
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
+    with cancel.signals_cancel_run():
+        cancel.release()
+        cancel.hold()
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            signal.raise_signal(signal.SIGTERM)
+
+
+@no_escape
+def test_previous_handlers_are_restored_even_when_the_body_raises(sentinel):
+    with pytest.raises(RuntimeError):
+        with cancel.signals_cancel_run():
+            assert signal.getsignal(signal.SIGTERM) is not sentinel
+            assert signal.getsignal(signal.SIGHUP) is not sentinel
+            raise RuntimeError("boom")
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+    assert signal.getsignal(signal.SIGHUP) is sentinel
+    cancel.hold()
+    cancel.release()                          # no gate: both do nothing
+
+
+@no_escape
+def test_nested_gates_restore_the_outer_gate(sentinel):
+    with cancel.signals_cancel_run():
+        outer = signal.getsignal(signal.SIGTERM)
+        with cancel.signals_cancel_run():
+            cancel.release()
+            with pytest.raises(cancel.RunCancelled):
+                signal.raise_signal(signal.SIGTERM)
+        assert signal.getsignal(signal.SIGTERM) == outer
+        signal.raise_signal(signal.SIGTERM)   # the outer gate is still held
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+
+
+def _use_a_gate_in_another_thread():
+    """Enter a gate and call its functions off the main thread; return what
+    went wrong there."""
+    problems = []
+
+    def body():
+        installed = signal.getsignal(signal.SIGTERM)
+        try:
+            with cancel.signals_cancel_run():
+                cancel.release()
+                cancel.hold()
+                if signal.getsignal(signal.SIGTERM) is not installed:
+                    problems.append("handler replaced")
+        except BaseException as e:
+            problems.append(repr(e))
+
+    thread = threading.Thread(target=body)
+    thread.start()
+    thread.join()
+    return problems
+
+
+@no_escape
+def test_gate_is_not_installed_off_the_main_thread(sentinel):
+    assert _use_a_gate_in_another_thread() == []
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+
+
+@no_escape
+def test_another_thread_leaves_the_main_threads_gate_alone(sentinel):
+    with cancel.signals_cancel_run():
+        signal.raise_signal(signal.SIGTERM)             # remembered by the main thread's gate
+        assert _use_a_gate_in_another_thread() == []    # not raised there, not taken there
+        signal.raise_signal(signal.SIGHUP)              # and the gate is still held
+        with pytest.raises(cancel.RunCancelled) as caught:
+            cancel.release()                            # still the main thread's to raise
+        assert caught.value.signum == signal.SIGTERM
+    with cancel.signals_cancel_run():
+        cancel.release()
+        assert _use_a_gate_in_another_thread() == []
+        with pytest.raises(cancel.RunCancelled):
+            signal.raise_signal(signal.SIGTERM)         # the other thread's hold() did not close the gate
+
+
+@no_escape
+def test_gate_skips_a_signal_the_platform_lacks(sentinel, monkeypatch):
+    hup = signal.SIGHUP
+    monkeypatch.delattr(signal, "SIGHUP")
+    with cancel.signals_cancel_run():
+        assert signal.getsignal(signal.SIGTERM) is not sentinel
+        assert signal.getsignal(hup) is sentinel      # untouched
+
+
+@no_escape
+def test_gate_leaves_an_ignored_signal_ignored(sentinel):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)       # as under nohup
+    with cancel.signals_cancel_run():
+        cancel.release()
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        signal.raise_signal(signal.SIGHUP)             # ignored: nothing raised
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+
+
+@no_escape
+def test_redeliver_received_sends_the_first_signal_to_the_previous_handler_once(sentinel):
+    with cancel.signals_cancel_run():
+        signal.raise_signal(signal.SIGHUP)              # held, never raised, dropped by the run
+        signal.raise_signal(signal.SIGTERM)
+    assert sentinel.seen == []
+    cancel.redeliver_received()
+    assert sentinel.seen == [signal.SIGHUP]             # the first one, to the handler that was there before
+    cancel.redeliver_received()
+    assert sentinel.seen == [signal.SIGHUP]             # once
+    with cancel.signals_cancel_run():
+        pass
+    cancel.redeliver_received()                         # a gate that received nothing hands nothing on
+    assert sentinel.seen == [signal.SIGHUP]
+
+
+@no_escape
+def test_redeliver_received_also_covers_a_signal_that_was_raised(sentinel):
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            signal.raise_signal(signal.SIGTERM)
+    cancel.redeliver_received()
+    assert sentinel.seen == [signal.SIGTERM]
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@no_escape
+def test_release_does_not_lose_a_signal_that_lands_inside_it(sentinel, monkeypatch, when):
+    take = cancel._Gate.take
+
+    def take_with_a_signal_beside_it(gate):
+        if when == "before":
+            signal.raise_signal(signal.SIGTERM)
+        signum = take(gate)
+        if when == "after":
+            signal.raise_signal(signal.SIGTERM)
+        return signum
+
+    with cancel.signals_cancel_run():
+        monkeypatch.setattr(cancel._Gate, "take", take_with_a_signal_beside_it)
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
+        monkeypatch.undo()
+        signal.raise_signal(signal.SIGTERM)             # raised once: held again
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()                            # and that one was remembered
+    assert sentinel.seen == []
+
+
+@no_escape
+def test_a_new_gate_forgets_what_an_earlier_gate_received(sentinel):
+    with cancel.signals_cancel_run():
+        signal.raise_signal(signal.SIGTERM)             # received, and nobody asked for it again
+    with cancel.signals_cancel_run():
+        cancel.redeliver_received()                     # nothing to hand on: it was the earlier run's
+        cancel.release()                                # and nothing is remembered: the gate just opens
+    assert sentinel.seen == []
+
+
+@no_escape
+def test_a_signal_while_the_handlers_are_put_back_is_only_remembered(sentinel, monkeypatch):
+    restore = signal.signal
+
+    def signal_then_restore(signum, handler):
+        signal.raise_signal(signum)                     # meets the gate's handler just before it goes
+        return restore(signum, handler)
+
+    with cancel.signals_cancel_run():
+        cancel.release()                                # the gate is raising when the body ends
+        monkeypatch.setattr(signal, "signal", signal_then_restore)
+    monkeypatch.undo()
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+    assert signal.getsignal(signal.SIGHUP) is sentinel
+    assert sentinel.seen == []
+    cancel.redeliver_received()
+    assert sentinel.seen == [signal.SIGTERM]            # the first of the two, handed on
+`````
+
+## PAIR 4
+FILE: tests/test_procs.py
+KIND: edit_file
+old is lines 59-60 at the base; the nearest definition above the change is `test_run_capped_stdin_is_devnull_by_default` (line 57).
+
+OLD:
+`````text
+    assert result.output.strip() == b"got:"
+    assert result.timed_out is False
+`````
+
+NEW:
+`````text
+    assert result.output.strip() == b"got:"
+    assert result.timed_out is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_run_capped_kills_the_child_when_the_wait_is_interrupted(monkeypatch):
+    import signal
+    spawned = []
+
+    class InterruptedWait(subprocess.Popen):
+        def wait(self, timeout=None):
+            if not spawned:
+                spawned.append(self)
+                raise KeyboardInterrupt
+            return super().wait(timeout=timeout)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", InterruptedWait)
+    with pytest.raises(KeyboardInterrupt):
+        run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_run_capped_kills_the_child_when_interrupted_before_the_wait(monkeypatch):
+    # the interrupt lands between the spawn and the wait
+    import signal
+    import threading
+    spawned = []
+    fired = []
+    real_start = threading.Thread.start
+
+    class Recorded(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            spawned.append(self)
+
+    def start(self):
+        if not fired:
+            fired.append(1)
+            raise KeyboardInterrupt
+        return real_start(self)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", Recorded)
+    monkeypatch.setattr(procs.threading.Thread, "start", start)
+    with pytest.raises(KeyboardInterrupt):
+        run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_cancel.py tests/test_procs.py` (expect `42 passed, 2 skipped`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3118 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: the `if handler is not None:` guard when the old handlers are put back (`dirtywork/cancel.py`); the re-indented block of about 40 lines in `run_capped` (`dirtywork/procs.py`), where a slip of whitespace that still parses is invisible to every test (by reading, no mutant). The largest single block is 10,160 bytes. After the first signal is raised every later SIGTERM or SIGHUP is only remembered. `tests/test_cancel.py` defines the `sentinel` fixture that M1-W5b's tests import.
+
+#### Brief M1-W5b
+
+Wires the gate into `dirtywork/__main__.py` by launch phase, as the rulings and the dry-run choices above define them: a SIGTERM or SIGHUP before a slug exits 128 plus the signal number (143 for SIGTERM) with nothing created and no stdout JSON; from the slug until the sandbox has started the signal is held, then the run ends `interrupted` with the JSON and the worktree kept; after `run.json`, before and during the runner loop, the same, with the container cleaned up; a sandbox that fails to start while a signal is held ends `sandbox_error` and removes the run's own worktree and branch; Ctrl-C after `run.json` ends `interrupted` and before the sandbox started removes the run's own worktree; a signal while the run is ending changes nothing; `run_once` (used by `dirtywork bench`) hands the first signal on afterwards. `_fail_run` and `_fail_setup` record the outcome before writing stderr. It proves acceptance sentence 3 of issue #211, with the departures listed in the opening of this section.
+
+Files: `dirtywork/__main__.py`, `tests/test_signals.py` (new), `tests/test_signals_loop.py` (new), `tests/test_signals_start.py` (new).
+
+- [x] Dry run done: commit `c53a82d` on `f5d2c23`.
+- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5a.
+- [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Ledger row.
+- [ ] PR.
+- [ ] Contract text by Claude in the same PR: replace the parenthesis at lines 507 to 509 of `machine-contract.md` (as read at `f272abe`) and qualify lines 461 to 467. Exit `1`: an interrupt, Ctrl-C or SIGTERM or SIGHUP, ends the run `interrupted` with the same JSON from the moment `run.json` exists (a Ctrl-C in the last moments, after the final `run.json` update, is still a traceback as at base), the container removed, and the worktree kept, except that Ctrl-C before the sandbox started removes a new run's own worktree and branch, and a sandbox that fails to start ends `sandbox_error` with them removed; any other error before the sandbox has started keeps its own status (`model_error`), and a preflight refusal while a signal is held still exits `2`. Exit `128 + N` (143 for SIGTERM, 129 for SIGHUP, the 129 a dry-run choice): the signal came before the run had a slug; nothing created, nothing on stdout; a `--branch-from @<slug>` snapshot that had started is completed first and its commit stays. Once a slug exists the signal is held until the sandbox has started. A signal that arrives while the run is already writing its result does not change the result. Handlers are installed only for signals the platform has, only for `run` and `resume` on the main thread, and a signal the process was started ignoring (as under `nohup`) stays ignored. A SIGTERM in the first 20 to 50 ms of the process kills it by the signal with no file. With `--result-file`, a cancel before a slug does write the file (`exit_code` 143 or 129, empty `stdout`); the last-resort exit path of `main` (a cancel that escapes every phase, exit 128 + N) writes none. A second signal after the first changes nothing. Also stale after this brief: `docs/transcript-schema.md` 293 (`interrupted` is described as "Ctrl-C during the loop"), line number read at `6903a10` and to be re-read. Add the needle `SIGTERM`.
+
+Save as `brief-112-m1-w5b.txt` (54892 bytes, 19 pairs: 16 edits, 3 new files).
+
+<!-- brief m1-w5b -->
+```````text
+Issue #211, brief M1-W5b. Wires the cancel gate into `dirtywork/__main__.py` by launch phase. Before a slug exists a SIGTERM exits 143 with nothing created; from the slug until the sandbox has started the signal is held; after that it ends the run as `interrupted` with the JSON on stdout, the worktree kept and the container removed. A run interrupted before its sandbox started rolls back the worktree it owns, and a stderr that can no longer be written does not lose the result.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `tests/test_signals.py`, `tests/test_signals_loop.py`, `tests/test_signals_start.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
+Existing files (`dirtywork/__main__.py`): NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given. New files (`tests/test_signals.py`, `tests/test_signals_loop.py`, `tests/test_signals_start.py`): write_file once each, with exactly the CONTENT below and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 25 at the base.
+
+OLD:
+`````text
+from . import __version__
+`````
+
+NEW:
+`````text
+from . import __version__
+from . import cancel
+`````
+
+## PAIR 2
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 109 at the base; the nearest definition above the change is `_err` (line 108).
+
+OLD:
+`````text
+    print(f"error: {msg}", file=sys.stderr)
+`````
+
+NEW:
+`````text
+    print(f"error: {msg}", file=sys.stderr)
+
+
+def _err_if_stderr_is_there(msg: str) -> None:
+    """_err for a run that is ending with its record already written. On a
+    terminal that hung up the write fails (issue #211: SIGHUP no longer ends
+    the process), and the stdout JSON must still go out after it."""
+    try:
+        _err(msg)
+    except OSError:
+        pass
+`````
+
+## PAIR 3
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 347-354 at the base; the nearest definition above the change is `_resolve_branch_from` (line 307).
+
+OLD:
+`````text
+        if host_worktree_dirty(worktree):
+            try:
+                sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
+            except WorkspaceError as e:
+                raise PreflightFailure(str(e))
+            if sha:
+                print(f"snapshot {sha} on {branch} (from @{slug})", file=sys.stderr)
+    return branch, slug
+`````
+
+NEW:
+`````text
+        if host_worktree_dirty(worktree):
+            # Issue #211: the snapshot moves the source branch and then
+            # refreshes its index. A cancel must not land between the two: it
+            # is held here and raised below, once the snapshot is whole.
+            cancel.hold()
+            try:
+                sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
+            except WorkspaceError as e:
+                raise PreflightFailure(str(e))
+            if sha:
+                print(f"snapshot {sha} on {branch} (from @{slug})", file=sys.stderr)
+            cancel.release()
+    return branch, slug
+
+
+def _new_slug(task: str) -> str:
+    """Make the run's slug, and hold cancellation from here (issue #211).
+    Before a slug exists a SIGTERM or SIGHUP ends the command with nothing
+    created. Once it exists the signal is remembered, the worktree and
+    run.json are written whole, and the run then ends `interrupted`. An error
+    in that window keeps its own outcome: the remembered signal changes nothing."""
+    cancel.hold()
+    return make_slug(task, datetime.now())
+`````
+
+## PAIR 4
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 365 at the base; the nearest definition above the change is `_workspace_new` (line 357).
+
+OLD:
+`````text
+    slug = make_slug(args.task, datetime.now())
+`````
+
+NEW:
+`````text
+    slug = _new_slug(args.task)
+`````
+
+## PAIR 5
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 480-481 at the base; the nearest definition above the change is `_build_sandbox` (line 457).
+
+OLD:
+`````text
+            sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        except Exception:
+`````
+
+NEW:
+`````text
+            sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        except BaseException:
+`````
+
+## PAIR 6
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 682-685 at the base; the nearest definition above the change is `_fail_setup` (line 685).
+
+OLD:
+`````text
+    return result.status
+
+
+def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcript_path) -> int:
+`````
+
+NEW:
+`````text
+    return result.status
+
+
+def _roll_back_worktree(ctx: RunContext) -> None:
+    """Remove the worktree and branch this run created, for a run that ends
+    before its sandbox started: nothing ran in it, so there is nothing to keep
+    and nothing to resume. A resume works in the prior run's worktree, which it
+    does not own and never removes."""
+    if ctx.owns_worktree:
+        remove_worktree(ctx.repo, ctx.slug)
+
+
+def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcript_path) -> int:
+`````
+
+## PAIR 7
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 697-709 at the base; the nearest definition above the change is `_fail_setup` (line 685).
+
+OLD:
+`````text
+    if ctx.owns_worktree:
+        remove_worktree(ctx.repo, ctx.slug)
+    _err(message)
+    _update_run_json(run_dir, status="sandbox_error", **contract)
+    print(json.dumps(_emit_result(
+        status="sandbox_error", worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
+        run_dir=run_dir, turns=None, usage={}, final_message=message, base_commit=ctx.base_commit,
+        resumed_from=ctx.resumed_from, provider=ctx.provider, **contract,
+    ), indent=2))
+    return 1
+
+
+def _fail_run(e: Exception, ctx: RunContext, *, sandbox, sandbox_started: bool, transcript,
+`````
+
+NEW:
+`````text
+    _roll_back_worktree(ctx)
+    _update_run_json(run_dir, status="sandbox_error", **contract)
+    _err_if_stderr_is_there(message)
+    print(json.dumps(_emit_result(
+        status="sandbox_error", worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
+        run_dir=run_dir, turns=None, usage={}, final_message=message, base_commit=ctx.base_commit,
+        resumed_from=ctx.resumed_from, provider=ctx.provider, **contract,
+    ), indent=2))
+    return 1
+
+
+def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bool, transcript,
+`````
+
+## PAIR 8
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 721 at the base; the nearest definition above the change is `_fail_run` (line 709).
+
+OLD:
+`````text
+    if isinstance(e, SandboxError):
+`````
+
+NEW:
+`````text
+    if isinstance(e, KeyboardInterrupt):
+        # Issue #211: a cancel signal (cancel.RunCancelled) or Ctrl-C outside
+        # the runner loop. The same status the loop's own interrupt path records.
+        fail_status, message = "interrupted", str(e) or "interrupted"
+    elif isinstance(e, SandboxError):
+`````
+
+## PAIR 9
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 745-754 at the base; the nearest definition above the change is `_fail_run` (line 709).
+
+OLD:
+`````text
+            pass
+    _err(message)
+
+    run_json_fields = dict(contract, status=fail_status)
+    extra_fields = dict(contract, base_commit=ctx.base_commit,
+                        resumed_from=ctx.resumed_from)
+    if export_status is not None:
+        run_json_fields["export_status"] = export_status
+        extra_fields["export_status"] = export_status
+    _update_run_json(run_dir, **run_json_fields)
+`````
+
+NEW:
+`````text
+            pass
+
+    run_json_fields = dict(contract, status=fail_status)
+    extra_fields = dict(contract, base_commit=ctx.base_commit,
+                        resumed_from=ctx.resumed_from)
+    if export_status is not None:
+        run_json_fields["export_status"] = export_status
+        extra_fields["export_status"] = export_status
+    _update_run_json(run_dir, **run_json_fields)
+    _err_if_stderr_is_there(message)
+`````
+
+## PAIR 10
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 895 at the base; the nearest definition above the change is `_workspace_resume` (line 887).
+
+OLD:
+`````text
+    slug = make_slug(prior["task"], datetime.now())
+`````
+
+NEW:
+`````text
+    slug = _new_slug(prior["task"])
+`````
+
+## PAIR 11
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 922-923 at the base; the nearest definition above the change is `_execute` (line 916).
+
+OLD:
+`````text
+        if ctx.owns_worktree:
+            remove_worktree(ctx.repo, ctx.slug)
+`````
+
+NEW:
+`````text
+        _roll_back_worktree(ctx)
+`````
+
+## PAIR 12
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 941-955 at the base; the nearest definition above the change is `_execute` (line 916).
+
+OLD:
+`````text
+    runner = None
+    try:
+        if args.run_info_file is not None:
+            _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
+                            transcript_path=transcript_path)
+        transcript = Transcript(transcript_path)  # constructed BEFORE the sandbox so sandbox_reset events reach it
+        sandbox, sandbox_info = _build_sandbox(
+            args, ctx=ctx, run_dir=run_dir, transcript=transcript
+        )
+        sandbox_started = True
+        policy_context = policy_context_for(ctx.sandbox_mode, ctx.worktree)
+
+        registry = default_registry(transcript=transcript)
+
+        def finalize():
+`````
+
+NEW:
+`````text
+    runner = None
+    result = None
+    try:
+        if args.run_info_file is not None:
+            _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
+                            transcript_path=transcript_path)
+        transcript = Transcript(transcript_path)  # constructed BEFORE the sandbox so sandbox_reset events reach it
+        sandbox, sandbox_info = _build_sandbox(
+            args, ctx=ctx, run_dir=run_dir, transcript=transcript
+        )
+        sandbox_started = True
+        # Issue #211: a SIGTERM or SIGHUP held since the slug was made is
+        # raised here. run.json exists and the sandbox is whole and bound, so
+        # the run can end `interrupted` with its JSON and a clean teardown.
+        cancel.release()
+        policy_context = policy_context_for(ctx.sandbox_mode, ctx.worktree)
+
+        registry = default_registry(transcript=transcript)
+
+        def finalize():
+            cancel.hold()   # the run is ending: a late signal must not cut the export or replace the status
+`````
+
+## PAIR 13
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 1010-1019 at the base; the nearest definition above the change is `finalize` (line 955), inside `_execute` (line 916).
+
+OLD:
+`````text
+        result = runner.run(system_prompt, ctx.task)
+        if result.extra.get("changed_reason"):
+            print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
+    except Exception as e:
+        if not sandbox_started and isinstance(e, (SandboxError, WorkspaceError)):
+            return _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
+                                transcript_path=transcript_path)
+        return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                          transcript=transcript, run_dir=run_dir,
+                          transcript_path=transcript_path, runner=runner)
+`````
+
+NEW:
+`````text
+        result = runner.run(system_prompt, ctx.task)
+        cancel.hold()
+        if result.extra.get("changed_reason"):
+            print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
+    except Exception as e:
+        cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing
+        if not sandbox_started and isinstance(e, (SandboxError, WorkspaceError)):
+            return _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
+                                transcript_path=transcript_path)
+        return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                          transcript=transcript, run_dir=run_dir,
+                          transcript_path=transcript_path, runner=runner)
+    except KeyboardInterrupt as e:
+        # A cancel signal or Ctrl-C outside the runner loop (the loop handles
+        # its own). With no result yet, end `interrupted` through the one
+        # failure path. With a result, the run already ended: keep it.
+        cancel.hold()
+        if result is None:
+            if not sandbox_started:
+                # A Ctrl-C before the sandbox started: still `interrupted`, but
+                # the worktree is rolled back as on a setup failure. In Docker
+                # mode it holds no checkout yet, and a resume would mirror that.
+                # SIGTERM and SIGHUP never get here: they are held until the sandbox is whole.
+                _roll_back_worktree(ctx)
+            return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                              transcript=transcript, run_dir=run_dir,
+                              transcript_path=transcript_path, runner=runner)
+`````
+
+## PAIR 14
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is line 1349 at the base; the nearest definition above the change is `run_once` (line 1333).
+
+OLD:
+`````text
+                               f"{err_buf.getvalue().strip()}") from None
+`````
+
+NEW:
+`````text
+                               f"{err_buf.getvalue().strip()}") from None
+    # Issue #211: the run consumed a SIGTERM or SIGHUP to end cleanly. This
+    # caller is `dirtywork bench`, which that signal must still stop: send it
+    # again now that the case has cleaned up and the old handlers are back.
+    cancel.redeliver_received()
+`````
+
+## PAIR 15
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 1371-1376 at the base; the nearest definition above the change is `main` (line 1357).
+
+OLD:
+`````text
+    return _with_result_file(args)
+
+
+def _run_or_resume(args) -> int:
+    """The body of `run` and `resume`: preflight (exit 2), then _execute."""
+    try:
+`````
+
+NEW:
+`````text
+    with cancel.signals_cancel_run():
+        try:
+            return _with_result_file(args)
+        except cancel.RunCancelled as e:
+            # Last resort: the signal landed in one of the few-instruction
+            # windows no phase owns. Never let it out of main() as a traceback.
+            return e.exit_code
+
+
+def _run_or_resume(args) -> int:
+    """The body of `run` and `resume`: preflight (exit 2), then _execute."""
+    try:
+        cancel.release()        # handlers were installed held; from here a cancel raises
+`````
+
+## PAIR 16
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 1386-1388 at the base; the nearest definition above the change is `_run_or_resume` (line 1374).
+
+OLD:
+`````text
+    except (PreflightFailure, WorkspaceError) as e:
+        _err(str(e))
+        return 2
+`````
+
+NEW:
+`````text
+    except (PreflightFailure, WorkspaceError) as e:
+        cancel.hold()
+        _err(str(e))
+        return 2
+    except cancel.RunCancelled as e:
+        # Before a slug exists: nothing was created and nothing is printed.
+        return e.exit_code
+`````
+
+## PAIR 17
+FILE: tests/test_signals.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""SIGTERM and SIGHUP by launch phase, through main() (issue #211): from before
+a slug exists up to the runner loop; tests/test_signals_loop.py goes on from
+there. POSIX only. No real Docker, no model: host mode with a scripted
+provider, or the fake DockerSandbox. Signals are sent with signal.raise_signal
+from a faked step."""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dirtywork import procs
+from dirtywork.procs import Captured
+from dirtywork.sandbox import RunArtifacts, SandboxError
+from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
+
+from .provider_doubles import text_body, tool_call_body
+from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
+from .test_main import (_ScriptedClient, _docker_mode_scaffold, _fake_docker_sandbox_class,
+                        _first_run, _host_repo, _install_host_harness, _read_only_run_json)
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+
+BOTH = [("SIGTERM", 143), ("SIGHUP", 129)]
+
+
+def _host_argv(repo, *extra):
+    return ["run", "--repo", str(repo), "--sandbox", "none", *extra, "some task"]
+
+
+def _signal_once(name="SIGTERM"):
+    """A callable that sends this process the signal the first time it runs."""
+    fired = []
+
+    def fire(*args, **kwargs):
+        if not fired:
+            fired.append(1)
+            signal.raise_signal(getattr(signal, name))
+
+    return fire
+
+
+def _signal_then(original, name="SIGTERM"):
+    """`original`, preceded by one signal: the step itself still completes."""
+    fire = _signal_once(name)
+
+    def wrapped(*args, **kwargs):
+        fire()
+        return original(*args, **kwargs)
+
+    return wrapped
+
+
+def _ctrl_c(*args, **kwargs):
+    raise KeyboardInterrupt
+
+
+def _ctrl_c_noting_worktrees(repo, present):
+    """A Ctrl-C that first notes which worktrees exist at the moment it lands."""
+    def fire(*args, **kwargs):
+        present.extend(sorted(p.name for p in (repo / ".worktrees").iterdir()))
+        raise KeyboardInterrupt
+
+    return fire
+
+
+def _start_failure(name=None):
+    """A sandbox start that fails. With `name`, that signal arrives first: it
+    is held, because the sandbox is not whole yet."""
+    def start(*args, **kwargs):
+        if name is not None:
+            signal.raise_signal(getattr(signal, name))
+        raise SandboxError("boom at start")
+
+    return start
+
+
+def _stderr_gone(m, monkeypatch, tmp_path):
+    """Make the `error:` line fail as on a terminal that hung up. Returns a
+    list that receives run.json's status at the moment of each failed write."""
+    recorded = []
+
+    def gone(message):
+        recorded.append(_read_only_run_json(tmp_path)["status"])
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(m, "_err", gone)
+    return recorded
+
+
+def _assert_ended_interrupted(payload, rc):
+    """Exit 1, with `interrupted` on stdout, in run.json and as the one run_end."""
+    assert rc == 1
+    assert payload["status"] == "interrupted"
+    run_dir = Path(payload["run_dir"])
+    assert json.loads((run_dir / "run.json").read_text())["status"] == "interrupted"
+    events = [json.loads(line) for line in Path(payload["transcript"]).read_text().splitlines()]
+    assert [e["event"] for e in events].count("run_end") == 1
+    assert events[-1]["event"] == "run_end" and events[-1]["status"] == "interrupted"
+    return events
+
+
+def _assert_interrupted(payload, rc):
+    events = _assert_ended_interrupted(payload, rc)
+    assert Path(payload["worktree"]).is_dir()                 # the worktree is preserved
+    return events
+
+
+def _branches(repo, name):
+    listed = subprocess.run(["git", "-C", str(repo), "branch", "--list", name,
+                             "--format=%(refname:short)"], capture_output=True, text=True)
+    assert listed.returncode == 0
+    return listed.stdout.split()
+
+
+def _assert_rolled_back(payload, repo):
+    """The run's own worktree and branch are gone."""
+    assert not Path(payload["worktree"]).exists()
+    assert _branches(repo, payload["branch"]) == []
+
+
+def _assert_setup_failure(payload, rc, repo):
+    """The sandbox never started: `sandbox_error`, and the run's own worktree
+    and branch are rolled back."""
+    assert rc == 1
+    assert (payload["status"], payload["final_message"]) == ("sandbox_error", "boom at start")
+    assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == "sandbox_error"
+    _assert_rolled_back(payload, repo)
+
+
+def _assert_handlers_restored(sentinel, seen=()):
+    """The handlers from before main() are back. `seen` is what they received:
+    nothing from main() itself, the consumed signal after run_once()."""
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+    assert signal.getsignal(signal.SIGHUP) is sentinel
+    assert sentinel.seen == list(seen)
+
+
+def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None):
+    """A fake DockerSandbox whose instances and finalize calls are recorded."""
+    monkeypatch.setattr(m.docker_cli, "run",
+                        lambda argv, *, timeout, stdin=None: Captured(1, b"", False, False))
+    made, finalized = [], []
+
+    def finalize(self):
+        finalized.append(self)
+        return RunArtifacts(export_status="ok")
+
+    Base = _fake_docker_sandbox_class(RealDockerSandbox, finalize=finalize)
+
+    class Tracked(Base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+        def start(self, *args, **kwargs):
+            if on_start is not None:
+                on_start()
+
+        def stop(self):
+            super().stop()
+            if on_stop is not None:
+                on_stop()
+
+    monkeypatch.setattr(m, "DockerSandbox", Tracked)
+    return made, finalized
+
+
+# ---- before a slug exists -------------------------------------------------
+
+@pytest.mark.parametrize("name,code", BOTH)
+def test_signal_before_a_slug_exits_128_plus_n_and_creates_nothing(
+        tmp_path, monkeypatch, capsys, sentinel, name, code):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "preflight_repo", _signal_once(name))
+    result = tmp_path / "result.json"
+    rc = no_escape(m.main)(_host_argv(repo, "--result-file", str(result)))
+    assert rc == code
+    assert capsys.readouterr().out == ""
+    assert not (repo / ".worktrees").exists()
+    assert not (tmp_path / "runs").exists()
+    assert json.loads(result.read_text()) == {"exit_code": code, "stdout": ""}
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_stops_an_in_flight_preflight_child(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    waited = []
+
+    class SignalDuringWait(subprocess.Popen):
+        def wait(self, timeout=None):
+            if self.args[:1] == ["sleep"] and not waited:
+                waited.append(self)
+                signal.raise_signal(signal.SIGTERM)
+            return super().wait(timeout=timeout)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", SignalDuringWait)
+    # A stand-in for `docker pull`: a long child started through the one
+    # function every docker call uses.
+    monkeypatch.setattr(m, "resolve_image",
+                        lambda *a, **k: procs.run_capped(["sleep", "30"], timeout=30))
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    assert rc == 143
+    assert capsys.readouterr().out == ""
+    assert waited[0].wait(timeout=5) == -signal.SIGKILL       # the child was stopped
+    assert not (repo / ".worktrees").exists()
+    assert not (tmp_path / "runs").exists()
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_on_resume_before_a_slug_creates_nothing(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo, rc = _first_run(monkeypatch, tmp_path, None)
+    first = json.loads(capsys.readouterr().out)
+    monkeypatch.setattr(m, "commit_exists", _signal_then(m.commit_exists))
+    rc = no_escape(m.main)(["resume", Path(first["run_dir"]).name, "--feedback", "keep going"])
+    assert rc == 143
+    assert capsys.readouterr().out == ""
+    assert len(list((tmp_path / "runs").iterdir())) == 1
+    assert "resumed_by" not in json.loads((Path(first["run_dir"]) / "run.json").read_text())
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_inside_a_branch_from_snapshot_leaves_the_snapshot_whole(
+        tmp_path, monkeypatch, capsys, sentinel):
+    import dirtywork.workspace as workspace
+    m = _install_host_harness(monkeypatch, tmp_path, [
+        tool_call_body("write_file", {"path": "new.txt", "content": "x\n"}), text_body()])
+    repo = _host_repo(tmp_path)
+    assert no_escape(m.main)(_host_argv(repo)) == 0
+    first = json.loads(capsys.readouterr().out)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", first["worktree"], *args],
+                              capture_output=True, text=True).stdout
+
+    head_before = git("rev-parse", "HEAD")
+    assert "new.txt" in git("status", "--porcelain")            # the source worktree is dirty
+    # the signal lands after the branch has moved and before its index is refreshed
+    monkeypatch.setattr(workspace, "host_read_tree", _signal_then(workspace.host_read_tree))
+    rc = no_escape(m.main)(_host_argv(repo, "--branch-from", "@" + Path(first["run_dir"]).name))
+    assert rc == 143
+    assert capsys.readouterr().out == ""
+    assert git("rev-parse", "HEAD") != head_before              # the snapshot commit is there
+    assert git("status", "--porcelain") == ""                   # and its index was refreshed: whole
+    assert len(list((tmp_path / "runs").iterdir())) == 1        # no second run was created
+    _assert_handlers_restored(sentinel)
+
+
+def test_signal_while_an_exit_2_result_file_is_written_does_not_disturb_it(
+        tmp_path, monkeypatch, capsys, sentinel):
+    # red without cancel.hold() in the preflight-failure clause
+    import dirtywork.__main__ as m
+    monkeypatch.setattr(m, "write_json_atomic", _signal_then(m.write_json_atomic))
+    result = tmp_path / "result.json"
+    rc = no_escape(m.main)(["run", "--repo", str(tmp_path / "nope"), "--result-file", str(result), "t"])
+    assert rc == 2
+    assert capsys.readouterr().out == ""
+    assert json.loads(result.read_text()) == {"exit_code": 2, "stdout": ""}
+    _assert_handlers_restored(sentinel)
+
+
+# ---- a slug exists, run.json does not: deferred ---------------------------
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("step", ["create_worktree", "worktree_base_commit", "create_run_dir"])
+def test_signal_between_slug_and_run_json_is_deferred_then_interrupted(
+        tmp_path, monkeypatch, capsys, sentinel, step, name):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, step, _signal_then(getattr(m, step), name))
+    info = tmp_path / "run-info.json"
+    rc = no_escape(m.main)(_host_argv(repo, "--run-info-file", str(info)))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["final_message"] == f"cancelled by {name}"
+    assert payload["turns"] is None
+    assert _ScriptedClient.instances[-1].calls == 0            # no model turn happened
+    assert json.loads(info.read_text())["slug"] == Path(payload["run_dir"]).name
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_on_resume_before_run_json_is_deferred_then_interrupted(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo, rc = _first_run(monkeypatch, tmp_path, None)
+    first = json.loads(capsys.readouterr().out)
+    monkeypatch.setattr(m, "create_run_dir", _signal_then(m.create_run_dir))
+    rc = no_escape(m.main)(["resume", Path(first["run_dir"]).name, "--feedback", "keep going"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["worktree"] == first["worktree"]
+    prior = json.loads((Path(first["run_dir"]) / "run.json").read_text())
+    assert prior["resumed_by"] == Path(payload["run_dir"]).name
+    _assert_handlers_restored(sentinel)
+
+
+def test_held_signal_and_a_run_dir_failure_exit_2_with_nothing_left(
+        tmp_path, monkeypatch, capsys, sentinel):
+    # No run directory means no run.json, so there is nothing to mark
+    # `interrupted`: exit 2, worktree removed.
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "make_slug", lambda task, now: "fixed-slug")
+    (tmp_path / "runs" / "fixed-slug").mkdir(parents=True)
+    monkeypatch.setattr(m, "create_worktree", _signal_then(m.create_worktree))
+    rc = no_escape(m.main)(_host_argv(repo))
+    assert rc == 2
+    assert capsys.readouterr().out == ""
+    assert not (repo / ".worktrees" / "dw-fixed-slug").exists()
+    assert list((tmp_path / "runs" / "fixed-slug").iterdir()) == []
+    _assert_handlers_restored(sentinel)
+`````
+
+## PAIR 18
+FILE: tests/test_signals_loop.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""SIGTERM and SIGHUP through main() (issue #211), continued from
+tests/test_signals.py: during the runner loop, while the run is ending, and
+main() called in-process. POSIX only. No real Docker, no model: host mode with
+a scripted provider, or the fake DockerSandbox. Signals are sent with
+signal.raise_signal from a faked step, except in the one real-process test,
+which sends SIGTERM from outside."""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+
+from dirtywork import cancel
+from dirtywork.__main__ import DEFAULT_MODEL
+from dirtywork.llm import LLMError
+from dirtywork.runner import RunResult
+
+from .provider_doubles import patch_provider, text_body, tool_call_body
+from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
+from .test_docker_lifecycle import _ScriptedHandler, _start_fake_llm_server
+from .test_main import (_ScriptedClient, _docker_mode_scaffold, _host_repo,
+                        _install_host_harness, _read_only_run_json)
+from .test_result_file import REPO_ROOT, _real_run_argv, _real_run_env
+from .test_signals import (_assert_handlers_restored, _assert_interrupted, _docker_fakes,
+                           _host_argv, _signal_once, _signal_then, _start_failure, _stderr_gone)
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+
+
+def _client_that_signals(monkeypatch, m, name="SIGTERM"):
+    """A scripted provider whose first reply sends the signal: the run is in
+    the loop, waiting on the model, when it arrives."""
+    fire = _signal_once(name)
+
+    class Waiting(_ScriptedClient):
+        def reply(self, model, messages, tools):
+            fire()
+            return text_body()
+
+    patch_provider(monkeypatch, m, lambda base_url=None: Waiting(base_url))
+
+
+# ---- during the loop ------------------------------------------------------
+
+def test_sigterm_while_waiting_on_the_model_is_interrupted(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    _client_that_signals(monkeypatch, m)
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    events = _assert_interrupted(payload, rc)
+    assert any(e["event"] == "run_start" for e in events)     # the loop had started
+    assert isinstance(payload["turns"], int)
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_during_the_loop_leaves_no_container(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch)
+    _client_that_signals(monkeypatch, m)
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    events = _assert_interrupted(payload, rc)
+    assert any(e["event"] == "run_start" for e in events)     # the loop had started
+    assert len(made) == 1 and made[0].stopped                  # the container is torn down
+    assert finalized == made                                    # exported once, before teardown
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_inside_a_tool_call_is_interrupted(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path, [tool_call_body("bash", {"command": "echo hi"})])
+    repo = _host_repo(tmp_path)
+    fire = _signal_once()
+    real_bash = m.HostSandbox.bash
+
+    def bash(self, command, timeout=120):
+        if command == "echo hi":
+            fire()
+        return real_bash(self, command, timeout)
+
+    monkeypatch.setattr(m.HostSandbox, "bash", bash)
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    _assert_handlers_restored(sentinel)
+
+
+class _BlockingChat(_ScriptedHandler):
+    """The stub model server, except that a chat request reports its arrival
+    and then waits: the run is provably blocked on the model when the test
+    sends the signal. No sleep, no polling."""
+
+    def do_POST(self):
+        self.server.chat_seen.set()
+        self.server.let_go.wait(60)
+        try:
+            super().do_POST()
+        except OSError:
+            pass                                    # the cancelled client has gone
+
+
+def test_sigterm_from_outside_a_real_process_blocked_on_the_model(tmp_path):
+    """Every other signal test raises the signal from Python code on the main
+    thread. This one sends it from another process while `python -m dirtywork
+    run` is blocked in a socket read, and reads the exit status that
+    `sys.exit(main())` produced."""
+    repo = _host_repo(tmp_path)
+    info, result = tmp_path / "info.json", tmp_path / "result.json"
+    server, _ = _start_fake_llm_server(DEFAULT_MODEL, [])
+    server.chat_seen, server.let_go = threading.Event(), threading.Event()
+    server.RequestHandlerClass = _BlockingChat      # looked up per request; none has arrived yet
+    proc = subprocess.Popen(
+        _real_run_argv(repo, server, "--run-info-file", str(info), "--result-file", str(result)),
+        env=_real_run_env(tmp_path), cwd=str(REPO_ROOT),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert server.chat_seen.wait(60), "the run never reached the model"
+        assert json.loads(info.read_text())["host_pid"] == proc.pid     # there before the first turn ended
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
+        server.let_go.set()
+        server.shutdown()
+    data = json.loads(result.read_text())
+    assert proc.returncode == data["exit_code"] == 1, err.decode("utf-8", "replace")[-2000:]
+    assert out == data["stdout"].encode()
+    payload = json.loads(out)
+    assert payload["status"] == "interrupted"
+    assert Path(payload["worktree"]).is_dir()
+    assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == "interrupted"
+
+
+# ---- the run is ending or has ended ---------------------------------------
+
+def test_signal_during_the_final_export_does_not_replace_the_status(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.HostSandbox, "finalize", _signal_then(m.HostSandbox.finalize))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["status"] == "completed"
+    _assert_handlers_restored(sentinel)
+
+
+def test_signal_after_the_run_ended_keeps_its_real_result(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.Runner, "run", lambda self, sp, t: RunResult("completed", 1, "ok", {}))
+    monkeypatch.setattr(m, "_update_run_json", _signal_then(m._update_run_json))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["status"] == "completed"
+    assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == "completed"
+    _assert_handlers_restored(sentinel)
+
+
+def test_signal_while_a_failed_run_is_recorded_keeps_the_failure(tmp_path, monkeypatch, capsys, sentinel):
+    # red without cancel.hold() in _execute's `except Exception`
+    # (the signal would raise inside _fail_run and main() would return 143)
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+
+    def boom(self, system_prompt, task):
+        raise LLMError("connection dropped")
+
+    monkeypatch.setattr(m.Runner, "run", boom)
+    monkeypatch.setattr(m, "_update_run_json", _signal_then(m._update_run_json))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 1 and payload["status"] == "model_error"
+    assert _read_only_run_json(tmp_path)["status"] == "model_error"
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_after_the_runner_returned_keeps_the_result_and_exports_once(
+        tmp_path, monkeypatch, capsys, sentinel):
+    # red without the `result is None` test in _execute's `except KeyboardInterrupt`:
+    # the finished run would be recorded `interrupted` and exported a second time
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch)
+    patch_provider(monkeypatch, m, _ScriptedClient)
+    returned = []
+    real_run, real_hold = m.Runner.run, cancel.hold
+
+    def run(self, system_prompt, task):
+        result = real_run(self, system_prompt, task)
+        returned.append(result.status)
+        return result
+
+    def hold():
+        real_hold()
+        if returned == ["completed"]:                           # the first step after runner.run returned
+            returned.append("ctrl-c")
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(m.Runner, "run", run)
+    monkeypatch.setattr(cancel, "hold", hold)
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    assert returned == ["completed", "ctrl-c"]
+    assert rc == 0 and payload["status"] == "completed"
+    assert _read_only_run_json(tmp_path)["status"] == "completed"
+    assert finalized == made and made[0].stopped                # exported once, then torn down
+    _assert_handlers_restored(sentinel)
+
+
+def test_interrupted_is_recorded_before_stderr_is_written(tmp_path, monkeypatch, capsys, sentinel):
+    # A hung-up terminal makes the stderr write fail. run.json says `interrupted`
+    # by then, and the stdout JSON and the result file still go out.
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context, "SIGHUP"))
+    recorded = _stderr_gone(m, monkeypatch, tmp_path)
+    result = tmp_path / "result.json"
+    rc = no_escape(m.main)(_host_argv(repo, "--result-file", str(result)))
+    out = capsys.readouterr().out
+    _assert_interrupted(json.loads(out), rc)
+    assert recorded == ["interrupted"]                          # recorded first, then the failed write
+    assert json.loads(result.read_text()) == {"exit_code": 1, "stdout": out}
+    _assert_handlers_restored(sentinel)
+
+
+# ---- main() called in-process (dirtywork bench) and off the main thread ----
+
+def test_run_once_reports_interrupted_then_hands_the_signal_on(tmp_path, monkeypatch, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context))
+    payload = no_escape(m.run_once)(_host_argv(repo))
+    assert payload["status"] == "interrupted"
+    # bench: the case ended cleanly, and the signal still reached the handler
+    # that was there before the run (by default it would end the process)
+    _assert_handlers_restored(sentinel, seen=[signal.SIGTERM])
+
+
+def test_run_once_raises_for_a_cancel_before_a_slug_and_hands_the_signal_on(tmp_path, monkeypatch, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "preflight_repo", _signal_once())
+    with pytest.raises(RuntimeError, match="exit 143"):
+        no_escape(m.run_once)(_host_argv(repo))
+    _assert_handlers_restored(sentinel, seen=[signal.SIGTERM])
+
+
+def test_run_once_hands_on_a_signal_the_run_did_not_act_on(tmp_path, monkeypatch, sentinel):
+    # a signal during the final export changes nothing in the run: handing it
+    # on is the only way bench learns of it
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.HostSandbox, "finalize", _signal_then(m.HostSandbox.finalize))
+    payload = no_escape(m.run_once)(_host_argv(repo))
+    assert payload["status"] == "completed"                     # the run kept its real result
+    _assert_handlers_restored(sentinel, seen=[signal.SIGTERM])
+
+
+def test_run_once_hands_on_a_signal_held_while_the_sandbox_failed_to_start(tmp_path, monkeypatch, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.HostSandbox, "start", _start_failure("SIGTERM"))
+    payload = no_escape(m.run_once)(_host_argv(repo))
+    assert payload["status"] == "sandbox_error"                 # the error's outcome, not the signal's
+    _assert_handlers_restored(sentinel, seen=[signal.SIGTERM])
+
+
+def test_a_signal_in_one_run_once_does_not_leak_into_the_next(tmp_path, monkeypatch, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context))
+    first = no_escape(m.run_once)(_host_argv(repo))
+    second = no_escape(m.run_once)(_host_argv(repo))           # the sentinel swallowed the signal: go on
+    assert (first["status"], second["status"]) == ("interrupted", "completed")
+    _assert_handlers_restored(sentinel, seen=[signal.SIGTERM])  # handed on once, not twice
+
+
+def test_a_cancel_no_phase_caught_leaves_main_as_its_exit_code(tmp_path, monkeypatch, capsys, sentinel):
+    # red without the last-resort clause in main(): the few-instruction windows
+    # it serves cannot be hit on purpose, so the cancel is raised in their place
+    import dirtywork.__main__ as m
+
+    def cancelled(args):
+        raise cancel.RunCancelled(signal.SIGTERM)
+
+    monkeypatch.setattr(m, "_with_result_file", cancelled)
+    assert no_escape(m.main)(_host_argv(tmp_path)) == 143
+    assert capsys.readouterr().out == ""
+    _assert_handlers_restored(sentinel)
+
+
+def test_handlers_are_installed_only_while_main_runs(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    seen = {}
+
+    def spy(self, system_prompt, task):
+        seen["handler"] = signal.getsignal(signal.SIGTERM)
+        return RunResult("completed", 1, "ok", {})
+
+    monkeypatch.setattr(m.Runner, "run", spy)
+    assert no_escape(m.main)(_host_argv(repo)) == 0
+    assert seen["handler"] is not sentinel
+    _assert_handlers_restored(sentinel)
+
+
+def test_main_off_the_main_thread_installs_no_handlers(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    seen, box = {}, {}
+
+    def spy(self, system_prompt, task):
+        seen["handler"] = signal.getsignal(signal.SIGTERM)
+        return RunResult("completed", 1, "ok", {})
+
+    monkeypatch.setattr(m.Runner, "run", spy)
+    thread = threading.Thread(target=lambda: box.setdefault("rc", m.main(_host_argv(repo))))
+    thread.start()
+    thread.join()
+    assert box == {"rc": 0}
+    assert seen["handler"] is sentinel
+    _assert_handlers_restored(sentinel)
+`````
+
+## PAIR 19
+FILE: tests/test_signals_start.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""SIGTERM and SIGHUP by launch phase, through main() (issue #211), continued
+from tests/test_signals.py: a failed sandbox start, a signal after run.json
+exists but before the loop, and Ctrl-C inside the sandbox start;
+tests/test_signals_loop.py goes on from there. POSIX only. No real Docker, no
+model: host mode with a scripted provider, or the fake DockerSandbox. Signals
+are sent with signal.raise_signal from a faked step."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from .provider_doubles import text_body, tool_call_body
+from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
+from .test_main import (_ScriptedClient, _docker_mode_scaffold, _first_run, _host_repo,
+                        _install_host_harness)
+from .test_signals import (_assert_ended_interrupted, _assert_handlers_restored,
+                           _assert_interrupted, _assert_rolled_back, _assert_setup_failure,
+                           _branches, _ctrl_c, _ctrl_c_noting_worktrees, _docker_fakes,
+                           _host_argv, _signal_once, _signal_then, _start_failure,
+                           _stderr_gone)
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+
+
+# ---- the held window ends in an error: the error keeps its outcome --------
+
+@pytest.mark.parametrize("held", [None, "SIGTERM", "SIGHUP"])
+def test_sandbox_start_failure_is_a_setup_failure_with_or_without_a_held_signal(
+        tmp_path, monkeypatch, capsys, sentinel, held):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.HostSandbox, "start", _start_failure(held))
+    rc = no_escape(m.main)(_host_argv(repo))
+    _assert_setup_failure(json.loads(capsys.readouterr().out), rc, repo)
+    _assert_handlers_restored(sentinel)
+
+
+@pytest.mark.parametrize("held", [None, "SIGHUP"])
+def test_setup_failure_is_recorded_before_stderr_is_written(
+        tmp_path, monkeypatch, capsys, sentinel, held):
+    # A hung-up terminal makes the stderr write fail. run.json says
+    # `sandbox_error` by then, and the stdout JSON and the result file still go out.
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m.HostSandbox, "start", _start_failure(held))
+    recorded = _stderr_gone(m, monkeypatch, tmp_path)
+    result = tmp_path / "result.json"
+    rc = no_escape(m.main)(_host_argv(repo, "--result-file", str(result)))
+    out = capsys.readouterr().out
+    _assert_setup_failure(json.loads(out), rc, repo)
+    assert recorded == ["sandbox_error"]                        # recorded first, then the failed write
+    assert json.loads(result.read_text()) == {"exit_code": 1, "stdout": out}
+    _assert_handlers_restored(sentinel)
+
+
+def test_sandbox_start_failure_with_a_held_signal_leaves_no_container(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch, on_start=_start_failure("SIGTERM"))
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    _assert_setup_failure(json.loads(capsys.readouterr().out), rc, repo)
+    assert len(made) == 1 and made[0].stopped                  # the half-started container is torn down
+    assert finalized == []                                      # it never started: nothing to export
+    _assert_handlers_restored(sentinel)
+
+
+# ---- run.json exists, before the loop -------------------------------------
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_signal_after_run_json_before_the_loop_is_interrupted(
+        tmp_path, monkeypatch, capsys, sentinel, name):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context, name))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["final_message"] == f"cancelled by {name}"
+    assert _ScriptedClient.instances[-1].calls == 0
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_before_the_loop_leaves_no_container(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch)
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context))
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert len(made) == 1 and made[0].stopped                  # the container is torn down
+    assert finalized == made                                    # exported once, before teardown
+    assert payload["export_status"] == "ok"
+    _assert_handlers_restored(sentinel)
+
+
+def test_sigterm_inside_sandbox_start_waits_for_a_whole_sandbox_then_stops_it(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch, on_start=_signal_once())
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert len(made) == 1 and made[0].stopped
+    assert finalized == made
+    _assert_handlers_restored(sentinel)
+
+
+def test_second_signal_during_teardown_is_ignored(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch, on_stop=_signal_once())
+    monkeypatch.setattr(m, "load_repo_context", _signal_then(m.load_repo_context))
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert made[0].stopped
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_before_the_loop_ends_interrupted_with_json(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _ctrl_c)
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["final_message"] == "interrupted"
+
+
+def test_signal_while_a_ctrl_c_before_the_loop_is_recorded_keeps_interrupted(
+        tmp_path, monkeypatch, capsys, sentinel):
+    # red without cancel.hold() in _execute's `except KeyboardInterrupt` (the
+    # signal would raise inside _fail_run, main() would return 143 with no
+    # JSON and run.json would stay `running`)
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    monkeypatch.setattr(m, "load_repo_context", _ctrl_c)
+    monkeypatch.setattr(m, "_update_run_json", _signal_then(m._update_run_json))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["final_message"] == "interrupted"            # the Ctrl-C, not the late signal
+    _assert_handlers_restored(sentinel)
+
+
+# ---- Ctrl-C before the sandbox started: interrupted, nothing kept ----------
+
+def test_ctrl_c_inside_sandbox_start_stops_the_half_started_sandbox(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    present = []
+    made, finalized = _docker_fakes(m, monkeypatch,
+                                    on_start=_ctrl_c_noting_worktrees(repo, present))
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_ended_interrupted(payload, rc)
+    assert payload["final_message"] == "interrupted"
+    assert made[0].stopped
+    assert finalized == []                                      # it never started: nothing to export
+    # The worktree was made without a checkout and nothing was exported into
+    # it. Kept, it would be resumable, and the resume would see every file deleted.
+    assert present == [Path(payload["worktree"]).name]
+    _assert_rolled_back(payload, repo)
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_inside_host_sandbox_start_rolls_the_worktree_back(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    present = []
+    monkeypatch.setattr(m.HostSandbox, "start", _ctrl_c_noting_worktrees(repo, present))
+    rc = no_escape(m.main)(_host_argv(repo))
+    payload = json.loads(capsys.readouterr().out)
+    _assert_ended_interrupted(payload, rc)
+    assert payload["final_message"] == "interrupted"
+    assert _ScriptedClient.instances[-1].calls == 0            # no model turn happened
+    assert present == [Path(payload["worktree"]).name]
+    _assert_rolled_back(payload, repo)
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_inside_sandbox_start_on_resume_leaves_the_prior_worktree(
+        tmp_path, monkeypatch, capsys, sentinel):
+    # A resume works in the prior run's worktree. It does not own it, so it
+    # asks for no rollback, and the prior run's work and branch stay.
+    m, repo, rc = _first_run(monkeypatch, tmp_path, [
+        tool_call_body("write_file", {"path": "new.txt", "content": "x\n"}), text_body()])
+    first = json.loads(capsys.readouterr().out)
+    present, removed = [], []
+    monkeypatch.setattr(m.HostSandbox, "start", _ctrl_c_noting_worktrees(repo, present))
+    monkeypatch.setattr(m, "remove_worktree", lambda repo, slug: removed.append(slug))
+    rc = no_escape(m.main)(["resume", Path(first["run_dir"]).name, "--feedback", "keep going"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)
+    assert payload["final_message"] == "interrupted"
+    assert payload["resumed_from"] == Path(first["run_dir"]).name
+    assert (payload["worktree"], payload["branch"]) == (first["worktree"], first["branch"])
+    assert present == [Path(first["worktree"]).name]
+    assert removed == []
+    assert (Path(first["worktree"]) / "new.txt").read_text() == "x\n"
+    assert _branches(repo, first["branch"]) == [first["branch"]]
+    _assert_handlers_restored(sentinel)
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_signals.py tests/test_signals_loop.py tests/test_signals_start.py` (expect `47 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3165 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Review notes for this brief. It is the largest of the six briefs, 54,892 bytes against 26,726 for the largest reproduced byte-identical so far (issue #139 W1), so it is the one most likely to need a resume with feedback. The context window recorded for this model in the issue #225 run was 262144 tokens. The largest single block is 14,965 bytes. Edits no test can see, to be checked in the byte replay: the annotation `e: BaseException` on `_fail_run` in `dirtywork/__main__.py`. Behaviour no test pins, so the replay cannot check it either: a refusal while a signal is held still exits 2 on the Docker name check and the `git worktree add` paths (only the run-directory path has a test with a held signal); `model_error` with the worktree kept when a non-sandbox error ends the held window with a signal held; no result file on the last-resort path in `main`. Known gap in this brief (spec D28): the two stderr lines before `run.json` are not guarded against a hung-up terminal (see "Known gaps and what was not verified"). Whether to fix it in M1-W5b before the worker runs is spec section 10, question 34, and a yes means regenerating this brief.
+
+#### Run
+
+Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:
+
+```
+cd /Users/jimschneider/repos/dirtywork
+tools/soak_sampler.sh docs/superpowers/bench/<date>-issue-112-<brief id>-sampler.csv &
+```
+
+M1-W1, from `main`, with the brief passed from its file (released 0.14.1 through `pipx run --spec`; confirm flag spellings with `dirtywork run --help` for the release in use):
+
+```
+pipx run --spec 'dirtywork==0.14.1' dirtywork run "$(cat brief-112-m1-w1.txt)" \
+  --repo /Users/jimschneider/repos/dirtywork \
+  --model qwen/qwen3.6-35b-a3b --base-url http://localhost:1234/v1 \
+  --sandbox docker --image dirtywork-worker-pytest:0.14 \
+  --reasoning-effort none --max-tokens 16384 \
+  --verify "python3 -m pytest -q -p no:cacheprovider" --verify-rounds 2 \
+  --max-turns 60 --timeout 1800
+```
+
+M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, in that order, each stacked on the previous run's branch. The run prints its slug; use it as `@<slug of the previous brief>`. The previous run's worktree must hold only that run's reviewed change first (see Preconditions). Doc commits and counts: the full-suite counts in "Dry run" were measured on a stack with no doc commit. The contract needle test is one new function, added in the first doc commit and extended after; if a doc commit lands on a run's branch before the next brief is launched with `--branch-from`, every later full-suite count, on the host and in the container, is the row's plus one (for M1-W2: 3096 host, 3076 container, not 3095 and 3075). Making all six runs before any doc commit avoids the offset.
+
+```
+pipx run --spec 'dirtywork==0.14.1' dirtywork run "$(cat brief-112-m1-w2.txt)" \
+  --repo /Users/jimschneider/repos/dirtywork \
+  --branch-from @<slug of the M1-W1 run> \
+  --model qwen/qwen3.6-35b-a3b --base-url http://localhost:1234/v1 \
+  --sandbox docker --image dirtywork-worker-pytest:0.14 \
+  --reasoning-effort none --max-tokens 16384 \
+  --verify "python3 -m pytest -q -p no:cacheprovider" --verify-rounds 2 \
+  --max-turns 60 --timeout 1800
+```
+
+For the later briefs change the brief file name (`brief-112-m1-w3.txt` and so on) and the slug after `--branch-from @`. When each run exits, on every exit path, stop the sampler:
+
+```
+tools/soak_sampler.sh docs/superpowers/bench/<date>-issue-112-<brief id>-sampler.csv --stop
+```
+
+#### Review
+
+For each run, in order:
+
+1. Byte comparison. The run leaves its changes uncommitted, so compare the worktree, not the branch tip: `git -C <run worktree> diff <previous run's tip> -- dirtywork tests` must equal the dry-run diff `<parent>..<commit>` limited to the same paths, from the table in "Dry run" (for M1-W1 the previous tip is the `main` commit the run started from, which must differ from `6903a10` only under `docs/`). Briefs that add files (M1-W3, M1-W4, M1-W5a, M1-W5b) leave them untracked in the run worktree, because the Docker export ends with `host_read_tree` (`dirtywork/sandbox/docker.py`, index-only against the base tree; read in the code, not confirmed with a Docker run), so `git diff` does not list them: compare each new file with `cmp` against `git -C <dry clone> show <commit>:<path>` (or compare the run directory's `diff.patch`), and check that `git -C <run worktree> status --porcelain` lists no other untracked file. The dry-run clone is the scratch clone named there; if it is gone, replay the brief on a clean export of its parent and compare. Any difference, any other touched file and any rewritten passing test is a finding. Check the edits no test can see, listed under each brief.
+2. Read the run transcript for tool errors and `firewall_denial` events; note every denial and its reason code. 0.14.1 lacks the issue #225 path rule, so a `path_outside_workspace` denial would mean the relative-path line in the brief was not followed.
+3. Full suite on the host, from the scratch Python 3.12 venv recipe in the project notes: `python3 -m pytest -q -p no:cacheprovider`. Expect the host count of the brief's row in "Dry run" (3080, 3095, 3102, 3119, 3138, 3185 passed in order, each with 9 skipped and 38 deselected). Inside the worker container the verify block of the brief expects the container count of the same row. Run `git diff --check`.
+4. One mutation spot-check: break one production rule the brief claims to protect and confirm the new tests fail, then restore it. Suggestions, not verified here: M1-W1, let `record_verdict` skip the timer check; M1-W2, make the note refuse a superseded run; M1-W3, write the run-info file after the sandbox start; M1-W4, make the tee drop one write; M1-W5a, drop `_last_received = None` on entry to the gate; M1-W5b, drop `cancel.hold()` after `runner.run` returns.
+5. Ledger row under `docs/superpowers/bench/` (see "Ledger").
+
+#### Fallback
+
+If a worker's result is wrong or its verify gate fails, resume once with feedback that names the exact pair or finding: `pipx run --spec 'dirtywork==0.14.1' dirtywork resume <slug> --feedback "<the specific finding>" --base-url http://localhost:1234/v1 --reasoning-effort none --max-turns 60 --timeout 1800`. A resume inherits model, image, tmpfs sizes, commit permission, verify settings and max tokens from the prior run, but not `--max-turns` (default 40), `--reasoning-effort` or `--base-url`, so they are passed again. If that also fails, fall back to a Claude implementer for that brief and say so explicitly in its PR. A later brief in the stack is then re-based on the repaired branch, and its dry-run diff must still apply byte for byte; if it does not, regenerate that brief from a new dry run and say so.
+
+#### After all six
+
+- The existing stdout JSON contract tests pass unchanged, and no runtime dependency is added (acceptance of issue #211): check `pyproject.toml` has no `dependencies` key and run the contract tests.
+- The contract needle test, which Claude adds to `tests/test_contract.py` and extends in each brief's doc commit (red until the sentence is in): a tuple of `activity_state`, `runs note`, `--run-info-file`, `--result-file` and `SIGTERM`, each asserted to be in `machine-contract.md`. None of the five is in the base file. `dirtywork/contract/SKILL.md` gets the two flags only after M1-W3 and M1-W4 have landed and must stay within 200 lines (it has 144 at `6903a10`, by the test's own count of newlines).
+- Follow-ups that are in no brief: the leaked volume after Ctrl-C during Docker sandbox start; a Docker-marked SIGTERM test; the unguarded stderr lines before `run.json` (unless question 34 puts them in M1-W5b); the resume preflight check for a never-checked-out Docker worktree (bears on M3); the shared "eligible and not superseded" and "running and host alive" rules (spec section 10, question 33; the shared resume rule is question 24, M3); the Windows runs of the signal tests.
 
 ### M2: server skeleton, read-only tools (issue #212)
 
@@ -122,13 +4092,13 @@ Verbatim brief text is added here in this milestone's docs PR, after a dry run o
 | Id | Goal | Files touched | Tests it adds | Acceptance proved | Size (unverified) | Claude writes after |
 |----|------|---------------|---------------|-------------------|-------------------|---------------------|
 | M3-W1 | Launch policy as pure functions, one per line:<br>- repo allowlist after symlink resolution;<br>- input bounds (64,000 characters for `task` and `feedback`, slugs through `rundir.run_dir_for`, a `launch_id` through the same function against the launches directory, `wait_seconds` clamp);<br>- recorded-repo check for slug tools and for a launch record;<br>- resume containment check (recorded `sandbox` equals the server's mode; commit permission refused when the CLI's own rule, `bool(prior.get("allow_commit", False))`, would resolve it on and the server has none; a missing key is false; spec section 10, question 24);<br>- `branch_from @<slug>` cross-repo refusal;<br>- the cap's count rule (live-run rows plus pending-launch rows against the cap).<br>The lock and the launch store are not here; they are M3-W2a. | new policy module | Allowlist and bounds cases; resume containment (host-mode record against a Docker-mode policy, Docker record against a host-mode policy, `allow_commit` true without commit permission, a non-boolean truthy `allow_commit` refused, missing `allow_commit` key accepted, a record with no `sandbox` key refused); count rule (stale `running` not counted, pending launch counted, pending with a dead pid not counted, no double count once a run-info file exists) | Repo outside allowlist refused; cap counting; the resume containment lines added in review (spec section 5) | medium | none |
-| M3-W2a | Launch store, launch states and admission. Store: `~/.dirtywork/launches/<launch_id>/` with `launch.json` (atomic writes; fields as spec section 4.5; written before the spawn and replaced with the pid under the admission lock), the child's stdout and stderr, and the run-info and result files, created with mode 0700 under the same rule as `ensure_runs_dir`. States: the ordered definition of spec section 4.5 (`starting`, slug reached, `preflight_error`, `launch_failed`, with the launch age bound). Admission: one machine-wide lock (helper shared with `_run_json_lock` in `dirtywork/rundir.py`, not copied, taking the lock path and the wait bound as parameters); under it, the policy checks that read a run record on a fresh read, the refusal of a second `resume_start` of the same slug, the count, the reservation and the spawn through the launcher interface; a count that applies the status reader only to `running` records. | new launch-store module; admission module; `dirtywork/rundir.py` if the shared lock helper lives there (unverified) | State, cap, failure-path and admission tests of the M3-W2a lists under this table | the cap lines and the `starting` lines added in review (spec section 5); cap held across two servers | medium to large; the dry run decides | none |
+| M3-W2a | Launch store, launch states and admission. Store: `~/.dirtywork/launches/<launch_id>/` with `launch.json` (atomic writes; fields as spec section 4.5; written before the spawn and replaced with the pid under the admission lock), the child's stdout and stderr, and the run-info and result files, created with mode 0700 under the same rule as `ensure_runs_dir`. States: the ordered definition of spec section 4.5 (`starting`, slug reached, `preflight_error`, `launch_failed`, with the launch age bound). Admission: one machine-wide lock (helper shared with `_run_json_lock` in `dirtywork/rundir.py`, not copied, taking the lock path and the wait bound as parameters); under it, the policy checks that read a run record on a fresh read, the refusal of a second `resume_start` of the same slug, the count, the reservation and the spawn through the launcher interface; a count that calls the shared status reader for every record (once M1-W1 lands, spec D33, the reader itself opens a transcript only for a record that says `running` or has no status, so M3 adds no caller-side skip). | new launch-store module; admission module; `dirtywork/rundir.py` if the shared lock helper lives there (unverified) | State, cap, failure-path and admission tests of the M3-W2a lists under this table | the cap lines and the `starting` lines added in review (spec section 5); cap held across two servers | medium to large; the dry run decides | none |
 | M3-W2b | The real launcher behind the launcher interface. M3-W2b stacks on M3-W2a. Launcher: detached child in its own session; every launch-time setting passed explicitly on `run` and on `resume` (image, tmpfs sizes and provider on `resume`; sandbox mode on `run`); `task` after `--` and feedback as `--feedback=TEXT`; flag mapping derived from the CLI's flag definitions (`resume` takes no `--sandbox`, `--repo` or `--branch-from`). Reaping: one waiter per child, not a tool call, writing the exit code into `launch.json`. | new launcher module | Start-and-wait, launch-handle, failure-path and argv tests of the M3-W2b list under this table | start/wait/completed; preflight exit 2; restart; the launch-handle lines added in review (spec section 5) | medium to large; the dry run decides | none |
 | M3-W3 | Tools, one per line:<br>- `dirtywork_run_start`;<br>- `dirtywork_resume_start` (returns the policy refusal for a containment mismatch and is refused at the cap);<br>- `dirtywork_run_wait` (exactly one of `slug` or `launch_id`);<br>- `dirtywork_run_cancel` (exactly one of `slug` or `launch_id`; by `host_pid` with a pid-reuse guard, unknown today, spec section 4.5; for a launch with no slug it signals the child pid in the launch record under the same guard, and a record with no pid signals nothing and returns `starting` with a reason);<br>- a pending-launch listing, if question 25 keeps a listing, in the form spec section 10, question 25 settles.<br>Also: unknown-argument rejection; the recorded-repo check wired into the M2 `dirtywork_run_show` tool; `--allow-repo` and the policy flags parsed on `dirtywork mcp`; how `run_cancel` signals a run on native Windows is unknown and must be decided before the tests run in `windows-unit`. | new tool modules; the M2 server entry module and `dirtywork_run_show` | Cancel to `interrupted`, including before the runner loop; `sandbox` or `base_url` rejected; resume outside allowlist refused; `run_show` of a run outside the allowlist refused; `--allow-repo` and policy-flag parsing; cancel by `launch_id` before a slug exists ends as `launch_failed` and frees the slot; a Docker-mode server refuses `resume_start` of a host-mode run and of a run whose record would resolve commit permission on, with nothing spawned (the host-mode-refuses-Docker case is policy-level only, in M3-W1); a `launch_id` for a repo outside the allowlist refused; a malformed `launch_id` refused; `resume_start` refused at the cap; `run_cancel` by `launch_id` on a record with no pid signals nothing and returns `starting` with a reason; the pending-launch listing, if question 25 keeps a listing | Cancel and policy acceptance; the resume containment and cancel-by-handle lines added in review (spec section 5) | medium | ledger for the live run |
 
 M3-W2a tests, over a fake launcher in a temporary home, grouped as in spec section 8:
 - Launch handle: `starting` then the slug by `launch_id`; `starting` then `preflight_error` by `launch_id`; a second launcher instance resolves a pending `launch_id`; an exited child is not reported as `starting`.
-- Cap: cap 1 with one child held in preflight refuses a second start and names the pending launch; two launchers started at the same instant with cap 1, exactly one spawns, and the same for two starts inside one launcher instance; a preflight exit 2 frees the slot; a pending record with a dead pid is not counted; a second `resume_start` of the same slug while the first is in preflight is refused and names the launch (spec D16); an admission over a runs directory with many ended runs reads none of their transcripts; a lock timeout gives a distinct retryable result.
+- Cap: cap 1 with one child held in preflight refuses a second start and names the pending launch; two launchers started at the same instant with cap 1, exactly one spawns, and the same for two starts inside one launcher instance; a preflight exit 2 frees the slot; a pending record with a dead pid is not counted; a second `resume_start` of the same slug while the first is in preflight is refused and names the launch (spec D16); an admission over a runs directory with many ended runs opens none of their transcripts (the status reader skips ended records once M1-W1 lands, spec D33; the test checks that the admission adds no read of its own); a lock timeout gives a distinct retryable result.
 - Failure paths: a launch whose `launch.json` write fails after the spawn terminates the child and refuses the start; a record with no pid counts as pending until its age bound passes; a spawn that raises marks the record failed; a pending record older than the age bound with a live pid reads `launch_failed`, and a run-info file that appears later reads as the run.
 
 M3-W2b tests, over a fake child in a temporary home, grouped as in spec section 8:
@@ -137,7 +4107,7 @@ M3-W2b tests, over a fake child in a temporary home, grouped as in spec section 
 - Failure paths: instance B cancels a no-slug launch spawned by instance A while A stays idle (both report `launch_failed`, slot free); an argument-parsing exit 2 reads `launch_failed` with the stderr tail and the exit code; a child that exited is `launch_failed` once the waiter has written its exit code, whether or not its pid is reused.
 - Argv: both argvs carry the server's base URL, provider, network, memory, cpus, image and tmpfs sizes where accepted, `run` also sandbox mode, and `--allow-commit` appears exactly when the server has commit permission; a `task` and a feedback that start with `-` reach the child as values; the parser-defaults test (covers nine flags only, not `--allow-commit`, `--verify` or sandbox mode) and a test that runs `_load_resume_target` on a sentinel record, with a truthy and a falsy `allow_commit` (spec section 4.6).
 
-M3's briefs wait for Jim's answers to spec section 10, questions 7, 8, 11, 14, 15, 16, 17, 18, 20, 22, 23, 24, 25 and 26, and 21 only if Jim's answer changes the M3 count.
+M3's briefs wait for Jim's answers to spec section 10, questions 7, 8, 11, 14, 15, 16 (only the part on how `run_cancel` signals a run on native Windows; the M1 part was settled on 2026-12-08), 17, 18, 20, 22, 23, 24, 25 and 26, and 21 only if Jim's answer changes the M3 count. Questions 27 and 30, added on 2026-12-08, also bear on M3. Questions 5, 6, 12, 13 and 19 were ruled on 2026-12-08 for M1 and are not in this list.
 
 Between M2 and M3, `dirtywork_run_show` is unrestricted. Whether `dirtywork_runs_list` is filtered by the allowlist is unknown (spec section 10, question 14).
 
@@ -149,7 +4119,7 @@ Verbatim brief text is added here in this milestone's docs PR, after a dry run o
 
 | Id | Goal | Files touched | Tests it adds | Acceptance proved | Size (unverified) | Claude writes after |
 |----|------|---------------|---------------|-------------------|-------------------|---------------------|
-| M4-W1 | `dirtywork_review_start` and `dirtywork_verdict` over the shared rules in `dirtywork/review.py`: `reject` with optional note, or a note alone; `accept` and `cleanup` refused; recorded-repo allowlist check | new tool module | `accept`/`cleanup` refused; no timer refused; second different verdict refused; note alone recorded; nothing outside `run.json` changes | All five acceptance lines of issue #214 | small to medium, one brief | ledger row |
+| M4-W1 | `dirtywork_review_start` and `dirtywork_verdict` over the shared rules in `dirtywork/review.py`: `reject` with optional note, or a note alone; `accept` and `cleanup` refused; recorded-repo allowlist check | new tool module | `accept`/`cleanup` refused; neither a timer nor an explicit duration refused; any existing verdict refused; a superseded run refused; note alone recorded; nothing outside `run.json` changes | All five acceptance lines of issue #214 | small to medium, one brief | ledger row |
 
 ### M5: client setup and docs (issue #215)
 
@@ -181,7 +4151,7 @@ No worker brief. These are Claude-led steps, each needing Jim's explicit go-ahea
 
 ## Ledger
 
-One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md` (for example `2026-12-10-issue-112-m1-w1-ledger.md`), following the issue #139 ledgers. Sampler CSV beside it. One row per attempt, columns as in the issue #139 W1 ledger:
+One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, each with its sampler CSV beside it, following the issue #139 ledgers. One row per attempt, columns as in the issue #139 W1 ledger:
 
 | Run suffix | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -192,9 +4162,9 @@ M3's live Claude Code run and M7's dogfood run add a note that they were driven 
 
 | Criterion | Where it is met |
 |-----------|-----------------|
-| Spec and plan merged | `docs/superpowers/specs/2026-12-04-issue-112-mcp-server-design.md` and this plan, in the M0 docs PR. Merge needs Jim's go-ahead; not done by this change. |
+| Spec and plan merged | `docs/superpowers/specs/2026-12-04-issue-112-mcp-server-design.md` and this plan, in the M0 docs PR (PR #223, merged as `6903a10`). |
 | Every decision appears in the spec with its date | Spec section 2.1: the six decisions, each dated 2026-11-29. |
 | Every unverified item names the milestone that settles it | Spec section 6, "Settled by" column; the four items issue #210 names (SDK import path and floor, Claude Code MCP timeouts, `uvx --from` with extras, the `wsl.exe` bridge) are listed first and map to M2, M3, M5 and M6. Two items about out-of-scope work (Tasks support, WSL on a hosted Windows runner) had no milestone in any source; the spec assigns M7 and M6 (spec section 10, D3). |
-| No code changes | This change adds two files under `docs/superpowers/` and touches nothing else. |
+| No code changes | The M0 PR added two files under `docs/superpowers/` and touched nothing else. |
 
 Also recorded, as issue #210 asks: the narrowing of issue #112's tool set (no `runs clean`) and the start-then-wait design, in spec section 2.2 and 4.4.
