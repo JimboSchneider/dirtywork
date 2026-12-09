@@ -1,6 +1,6 @@
 # dirtywork MCP server: a local stdio server for the worker — implementation plan
 
-> **For agentic workers:** this plan is executed by the released `dirtywork` with a local worker model, per the repository's dogfood rule. Each worker brief is one task. Claude generates each brief from a dry run on a scratch clone, reviews the produced branch byte for byte, and writes the docs. M1's verbatim briefs are in this plan (added on 2026-12-08 in M1's docs PR, after a stacked dry run at base `6903a10`). M2 to M7 remain outlines: their verbatim brief text is added to this file in each milestone's own docs PR, after that milestone's dry run (section "Briefs" below says why).
+> **For agentic workers:** this plan is executed by the released `dirtywork` with a local worker model, per the repository's dogfood rule. Each worker brief is one task. Claude generates each brief from a dry run on a scratch clone, reviews the produced branch byte for byte, and writes the docs. M1's verbatim briefs are in this plan (added on 2026-12-08 in M1's docs PR, after a stacked dry run at base `6903a10`; amended on 2026-12-09 for Jim's rulings on PR #227, after which the stack was rebuilt, tag `m1-dry-final` = `ec703f4`). M2 to M7 remain outlines: their verbatim brief text is added to this file in each milestone's own docs PR, after that milestone's dry run (section "Briefs" below says why).
 
 **Goal:** ship `dirtywork mcp`, a stdio MCP server behind an optional `dirtywork[mcp]` extra, so an MCP-capable orchestrator can start, follow, cancel and review local-worker runs with the same contract and receipts as the CLI, without loosening containment.
 
@@ -8,7 +8,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-issue-112-mcp-server-design.md`
 
-**Base commit:** `f272abe` (`main`, release 0.14.1), as read on 2026-12-04. `main` moved to `7f9b712` later that day (PR #220 and PR #221: `tests/test_runner.py` and ledgers only). M1's six briefs were dry-run on base `6903a10` (`main` on 2026-12-08, release 0.14.1; see "M1: CLI groundwork"). Every later brief re-pins its own base and counts at its dry run. This plan was amended on 2026-12-08 after the review of PR #223 and a second review round; the line numbers those amendments cite were read at `4b80db6`.
+**Base commit:** `f272abe` (`main`, release 0.14.1), as read on 2026-12-04. `main` moved to `7f9b712` later that day (PR #220 and PR #221: `tests/test_runner.py` and ledgers only). M1's six briefs were dry-run on base `6903a10` (`main` on 2026-12-08, release 0.14.1; see "M1: CLI groundwork"). Every later brief re-pins its own base and counts at its dry run. This plan was amended on 2026-12-08 after the review of PR #223 and a second review round; the line numbers those amendments cite were read at `4b80db6`. It was amended again on 2026-12-09 for Jim's rulings on PR #227 (section "M1: CLI groundwork"); the commits and counts in that section are those of the rebuilt stack.
 
 ## Global Constraints
 
@@ -60,7 +60,7 @@ Dependencies are exactly the issue lines (spec section 5).
 | Milestone | Issue | Needs | Base for the worker run |
 |-----------|-------|-------|-------------------------|
 | M0 | issue #210 | none | docs only (PR #223) |
-| M1 | issue #211 | issue #210 | `main` for M1-W1; then M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, each with `--branch-from @<previous slug>`, six briefs in one stack (see M1) |
+| M1 | issue #211 | issue #210 | `main` for M1-W1; then M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, each with `--branch-from @<previous slug>`, six briefs in one stack, each started after the previous result is reviewed and its verdict recorded (see M1) |
 | M2 | issue #212 | issue #211 | `main` after M1 merged |
 | M3 | issue #213 | issue #211, issue #212 | `main` after M1 and M2 merged |
 | M4 | issue #214 | issue #211, issue #212 | `main` after M1, M2 and the M3 policy briefs (M3-W1, M3-W3) merged; see below |
@@ -88,21 +88,31 @@ M1's file lists further below come from the dry run at `6903a10`, not from `f272
 
 ### M1: CLI groundwork (issue #211)
 
-M1 gives anything outside the run process (the MCP server, the dashboard, a script) a stable way to learn a run's identity, get its final result, cancel it, and apply the same review rules as the CLI. It is stdlib only. The authority on its scope and acceptance is the body of issue #211 as Jim rewrote it on 2026-12-08. His rulings of that day are recorded in spec section 10. The choices the dry run made that Jim has not ruled on are spec D17 onward; they are proposals, the briefs implement them, and Jim may override any of them. Those that depart from the letter of a ruling or of issue #211:
+M1 gives anything outside the run process (the MCP server, the dashboard, a script) a stable way to learn a run's identity, get its final result, cancel it, and apply the same review rules as the CLI. It is stdlib only. The authority on its scope and acceptance is the body of issue #211 as Jim updated it on 2026-12-09 (he first rewrote it on 2026-12-08). His rulings of 2026-12-08 are recorded in spec section 10.
 
-- `runs list` prints the status the shared reader returns, so a record that says `running` whose transcript holds a complete end lists as that end status with activity `ended`, and a record with no status lists `unknown` (the ruling says "keep `status` as stored").
-- A SIGTERM or SIGHUP is held from the moment the slug exists until the sandbox has started, not only until `run.json` is written; a cancel waits for what runs in that window.
-- An error that ends the held window keeps its own outcome: a sandbox that fails to start ends `sandbox_error` and the run's own worktree and branch are removed, and any other error ends `model_error`; the held signal is dropped (the ruling says `interrupted` with the worktree preserved).
-- A preflight refusal while a signal is held still exits 2, and when the run directory cannot be created the run's own worktree and branch are removed.
-- Ctrl-C after `run.json` exists also ends the run `interrupted`, and before the sandbox has started it removes the worktree and branch the run owns (issue #211 names only SIGTERM and SIGHUP).
-- A signal that arrives while the run is already ending does not change the run's result.
-- A cancel before a slug still writes the result file (`{"exit_code": 143, "stdout": ""}`), and a cancel during a `--branch-from @<slug>` snapshot waits for the snapshot, whose commit stays.
-- The dashboard's 409 refusal texts change: the shared rule supplies them (status codes and what is written do not change).
-- M1-W5 is two briefs (M1-W5a and M1-W5b), six worker runs in all, not five.
+Three kinds of statement are kept apart in this section. A ruling by Jim carries its date (2026-12-08 or 2026-12-09). A choice of the dry run carries its spec D-number (D17 to D54) and says whether Jim accepted it. What is unknown or not verified says so and names the step that settles it.
 
-Two more departures are gaps and not choices, spec D27 and D28; they are under "Known gaps and what was not verified" below.
+Jim ruled on PR #227, the M1 docs PR, on 2026-12-09: "Yes, after two amendments to PR #227". About the other documented choices he said: "The remaining documented choices can stand", naming D17 (display the shared reader's status and activity; never rewrite stored status), D18 to D24 (accept the signal semantics and the longer cancellation wait through setup), D25 and D26 (shared refusal messages and six worker runs) and D27 (accept the pre-handler limitation; the measured timing is an observation, not a guaranteed boundary). Issue #211 as he updated it says that D17, D18 to D26 and "the other documented implementation choices" stand subject to the two changes below. So spec D17 to D54 stand, except D28 and D31. The choices below are accepted by Jim on 2026-12-09; none is an open proposal any more, and D17 needs no further confirmation.
 
-Choices the rulings do not cover, also proposals: a second `runs note` replaces the first; a SIGHUP before a slug exits 129; the result file has exactly the keys `exit_code` and `stdout`; the human list has a column `ACTIVITY_STATE` after `STATUS`. Where the dry run found something unknown or not verified, the dry-run record below says so and names the step that settles it.
+The two amendments he ordered, both ruled on 2026-12-09:
+
+- D28, fixed now, in M1-W5b: "Guard both stderr writes before `run.json`, and test that failed writes still produce the run record and result." Until then D28 was a known gap (a hung-up terminal could leave the worktree with no `run.json` and no result file); its content changed on 2026-12-09 and the gap is closed in M1-W5b.
+- D31, overridden, in M1-W1: "`record_verdict` must itself reject values outside `accept|reject|cleanup`. Add a direct-helper test; caller whitelists shouldn't define the shared rule." Until then D31 said `record_verdict` does not check the value; its content changed on 2026-12-09.
+
+Choices that departed from the letter of a ruling of 2026-12-08 or of issue #211 as it stood that day, accepted by Jim on 2026-12-09:
+
+- D17: `runs list` prints the status the shared reader returns, so a record that says `running` whose transcript holds a complete end lists as that end status with activity `ended`, and a record with no status lists `unknown` (the ruling of 2026-12-08 says "keep `status` as stored"; Jim on 2026-12-09: show the reader's status and activity, never rewrite the stored status).
+- D18: a SIGTERM or SIGHUP is held from the moment the slug exists until the sandbox has started, not only until `run.json` is written; a cancel waits for what runs in that window.
+- D19: an error that ends the held window keeps its own outcome: a sandbox that fails to start ends `sandbox_error` and the run's own worktree and branch are removed, and any other error ends `model_error`; the held signal is dropped (the ruling says `interrupted` with the worktree preserved).
+- D20: a preflight refusal while a signal is held still exits 2, and when the run directory cannot be created the run's own worktree and branch are removed.
+- D21: Ctrl-C after `run.json` exists also ends the run `interrupted`, and before the sandbox has started it removes the worktree and branch the run owns (issue #211 of 2026-12-08 named only SIGTERM and SIGHUP; the issue of 2026-12-09 includes it).
+- D22: a signal that arrives while the run is already ending does not change the run's result.
+- D23 and D24: a cancel before a slug still writes the result file (`{"exit_code": 143, "stdout": ""}`), and a cancel during a `--branch-from @<slug>` snapshot waits for the snapshot, whose commit stays.
+- D25: the dashboard's 409 refusal texts change: the shared rule supplies them (status codes and what is written do not change).
+- D26: M1-W5 is two briefs (M1-W5a and M1-W5b), six worker runs in all, not five.
+- D27: a signal in the first moments of the process, before `main` installs the handlers, ends the process by the signal with no result file. Jim accepted it as a pre-handler limitation; the measured timing (20 to 50 ms, once) is an observation and not a bound. See "Known gaps and what was not verified" below.
+
+Choices the 2026-12-08 rulings did not cover, which stand under the wording of issue #211 of 2026-12-09 ("the other documented implementation choices"): a second `runs note` replaces the first (D35); a SIGHUP before a slug exits 129 (D48; issue #211 names 129 since 2026-12-09); the result file has exactly the keys `exit_code` and `stdout` (D42); the human list has a column `ACTIVITY_STATE` after `STATUS` (D29). Where the dry run found something unknown or not verified, the dry-run record below says so and names the step that settles it.
 
 Deferred to M3 by the defaults Jim accepted, so in no M1 brief: the pid-reuse guard (question 7), the resume pin (question 17), launch-directory retention (question 20), counting shell-started runs (question 21), the result-file path in `run.json` (question 23) and the shared resume rule (question 24).
 
@@ -112,76 +122,112 @@ Deferred to M3 by the defaults Jim accepted, so in no M1 brief: the pid-reuse gu
 - The model `qwen/qwen3.6-35b-a3b` is loaded on Bionic, served at `http://localhost:1234/v1`, and no other run or sweep is in progress.
 - The image `dirtywork-worker-pytest:0.14` exists (`docker image ls dirtywork-worker-pytest`).
 - PyPI latest was 0.14.1 when the dry run was recorded (2026-12-08). Check it before running; if a newer release exists, use it, say so in the ledger, and check whether it carries the issue #225 path rule (0.14.1 does not).
-- Never merge a PR or cut a release without Jim's explicit per-action go-ahead. Jim ruled on 2026-12-08 that no release precedes the M1 worker runs.
+- Never merge a PR or cut a release without Jim's explicit per-action go-ahead. Jim ruled on 2026-12-08 that no release precedes the M1 worker runs. On 2026-12-09 he ruled to merge PR #227 once its checks are green on the revised head and then to start M1-W1, and to continue through the six runs in order; that does not cover merging any code PR or cutting a release.
+- PR #227 is merged before M1-W1 starts (ruled 2026-12-09), with its checks green on the revised head.
+- Each worker result is reviewed and its verdict recorded (`pipx run --spec 'dirtywork==0.14.1' dirtywork runs review-start <slug>`, then `pipx run --spec 'dirtywork==0.14.1' dirtywork runs verdict <slug> accept|reject|cleanup`) before the next run starts (ruled 2026-12-09). For M1-W5b the real-Docker SIGHUP check comes before the verdict (see "Brief M1-W5b" and "Review").
 - Before each stacked run (every brief after M1-W1), the previous run's worktree holds only that run's reviewed change. `--branch-from @<slug>` snapshots the previous run's worktree (as read in `_resolve_branch_from`, `dirtywork/__main__.py`), committing everything in it as a `wip:` commit on that run's branch, so undo the mutation spot-check and remove stray files first. The main checkout is not what is snapshotted; the brief files and the sampler CSV may sit untracked in it.
 
 #### Dry run
 
 Done on 2026-12-08 in a scratch clone at `/private/tmp/claude-501/s/578456875615/scratchpad/m1/dry` (branch `m1-dry`, tag `m1-dry-final`, never pushed), on base `6903a10` (`main`, release 0.14.1). Six stacked commits, one per brief. M1-W5 of the first outline became two briefs because as one brief it measured about 26 edit pairs plus about 900 lines of new test files. If the scratch files are gone, rebuild each state by replaying the brief on a clean export of its parent.
 
-Baseline at `6903a10`: host (macOS, Python 3.12.11, pytest 9.2.0) `3051 passed, 9 skipped, 38 deselected`; worker container (`dirtywork-worker-pytest:0.14`, Linux, Python 3.11.2, `--network none`) `3031 passed, 29 skipped, 38 deselected`.
+The stack was rebuilt on 2026-12-09 for the two amendments Jim ordered (D31 in M1-W1, D28 in M1-W5b; see the opening of this section). Only M1-W1 and M1-W5b changed content; M1-W2 to M1-W5a were re-applied on the new M1-W1, with two append conflicts (in `tests/test_dashboard.py` and `tests/test_review_status.py`, both in M1-W2) resolved by keeping both sides. The tag `m1-dry-final` now names `ec703f4`; on 2026-12-08 it named `c53a82d`. The new tree differs from the old one (`c53a82d`) only by the two amendments: 6 files, 173 insertions, 16 deletions. All six briefs were regenerated on 2026-12-09 (every VERIFY count moved) and all six replay byte-identical to their commit; the embed script reports all six embedded blocks identical to the brief files. Every brief has the relative-path line exactly once and no tool-call marker.
 
-Each state was measured on its own fresh clone of that commit: full suite on the host and in the container, then the brief's touched test files in both, then "red", which is the brief's test files run on its parent's production code on the host. In the table "pairs" is edit pairs plus new files, and "touched files" is the touched test files in the container.
+Baseline at `6903a10`, unchanged when measured again on 2026-12-09: host (macOS, Python 3.12.11, pytest 9.2.0) `3051 passed, 9 skipped, 38 deselected`; worker container (`dirtywork-worker-pytest:0.14`, Linux, Python 3.11.2, `--network none`) `3031 passed, 29 skipped, 38 deselected`.
+
+Each state was measured on 2026-12-09 on its own fresh clone of that commit: full suite on the host and in the container, then the brief's touched test files in both, then "red", which is the brief's test files run on its parent's production code on the host. In the table "pairs" is edit pairs plus new files, and "touched files" is the touched test files in the container.
 
 | Brief | Dry-run commit | Parent | Pairs | Bytes | Host full suite | Container full suite | Touched files | Red on the parent |
 |-------|----------------|--------|-------|------:|-----------------|----------------------|---------------|-------------------|
-| M1-W1 | `472fc20` | `6903a10` | 14 (14 + 0) | 29496 | 3080 passed, 9 skipped, 38 deselected | 3060 passed, 29 skipped, 38 deselected | 232 passed | 25 failed, 207 passed |
-| M1-W2 | `a1f2f51` | `472fc20` | 10 (10 + 0) | 13114 | 3095 passed, 9 skipped, 38 deselected | 3075 passed, 29 skipped, 38 deselected | 236 passed | 15 failed, 221 passed |
-| M1-W3 | `c0bb7f2` | `a1f2f51` | 8 (7 + 1) | 14554 | 3102 passed, 9 skipped, 38 deselected | 3082 passed, 29 skipped, 38 deselected | 34 passed | 7 failed, 27 passed |
-| M1-W4 | `7c7e4fe` | `c0bb7f2` | 4 (3 + 1) | 16515 | 3119 passed, 9 skipped, 38 deselected | 3099 passed, 29 skipped, 38 deselected | 17 passed | 16 failed, 1 passed |
-| M1-W5a | `f5d2c23` | `7c7e4fe` | 4 (2 + 2) | 22045 | 3138 passed, 9 skipped, 38 deselected | 3118 passed, 29 skipped, 38 deselected | 42 passed, 2 skipped | 1 error |
-| M1-W5b | `c53a82d` | `f5d2c23` | 19 (16 + 3) | 54892 | 3185 passed, 9 skipped, 38 deselected | 3165 passed, 29 skipped, 38 deselected | 47 passed | 43 failed, 4 passed |
+| M1-W1 | `f8dcb4b` | `6903a10` | 17 (17 + 0) | 32763 | 3109 passed, 9 skipped, 38 deselected | 3089 passed, 29 skipped, 38 deselected | 261 passed | 1 error |
+| M1-W2 | `04fb2c6` | `f8dcb4b` | 10 (10 + 0) | 12911 | 3124 passed, 9 skipped, 38 deselected | 3104 passed, 29 skipped, 38 deselected | 265 passed | 15 failed, 250 passed |
+| M1-W3 | `8ddcbb3` | `04fb2c6` | 8 (7 + 1) | 14554 | 3131 passed, 9 skipped, 38 deselected | 3111 passed, 29 skipped, 38 deselected | 34 passed | 7 failed, 27 passed |
+| M1-W4 | `c9f4477` | `8ddcbb3` | 4 (3 + 1) | 16515 | 3148 passed, 9 skipped, 38 deselected | 3128 passed, 29 skipped, 38 deselected | 17 passed | 16 failed, 1 passed |
+| M1-W5a | `6b38c25` | `c9f4477` | 4 (2 + 2) | 22045 | 3167 passed, 9 skipped, 38 deselected | 3147 passed, 29 skipped, 38 deselected | 42 passed, 2 skipped | 1 error |
+| M1-W5b | `ec703f4` | `6b38c25` | 19 (16 + 3) | 60358 | 3222 passed, 9 skipped, 38 deselected | 3202 passed, 29 skipped, 38 deselected | 55 passed | 50 failed, 5 passed |
 
-M1-W5a's red result is one collection error: `tests/test_cancel.py` cannot be imported because `dirtywork.cancel` does not exist on the parent. The whole change `6903a10..c53a82d` touches 20 files; none is a doc.
+M1-W1's red result is one collection error: `tests/test_review_status.py` reads `review.VERDICTS` at import, and the parent lacks it, so pytest stops before running a test (the amendment D31 added that constant; on 2026-12-08 the red result was a count of failures). Run again by hand with `--continue-on-collection-errors` on the same tree (the four touched test files on `6903a10` production code, host), it gives `14 failed, 198 passed, 1 error`. M1-W5a's red result is also one collection error: `tests/test_cancel.py` cannot be imported because `dirtywork.cancel` does not exist on the parent. The whole change `6903a10..ec703f4` touches 20 files, 2,589 insertions and 125 deletions (2,424 and 117 at `c53a82d`); none is a doc. Test file sizes at `ec703f4`: `tests/test_signals.py` 12,968 bytes, `tests/test_signals_start.py` 14,852 (10,328 before the amendment), `tests/test_signals_loop.py` 14,966; all under 15,000. M1-W5b is now 60,358 bytes, about 2.3 times the largest brief the worker has reproduced byte-identical (26,726 bytes, issue #139 W1); M1-W1 at 32,763 bytes is now above that figure too.
 
-How the briefs were made: each brief was generated from its commit's diff by a generator and replayed onto a fresh export of its parent by a replay script (both in the scratchpad, not in the repository). All six replays were byte-identical to the dry-run commit. The generator asserts that each OLD block occurs exactly once in the file at the base and at its turn, that no block starts or ends on a blank line, and that no block holds a five-backtick fence or a tool-call marker. Neighbouring hunks of one file separated by at most 8 unchanged lines are folded into one pair. The generator and the replay were first checked on two merged changes (`f272abe`, PR #219, and `4586a61`, PR #205); both replayed byte-identical. Every brief carries one line that says to use paths relative to the working directory with no leading slash, exactly once (it reads "Use paths relative to the working directory, with no leading slash", followed by an example).
+How the briefs were made: each brief was generated from its commit's diff by a generator and replayed onto a fresh export of its parent by a replay script (both in the scratchpad, not in the repository). All six replays were byte-identical to the dry-run commit, on 2026-12-08 and again after the rebuild of 2026-12-09. The generator asserts that each OLD block occurs exactly once in the file at the base and at its turn, that no block starts or ends on a blank line, and that no block holds a five-backtick fence or a tool-call marker. Neighbouring hunks of one file separated by at most 8 unchanged lines are folded into one pair. The generator and the replay were first checked on two merged changes (`f272abe`, PR #219, and `4586a61`, PR #205); both replayed byte-identical. Every brief carries one line that says to use paths relative to the working directory with no leading slash, exactly once (it reads "Use paths relative to the working directory, with no leading slash", followed by an example).
 
-Result-file validation, which Jim asked for on 2026-12-08: 13 real `python -m dirtywork run|resume` processes in host mode against a stub model server, then 35 more in Docker mode during the live checks. In every one that wrote a file, the file is one JSON object with exactly the keys `exit_code` and `stdout`; `stdout` encoded equals the bytes the process wrote to fd 1; `exit_code` equals the process exit status; a watcher polling the path never read a partial file. The cases were: completed (exit 0); failed with HTTP 500 from the model (exit 1, `model_error`); `--max-turns` reached (exit 1, `max_turns`); SIGTERM while blocked on the model (exit 1, `interrupted`); SIGTERM the moment the run-info file appears (exit 1, `interrupted`); a preflight exit 2 inside `main` (`{"exit_code": 2, "stdout": ""}`); an argparse error (exit 2, no file, by design); SIGTERM before a slug (exit 143, `{"exit_code": 143, "stdout": ""}`); resume with feedback; resume refused in preflight (exit 2, file with code 2). In the same runs the run-info file held the six fields `slug`, `run_dir`, `transcript`, `worktree`, `branch`, `host_pid`, `host_pid` equalled the child's pid, and the file was present when the first chat request reached the stub.
+Result-file validation, which Jim asked for on 2026-12-08: 13 real `python -m dirtywork run|resume` processes in host mode against a stub model server, then 35 more in Docker mode during the live checks. In every one that wrote a file, the file is one JSON object with exactly the keys `exit_code` and `stdout`; `stdout` encoded equals the bytes the process wrote to fd 1; `exit_code` equals the process exit status; a watcher polling the path never read a partial file. The cases were: completed (exit 0); failed with HTTP 500 from the model (exit 1, `model_error`); `--max-turns` reached (exit 1, `max_turns`); SIGTERM while blocked on the model (exit 1, `interrupted`); SIGTERM the moment the run-info file appears (exit 1, `interrupted`); a preflight exit 2 inside `main` (`{"exit_code": 2, "stdout": ""}`); an argparse error (exit 2, no file, by design); SIGTERM before a slug (exit 143, `{"exit_code": 143, "stdout": ""}`); resume with feedback; resume refused in preflight (exit 2, file with code 2). In the same runs the run-info file held the six fields `slug`, `run_dir`, `transcript`, `worktree`, `branch`, `host_pid`, `host_pid` equalled the child's pid, and the file was present when the first chat request reached the stub. These runs were made on 2026-12-08, on the stack before the amendments; production code has changed since only in `dirtywork/review.py` and `dirtywork/dashboard_data.py` (D31) and in the stderr lines of `dirtywork/__main__.py` (D28). One qualification found on 2026-12-09: when stderr cannot be written (a hung-up terminal), the process exit status is 120 whatever `main` returned, while the result file holds the real code, so "`exit_code` equals the process exit status" holds only while stderr can be written.
 
-Live check against a real Docker daemon (Docker 29.7.2, image `dirtywork-worker-pytest:0.14`, stub model server, no model loaded): SIGTERM the moment the run-info file appears and SIGTERM while blocked on the model, twice each, ended `interrupted` with the host worktree filled and clean, no container or volume left, about 1.7 s and about 1.06 s from signal to exit, and resume allowed; SIGTERM before a slug, twice, exited 143 with nothing created (0.008 s); variants (during the prep container, with the tether alive and the container `Created`, after the gate opened, after the worker wrote a file, and to the whole process group) ended `interrupted` with nothing left in Docker, except that a SIGTERM to the whole group during sandbox start ended `sandbox_error` with the worktree and branch removed, nothing left in Docker. The host-mode validation above and the first live check ran before the last fix round; the three cases re-checked at the final code (Ctrl-C during sandbox start, SIGTERM in the held window, SIGTERM blocked on the model) ran on production code identical to the tag. SIGHUP was not sent in the live check.
+Live check against a real Docker daemon (Docker 29.7.2, image `dirtywork-worker-pytest:0.14`, stub model server, no model loaded): SIGTERM the moment the run-info file appears and SIGTERM while blocked on the model, twice each, ended `interrupted` with the host worktree filled and clean, no container or volume left, about 1.7 s and about 1.06 s from signal to exit, and resume allowed; SIGTERM before a slug, twice, exited 143 with nothing created (0.008 s); variants (during the prep container, with the tether alive and the container `Created`, after the gate opened, after the worker wrote a file, and to the whole process group) ended `interrupted` with nothing left in Docker, except that a SIGTERM to the whole group during sandbox start ended `sandbox_error` with the worktree and branch removed, nothing left in Docker. The host-mode validation above and the first live check ran before the last fix round of 2026-12-08; the three cases re-checked at the final code (Ctrl-C during sandbox start, SIGTERM in the held window, SIGTERM blocked on the model) ran on production code identical to the tag of that day, `c53a82d`. SIGHUP was not sent in that check; the check of 2026-12-09, described below, covers it.
 
 Changes made after the first review of the stack, each in the final commits:
 
 1. A signal held while the held window ends in an error does not turn the error into `interrupted`. The error keeps its base outcome; for a sandbox that fails to start that is `sandbox_error` with the owned worktree and branch removed. Reason: in Docker mode the worktree is created with `--no-checkout`, and "interrupted with the worktree kept" would leave an empty shell that `resume` accepts. A Ctrl-C during Docker sandbox start was first seen to leave exactly that shell, and a real resume showed the worker every tracked file deleted.
 2. A run interrupted by Ctrl-C after `run.json` exists but before its sandbox started ends `interrupted` and removes the worktree and branch it owns (a resume's worktree is left alone). After the fix two re-checks showed `interrupted`, worktree and branch gone, and a real `dirtywork resume` exiting 2 with "worktree ... is missing; nothing to resume".
-3. `_fail_run` and `_fail_setup` record the outcome in `run.json` first, then write the stderr line through a helper that ignores `OSError`. Reading the final code narrowed the claim: the two stderr lines printed just before `run.json` is written are not guarded (see "Known gaps and what was not verified").
+3. `_fail_run` and `_fail_setup` record the outcome in `run.json` first, then write the stderr line through a helper that ignores `OSError` and, since 2026-12-09, `ValueError`. Reading the final code narrowed the claim: the two stderr lines printed just before `run.json` is written were first left unguarded; Jim ordered them guarded on 2026-12-09 and M1-W5b now does (D28, see "Amendments of 2026-12-09" below).
 4. The signal tests are three files, so that no new file is above 15 KB.
 5. Review-history comments were removed from the test files.
 
-How the stack was reviewed: three code readers, one architect and four critics produced 25 design findings (24 applied, 1 in part); each brief then had one implementer, one independent reviewer with mutation probes, one fixer and a second review. No blocker in any brief; one major (M1-W4: with `--result-file`, a process started with stdout closed crashed in the tee; fixed). The whole stack then had an acceptance audit sentence by sentence, a platform and brief-fit audit, and the result-file validation above. These are reports of the dry run's agents and probes; the tag was re-read afterwards, and 43 one-edit mutation runs and 21 probes were made on scratch clones of it (macOS host, Python 3.12.11).
+How the stack was reviewed: three code readers, one architect and four critics produced 25 design findings (24 applied, 1 in part); each brief then had one implementer, one independent reviewer with mutation probes, one fixer and a second review. No blocker in any brief; one major (M1-W4: with `--result-file`, a process started with stdout closed crashed in the tee; fixed). The whole stack then had an acceptance audit sentence by sentence, a platform and brief-fit audit, and the result-file validation above. These are reports of the dry run's agents and probes; the tag was re-read afterwards, and 43 one-edit mutation runs and 21 probes were made on scratch clones of the tag of 2026-12-08, `c53a82d` (macOS host, Python 3.12.11).
+
+Amendments of 2026-12-09 (Jim's rulings on PR #227).
+
+- D31, in M1-W1 (commit `f8dcb4b`, ruled 2026-12-09). `dirtywork/review.py` gains one constant `VERDICTS = ("accept", "reject", "cleanup")`, and the first statement of `record_verdict` is `if verdict not in VERDICTS: raise ValueError("Verdict must be one of accept, reject or cleanup.")`, before the reviewable and existing-verdict checks. The function works on a copy and never changes its input. `dirtywork/dashboard_data.py` uses `VERDICTS` in the two places that spelled the three values (the timeline and the run row). Left as they were: the argparse `choices` of `runs verdict` in `dirtywork/__main__.py` (not a file of M1-W1; a parity test ties it to `VERDICTS`), the dashboard's action whitelist `("start", "accept", "reject")` and the two-value `("accept", "reject")` sets. Tests added: `test_record_verdict_rejects_an_unsupported_value_itself` in `tests/test_review_status.py` (7 bad values times 3 run states, 21 cases; the `ValueError` and its message; the input equals its deep copy), `test_record_verdict_records_every_supported_value`, `test_runs_verdict_parser_choices_are_the_shared_verdicts`, and `test_only_a_shared_verdict_reaches_the_row_and_the_timeline` in `tests/test_dashboard.py` (4 cases). If the error ever reached a caller, `cmd_verdict` in `dirtywork/runs.py` already catches `ValueError`, prints `error: ...` and returns 2, and `RunStore.review_action` re-raises it as the `RuntimeError` of every other refusal (HTTP 409); neither is reachable through argparse or the dashboard's whitelist, so no caller-side handling was added. Review: one implementer, one independent reviewer, one fix round (2 minor findings applied), a second review with no findings; 23 of 23 one-edit mutants killed.
+- D28, in M1-W5b (commit `ec703f4`, ruled 2026-12-09). `dirtywork/__main__.py` gains one helper `_if_stderr_is_there(write, *args)`, the only place that ignores a failed stderr write; it ignores `OSError` and `ValueError` (a closed stream). `_note(text)` prints one line to stderr and `_err_if_stderr_is_there(msg)` goes through the helper; `_err` is unchanged. Every stderr write between the moment a run's worktree exists and the `try` in `_execute` is guarded: the `transcript:` and `worktree:` announcements, the task-size advisory line, the `error:` line of a run-directory failure, and the `error:` line of the refusal clause in `_run_or_resume` (that line also serves every refusal before a slug, so those are guarded too). The reviewer's own sweep found no other stderr write in the window. Side effect: a refusal before a slug with a dead stderr now returns 2 and writes the result file (`{"exit_code": 2, "stdout": ""}`), where the previous dry-run commit raised out of `main` with no file. Tests added in `tests/test_signals_start.py`: dead stderr before `run.json` still records and finishes the run (`OSError` and `ValueError`), the same with a held SIGHUP (ends `interrupted` with its record), a dead stderr does not stop the task-size advice from running the task, a refusal after the worktree exists keeps exit 2 (two cases), and the `transcript:` and `worktree:` lines still reach a live stderr. Review: one implementer, one independent reviewer, one fix round (4 minor findings applied), a second review accepted; 15 of 16 one-edit mutants killed. The survivor is `except Exception` in the helper: no test pins that only `OSError` and `ValueError` are swallowed. The helper around `_warn_task_size` also wraps that function's arithmetic, not only its print.
+- Real processes for D28, host mode (`--sandbox none`), a stub model server, three trees (the amended one, the previous dry-run commit `c53a82d`, base `6903a10`), run by the reviewer. With stderr a pipe whose reader has exited, and with a pty whose master is closed: the amended tree records `completed`, prints the one JSON object, writes the result file (`exit_code` 0) and keeps the worktree; `c53a82d` and `6903a10` give empty stdout, no result file, an empty run directory with no `run.json`, and the worktree and branch left (the D28 defect). With a 40,000-character task so the task-size line fires: the amended tree completes, the other two leave the worktree and no run directory. With SIGHUP sent while the chat request is in flight: the amended tree ends `interrupted` with `run.json`, the JSON, the result file (`exit_code` 1) and the worktree kept. `resume --feedback` with a dead pipe: the amended tree writes the new `run.json`, the JSON and the result file, and marks the prior record `resumed_by`. In every dead-stderr case the process exit status is 120 on all three trees, whatever `main` returned (CPython cannot flush stderr at shutdown; a toy script shows the same, so it is not dirtywork code), and the result file carries the real code (0, 1 or 2). `/dev/full` does not exist on macOS, so the ENOSPC case was not run. The full host suite on the amendment alone, before the stack was rebuilt, was `3193 passed, 9 skipped, 38 deselected`; the figures of the stack are in the table.
+
+Real-Docker SIGHUP check of 2026-12-09. Jim required it before the M1-W5b code result is accepted. It ran on the tag `m1-dry-final` = `ec703f4` (a fresh, unmodified clone), 09:30 to 09:51 CST, against Docker 29.7.2 (client and server, Docker Desktop, linux/arm64) with image `dirtywork-worker-pytest:0.14` and a stub model server (no model loaded). Each run is one real `python -m dirtywork run|resume ... --sandbox docker` process with a scratch HOME (the real `~/.dirtywork` was not written), a two-file repo, a run-info file and a result file; case Ah, "the moment the handlers are installed", is the one case run under a small Python wrapper around the tree's `main()`. The driver is `/private/tmp/claude-501/s/578456875615/scratchpad/m1/sighup/sighup_check.py <tree>` (stdlib only; `--only A,B,C,D,E,F` runs the asked cases, the default adds X; `--repeat N`, default 2; environment `SIGHUP_CHECK_PYTHON` and `SIGHUP_CHECK_IMAGE`; it refuses to start unless `dirtywork` is imported from `<tree>` and the image is local). It is in the scratchpad, not in the repository. Each timing point ran twice in the last full run (labels as in the table below); over the day's invocations A, Ah, B, C, D, El, Eh, Fc, Fi, Xl and Xh ran 8 times each, Xw 6 and the zsh variant 4, with the same outcome every time.
+
+| Case | What is done | Result |
+|------|--------------|--------|
+| A, Ah | kill -HUP before a slug exists (the model listing blocks), and as early as the handlers are installed | PASS: exit 129, stdout empty, result file `{"exit_code": 129, "stdout": ""}`, no run directory, no run-info file, nothing in Docker; 0.010 to 0.011 s from signal to exit |
+| B | kill -HUP the moment the run-info file appears (held window) | PASS: exit 1, `interrupted`, one JSON object, export `ok`, worktree filled and clean, nothing in Docker; 1.65 to 1.79 s |
+| C | kill -HUP while the first chat request blocks | PASS: as B; 1.05 to 1.18 s |
+| D | kill -HUP after the worker's `write_file` | PASS: as B, `made.txt` in the host worktree with the worker's bytes; 0.89 to 1.00 s |
+| E | terminal hang-up: a pty whose master is closed, the command alone on it, in the loop (El) and in the held window (Eh) | PASS on the record: `interrupted`, export `ok`, worktree filled and clean, result file `exit_code` 1 with the one JSON object; the process exit status is 120, not 1, in 16 of 16 runs |
+| F | `resume` with kill -HUP in the loop, prior run `completed` (Fc) or `interrupted` (Fi) | PASS: the new run ends `interrupted`, exit 1, the prior worktree files unchanged by sha256, no stash, the prior `run.json` keeps its status with `resumed_by` set, nothing in Docker |
+| X | terminal hang-up through a shell, so SIGHUP reaches the whole foreground process group (an added case, not one of those asked): in the loop (Xl, Xw) and in the held window (Xh) | Xh PASS. Xl and Xw FAIL, every repeat (8 of 8 with the first request blocked, 6 of 6 after a worker `write_file`, 4 of 4 with an interactive zsh as the shell): `interrupted` with `finalize_error` `OSError: [Errno 5] Input/output error`, export skipped (`export_status` `n/a`), container and volume removed, the worker's files gone, the host worktree left as the `.git`-only shell (`D  README.md`, `D  app.py` staged), and `check_resumable` allows a resume of it |
+
+The cases as asked (A to F) all pass. Case X fails, and this is a defect in the Docker sandbox path, not in the check. Cause, by a traceback of the Xw moment: `dirtywork/sandbox/docker.py:474`, the plain `print(f"sweep incomplete (rc {sweep_captured.returncode})", file=sys.stderr)` inside `DockerSandbox.finalize()`, raises `OSError` on the dead terminal before the export starts; the runner records it as `finalize_error`, keeps `interrupted`, and `sandbox.stop()` then removes the container and the volume. The group signal also kills the `docker start -ai` tether, which is why the sweep has something to report. The same loss happens without the group signal, in case E's own shape, as soon as the stale-temp sweep has a line to print: 6 of 6 runs with one stale `.dw-tmp.*` file in `/work` lost the worker's file (read as `docker.py:472`, no traceback taken). By reading only, not run: `docker.py:465`, `export.py:382` and `export.py:451` are the other plain stderr writes on that path. `dirtywork/sandbox/docker.py` is byte-identical to base `6903a10`; what the dry run changed is that SIGHUP no longer ends the process, so these writes now meet a dead stderr. The rule `_if_stderr_is_there` is applied in `dirtywork/__main__.py` only. Other results: the process exit status is 120 after every hang-up (see "Still open", item 1); a hang-up through a shell during sandbox start, once the tether exists, ends `sandbox_error` after 60 s with nothing lost and nothing left in Docker (6 of 6); before the handlers exist SIGHUP kills the process by the signal (no result file) for delays of 0.00 to 0.05 s after spawn and exits 129 with the result file from 0.06 s on (3 passes; the same observation as D27, now for SIGHUP). After the last run nothing whose name holds `sighupchk` was left in Docker, and the containers and volumes that were there before are unchanged.
+
+Not covered by the check: native Windows; a real ssh disconnect or a terminal emulator window being closed (the pty cases stand in for them); `nohup` and `disown`; case A through a pty; a resume cancelled in its held window or during its seed, and a resume hung up through a pty or a shell; host mode; a second signal during the export; SIGHUP followed by SIGTERM; `--allow-network`; an image that must be pulled; a large repository; the base commit's behaviour under the same hang-ups. The check proves the dry-run tree, not the worker's result: it is run again on the worker's M1-W5b result (see "Brief M1-W5b"). Because the briefs reproduce the tree byte for byte and the cause is in a file M1-W5b does not touch, case X is expected to fail on a correct result too. Whether M1-W5b can be accepted with case X failing, or its brief must change first, is not ruled (spec section 10, question 39).
 
 Known gaps and what was not verified:
 
 - Nothing was run on Windows. The signal test files carry a module-level skip there; `tests/test_run_info_file.py` and `tests/test_result_file.py` are not skipped (one real-process test in `tests/test_result_file.py` is POSIX-skipped). `os.replace` over a file another process holds open fails on Windows. M3's Windows work settles how `run_cancel` signals there (spec section 10, question 16); the advisory `windows-unit` job on each M1 code PR is the first place to see the rest (spec section 10, question 32).
 - "No container left behind" is proven in the suite only against a fake `DockerSandbox`. The live check above is the real-daemon evidence; a Docker-marked SIGTERM test is a follow-up (spec section 10, question 29).
-- A SIGTERM in the first 20 to 50 ms of the process (interpreter start, imports, argument parsing, before `main` installs the handlers) ends the process by the signal: the parent sees death by signal 15, with no result file and nothing created. From 50 ms on it exits 143 with the result file. The window was measured once; the final-code review confirmed the mechanism, not the figure. M3's launcher must read "killed by the signal, no result file, no run-info file" as "nothing was created".
-- If the terminal has hung up, the two stderr lines `transcript:` and `worktree:` printed before `run.json` is written can fail; the `OSError` then leaves `main` with the worktree left, no `run.json` and no result file (shown by a probe that makes the write fail, not on a real pty). It is not worse than the base. A launcher that gives the child a file for stderr, as the MCP server will, is not affected unless the reader has gone. Whether to fix it in M1-W5b before the worker runs is spec section 10, question 34.
+- A SIGTERM in the first 20 to 50 ms of the process (interpreter start, imports, argument parsing, before `main` installs the handlers) ends the process by the signal: the parent sees death by signal 15, with no result file and nothing created. From 50 ms on it exits 143 with the result file. The window was measured once; the final-code review confirmed the mechanism, not the figure. Jim accepted this on 2026-12-09 as a pre-handler limitation (D27): the timing is an observation, not a guaranteed boundary. For SIGHUP the Docker check of 2026-12-09 saw the same: killed by the signal for delays of 0.00 to 0.05 s, exit 129 with the file from 0.06 s on. M3's launcher must read "killed by the signal, no result file, no run-info file" as "nothing was created".
 - Ctrl-C during Docker sandbox start still leaves the volume `dw-<slug>-work` behind (present at the base; the name is recorded after the create call returns). A follow-up, in no brief (spec section 10, question 28).
 - A non-sandbox exception before the sandbox started in Docker mode (for example an unwritable `--run-info-file`) ends `model_error` with the never-checked-out worktree kept, and `resume` does not look at what a worktree holds. The general fix belongs in the resume preflight and bears on M3's `resume_start` (spec section 10, question 27).
 - Cancel latency in the held window is bounded by what runs there (Docker name check 10 s, `git worktree add`, 60 s per Docker call during sandbox start, resume seed 300 s). M3's cancel must wait at least that long before any SIGKILL, or clean up by the names in `run.json` (spec section 10, question 30).
 - A run-info or result file left by an earlier launch at the same path survives a launch that exits before writing (read in the code and reproduced by two reviewers; not re-run in the final check). No step is planned; M3's launcher uses a fresh launch directory per launch (spec D40).
-- Not tested, by reading only: `runs verdict --note` has no length limit; `record_verdict` does not check the verdict value (both callers whitelist it); `runs note <slug> ""` stores an empty note; a one-word note that starts with a dash needs `--` before it, except a negative number; a cancel before a slug prints nothing on stderr; no result file when an exception escapes `main` or on the last-resort path in `main`. The verdict-note limit is spec section 10, question 31; no step is planned for the rest.
-- The reported exit status 120 with a dead stdout at interpreter exit is a reviewer's report, not re-run. No step is planned.
+- Not tested, by reading only: `runs verdict --note` has no length limit; `runs note <slug> ""` stores an empty note; a one-word note that starts with a dash needs `--` before it, except a negative number; a cancel before a slug prints nothing on stderr; no result file when an exception escapes `main` or on the last-resort path in `main`. The verdict-note limit is spec section 10, question 31; no step is planned for the rest.
+- The reported exit status 120 with a dead stdout at interpreter exit is a reviewer's report, not re-run; with a dead stderr the status 120 was measured on 2026-12-09 (see "Still open", item 1). No step is planned for the stdout case.
 - The machine contract (`dirtywork/contract/machine-contract.md`), `docs/operating.md` and `dirtywork/contract/SKILL.md` describe the old behaviour until Claude writes the text named under each brief, in that brief's code PR. A known leftover: "eligible and not superseded" is still spelled inline at two dashboard projections in `dirtywork/dashboard_data.py` (a parity test ties them) and "running and host alive" in `dirtywork/runs.py` and `dirtywork/resume.py`; the shared resume rule is spec section 10, question 24 (M3).
+
+Still open after the amendments of 2026-12-09 (in no brief). Jim's sentence of 2026-12-09, "Keep the remaining explicitly listed follow-ups visible", covered the follow-ups listed when he wrote, spec questions 27 to 34; the items for questions 35 to 40 below were found after it (35 to 38 by the reviews of the two amendments, 39 and 40 by the real-Docker SIGHUP check); no ruling covers them, and this amendment is where they are first put to him. New spec questions continue at 35: items 1 to 4 are spec questions 35 to 38, item 5 is part of question 34, item 6 joins question 33, item 7 is question 39 and item 8 is question 40. None is ruled.
+
+1. Exit status 120 after any failed stderr write. Without `--result-file` a caller sees 120 instead of 0, 1 or 2. Present at base. Spec question 35.
+2. stderr closed at start (`2>&-`): `sys.stderr` is `None`, and `print(..., file=None)` writes to stdout, so the `transcript:`, `worktree:` and `error:` lines land on stdout, break the one-JSON-object contract and are copied into the result file's `stdout`. Same at base `6903a10`. The helper would be the one place to skip the write when `sys.stderr` is `None`. Spec question 36.
+3. Unguarded stderr writes outside the window, each with a dead stderr: the "no known context window" warning before a slug (raises out of `main`, nothing created, no result file); the `snapshot <sha> on <branch>` line of `--branch-from @<slug>` (by reading, not run: raises out of `main` with the snapshot commit kept); the "change guard off" line after the run returned (in-process probe: the finished run is re-recorded `model_error`, exit 1); the error line of `_write_result_file` for an unwritable path (in-process probe: `OSError` leaves `main` after the JSON was printed); the host sandbox's "swept N stale temp file" line (in-process probe: `model_error`, worktree kept) and the Docker sandbox's stderr lines (not run in the reviewer's probes; the real-Docker check above, case X, is the evidence for the ones on the interrupted path, item 7). Spec question 37.
+4. A `WorkspaceError` from `worktree_base_commit` after `create_worktree` succeeded exits 2 with the new worktree and branch left and no run record, with any stderr (in-process probe); the same shape at base `6903a10`. The new refusal test pins exit 2 and the result file on this path, not the leftover worktree. Spec question 38.
+5. Ctrl-C between the slug and `run.json` is still a traceback that leaves the worktree with no record (the other half of spec question 34; the D28 half is answered).
+6. The argparse `choices` for `runs verdict` stay a separate literal in `dirtywork/__main__.py`, tied to `VERDICTS` by a parity test (joins the duplications of spec question 33).
+7. A terminal hang-up that reaches the whole process group in the Docker runner loop loses the work (case X above), and so does a lone-process hang-up when the sweep has a line to print (6 of 6): the plain stderr writes in `dirtywork/sandbox/docker.py` (`:474`, `:472`, `:465`) and `dirtywork/sandbox/export.py` (`:382`, `:451`) are not guarded, so a dead terminal can end the run `interrupted` with the export skipped and the worktree left empty. `dirtywork/sandbox/docker.py` is byte-identical to base `6903a10`; the loss is reachable now because SIGHUP no longer ends the process. Not in any brief and not ruled. Spec question 39.
+8. A hang-up through a shell during sandbox start, once the start tether exists, ends `sandbox_error` after 60 seconds with nothing lost (6 of 6; see "Dry run"). Not in any brief and not ruled. Spec question 40.
 
 #### Brief M1-W1
 
-Makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (reviewable, no existing verdict, not superseded by a resume, and a started review timer or an explicit valid `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard call it, and gives every `runs list` row its `status` and an `activity_state` from `effective_run_status`, with an `ACTIVITY_STATE` column in the table. It proves acceptance sentence 4 of issue #211 (`runs verdict` refusals; the dashboard behaves as before) and sentence 6 (`runs list --json` reports `activity_state: inactive` for a dead host while keeping the stored status; the human list shows inactivity).
+Makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (the verdict is one of `accept`, `reject`, `cleanup`, checked first by `record_verdict` itself through a shared constant `VERDICTS` that `dirtywork/dashboard_data.py` also uses, D31 overridden by Jim on 2026-12-09; reviewable, no existing verdict, not superseded by a resume, and a started review timer or an explicit valid `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard call it, and gives every `runs list` row its `status` and an `activity_state` from `effective_run_status`, with an `ACTIVITY_STATE` column in the table. It proves acceptance sentence 4 of issue #211 (`runs verdict` refusals, and a direct call to `record_verdict` rejecting an unsupported value without changing its input; the dashboard keeps its eligibility and timer requirements and its 409 refusals, with messages from the shared rule, D25) and sentence 6 (`runs list --json` reports `activity_state: inactive` for a dead host while keeping the stored status; the human list shows inactivity).
 
 Files: `dirtywork/dashboard_data.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_review_timer.py`, `tests/test_runs.py`.
 
-- [x] Dry run done: commit `472fc20` on `6903a10`.
+- [x] Dry run done: commit `f8dcb4b` on `6903a10` (rebuilt on 2026-12-09; was `472fc20`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
 - [ ] Ledger row.
 - [ ] PR.
-- [ ] Contract and doc text by Claude in the same PR: the `runs verdict` paragraph (replaces `dirtywork/contract/machine-contract.md` lines 53 to 57 as read at `f272abe`: a verdict needs a started timer or an explicit `--review-seconds`, with neither it exits 2 and writes nothing, `cleanup` follows the same rule, any existing verdict, an active or unknown run and a superseded run are refused, the dashboard applies the same checks and always needs its timer); a paragraph on `runs list --json`, which gives each run a `status` and an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended`, `unknown`) from the dashboard's reader, keeps `running` with `inactive` for a dead host without a terminal record, lists a record that says `running` but whose transcript holds a complete end as that end status, never rewrites `run.json`, and shows the value in an `ACTIVITY_STATE` column; and the lines that still describe `--review-seconds` without a timer in `docs/operating.md` (lines 95 and 128 to 132) and `dirtywork/contract/SKILL.md` (lines 94 to 98 and 120 to 122), line numbers as the earlier outline had them and to be re-read. Also stale after this brief, line numbers read at `6903a10` and to be re-read: `docs/operating.md` 355 to 357 (the `runs list` fields, without `activity_state`), `docs/transcript-schema.md` 383 and 389 to 396 (a verdict without a timer), `README.md` 212 to 214. Add the needle `activity_state` to the contract test (see "After all six").
+- [ ] Contract and doc text by Claude in the same PR: the `runs verdict` paragraph (replaces `dirtywork/contract/machine-contract.md` lines 53 to 57 as read at `f272abe`: a verdict needs a started timer or an explicit `--review-seconds`, with neither it exits 2 and writes nothing, `cleanup` follows the same rule, `record_verdict` itself refuses a value outside `accept`, `reject`, `cleanup` (a direct call raises `ValueError` and leaves its input unchanged), so the rule does not depend on a caller's whitelist, any existing verdict, an active or unknown run and a superseded run are refused, the dashboard applies the same checks and always needs its timer); a paragraph on `runs list --json`, which gives each run a `status` and an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended`, `unknown`) from the dashboard's reader, keeps `running` with `inactive` for a dead host without a terminal record, lists a record that says `running` but whose transcript holds a complete end as that end status, never rewrites `run.json`, and shows the value in an `ACTIVITY_STATE` column; and the lines that still describe `--review-seconds` without a timer in `docs/operating.md` (lines 95 and 128 to 132) and `dirtywork/contract/SKILL.md` (lines 94 to 98 and 120 to 122), line numbers as the earlier outline had them and to be re-read. Also stale after this brief, line numbers read at `6903a10` and to be re-read: `docs/operating.md` 355 to 357 (the `runs list` fields, without `activity_state`), `docs/transcript-schema.md` 383 and 389 to 396 (a verdict without a timer), `README.md` 212 to 214. Add the needle `activity_state` to the contract test (see "After all six").
 
-Save as `brief-112-m1-w1.txt` (29496 bytes, 14 pairs: 14 edits, 0 new files).
+Save as `brief-112-m1-w1.txt` (32763 bytes, 17 pairs: 17 edits, 0 new files).
 
 <!-- brief m1-w1 -->
 ```````text
-Issue #211, brief M1-W1. Today `runs list` prints the raw `run.json` status and `runs verdict` skips the review checks that the dashboard applies. This makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (the run is reviewable, it has no verdict yet, and it has a started review timer or an explicit `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard both call it, and gives every `runs list` row its `status` and a new `activity_state` from `effective_run_status`.
+Issue #211, brief M1-W1. Today `runs list` prints the raw `run.json` status and `runs verdict` skips the review checks that the dashboard applies. This makes `record_verdict` in `dirtywork/review.py` the one place the verdict rules live (the verdict is one of `accept`, `reject`, `cleanup`, the run is reviewable, it has no verdict yet, and it has a started review timer or an explicit `--review-seconds`, `cleanup` included), has `runs verdict` and the dashboard both call it, and gives every `runs list` row its `status` and a new `activity_state` from `effective_run_status`.
 
 Touch ONLY these files: `dirtywork/dashboard_data.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_review_timer.py`, `tests/test_runs.py`.
 Use paths relative to the working directory, with no leading slash: `dirtywork/review.py`, not `/work/dirtywork/review.py`.
@@ -202,10 +248,25 @@ from .review import start_review, record_verdict, effective_run_status, review_e
 
 NEW:
 `````text
-from .review import start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
+from .review import VERDICTS, start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
 `````
 
 ## PAIR 2
+FILE: dirtywork/dashboard_data.py
+KIND: edit_file
+old is line 275 at the base; the nearest definition above the change is `_timeline` (line 270).
+
+OLD:
+`````text
+    if metadata.get("verdict") in ("accept", "reject", "cleanup"):
+`````
+
+NEW:
+`````text
+    if metadata.get("verdict") in VERDICTS:
+`````
+
+## PAIR 3
 FILE: dirtywork/dashboard_data.py
 KIND: edit_file
 old is lines 361-381 at the base; the nearest definition above the change is `review_action` (line 340), inside `RunStore` (line 298).
@@ -254,7 +315,22 @@ NEW:
                 raise RuntimeError(str(e)) from e
 `````
 
-## PAIR 3
+## PAIR 4
+FILE: dirtywork/dashboard_data.py
+KIND: edit_file
+old is line 542 at the base; the nearest definition above the change is `_detail` (line 481), inside `RunStore` (line 298).
+
+OLD:
+`````text
+                    "usage": usage, "verdict": verdict if verdict in ("accept", "reject", "cleanup") else None,
+`````
+
+NEW:
+`````text
+                    "usage": usage, "verdict": verdict if verdict in VERDICTS else None,
+`````
+
+## PAIR 5
 FILE: dirtywork/review.py
 KIND: edit_file
 old is lines 47-55 at the base; the nearest definition above the change is `effective_run_status` (line 46).
@@ -289,7 +365,7 @@ NEW:
                       and terminal_status and terminal_status != "running" else "ended")
 `````
 
-## PAIR 4
+## PAIR 6
 FILE: dirtywork/review.py
 KIND: edit_file
 old is lines 76-112 at the base; the nearest definition above the change is `start_review` (line 76).
@@ -363,11 +439,17 @@ def start_review(data, now, *, run_dir=None, end=None):
     return {**data, "review_started_at": now.isoformat()}
 
 
+VERDICTS = ("accept", "reject", "cleanup")
+
+
 def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, end=None):
     """Record a verdict. The ONE place the verdict rules live (issue #211): the
     run must be reviewable, must not already have a verdict, and needs a
     started review timer or an explicit valid duration, for every verdict,
-    `cleanup` included. `runs verdict` and the dashboard both call this."""
+    `cleanup` included. The verdict itself must be one of VERDICTS, whatever
+    the caller allows. `runs verdict` and the dashboard both call this."""
+    if verdict not in VERDICTS:
+        raise ValueError("Verdict must be one of accept, reject or cleanup.")
     require_reviewable(data, end=end, run_dir=run_dir)
     _require_no_verdict(data)
     data = dict(data)
@@ -391,7 +473,7 @@ def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, en
                 time_to_verdict_s=None)
 `````
 
-## PAIR 5
+## PAIR 7
 FILE: dirtywork/runs.py
 KIND: edit_file
 old is lines 25-33 at the base.
@@ -422,7 +504,7 @@ COLUMN_GAP = "  "
 LIST_COLUMNS = ("slug", "status", "activity_state", "started", "resumed", "branch", "worktree",
 `````
 
-## PAIR 6
+## PAIR 8
 FILE: dirtywork/runs.py
 KIND: edit_file
 old is lines 173-182 at the base; the nearest definition above the change is `cmd_list` (line 163).
@@ -457,7 +539,7 @@ NEW:
             "activity_state": activity_state,
 `````
 
-## PAIR 7
+## PAIR 9
 FILE: dirtywork/runs.py
 KIND: edit_file
 old is line 797 at the base; the nearest definition above the change is `cmd_verdict` (line 790).
@@ -472,7 +554,7 @@ NEW:
                 current, args.verdict, args.note, args.review_seconds, now, run_dir=run_dir))
 `````
 
-## PAIR 8
+## PAIR 10
 FILE: tests/test_dashboard.py
 KIND: edit_file
 old is line 785 at the base; the nearest definition above the change is `test_bundled_wopr_font_is_served` (line 781).
@@ -518,9 +600,48 @@ def test_browser_verdict_uses_the_terminal_record_like_review_start(tmp_path):
     assert store.review_action('ended', 'start')['review_in_progress']
     assert store.review_action('ended', 'accept')['verdict'] == 'accept'
     assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+
+
+@pytest.mark.parametrize("verdict, shown", [("accept", True), ("reject", True), ("cleanup", True), ("bogus", False)])
+def test_only_a_shared_verdict_reaches_the_row_and_the_timeline(tmp_path, verdict, shown):
+    record(tmp_path, "judged", {"status": "completed", "started": "2026-10-18T11:59:00Z",
+                                "verdict": verdict, "verdict_at": "2026-10-18T12:00:00Z"})
+    store = RunStore(tmp_path)
+    assert store.snapshot(now=NOW)["runs"][0]["verdict"] == (verdict if shown else None)
+    lanes = [p["lane"] for p in store.detail("judged", now=NOW)["timeline"]["points"]]
+    assert ("review" in lanes) == shown
 `````
 
-## PAIR 9
+## PAIR 11
+FILE: tests/test_review_status.py
+KIND: edit_file
+old is lines 1-7 at the base.
+
+OLD:
+`````text
+from datetime import datetime, timezone
+import json
+import os
+
+import pytest
+
+from dirtywork import review
+`````
+
+NEW:
+`````text
+import argparse
+import copy
+from datetime import datetime, timezone
+import json
+import os
+
+import pytest
+
+from dirtywork import __main__ as m, review
+`````
+
+## PAIR 12
 FILE: tests/test_review_status.py
 KIND: edit_file
 old is lines 54-56 at the base; the nearest definition above the change is `test_symlink_transcript_is_not_terminal_evidence` (line 51).
@@ -593,9 +714,34 @@ def test_start_review_and_record_verdict_begin_with_the_one_shared_refusal(monke
         review.start_review({"status": "completed"}, NOW)
     with pytest.raises(ValueError, match="probe"):
         review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+
+
+@pytest.mark.parametrize("bad", ["bogus", "", None, "ACCEPT", "accept ", 1, ["accept"]])
+@pytest.mark.parametrize("data", [
+    {"status": "completed"},
+    {"status": "running"},
+    {"status": "completed", "verdict": "accept"},
+], ids=["acceptable", "unfinished", "judged"])
+def test_record_verdict_rejects_an_unsupported_value_itself(bad, data):
+    original = copy.deepcopy(data)
+    with pytest.raises(ValueError, match="Verdict must be one of accept, reject or cleanup"):
+        review.record_verdict(data, bad, None, 1, NOW)
+    assert data == original
+
+
+@pytest.mark.parametrize("verdict", review.VERDICTS)
+def test_record_verdict_records_every_supported_value(verdict):
+    assert review.record_verdict({"status": "completed"}, verdict, None, 1, NOW)["verdict"] == verdict
+
+
+def test_runs_verdict_parser_choices_are_the_shared_verdicts():
+    runs = next(a for a in m._build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices["runs"]
+    sub = next(a for a in runs._actions if isinstance(a, argparse._SubParsersAction))
+    verdict = next(a for a in sub.choices["verdict"]._actions if a.dest == "verdict")
+    assert list(verdict.choices) == list(review.VERDICTS)
 `````
 
-## PAIR 10
+## PAIR 13
 FILE: tests/test_review_timer.py
 KIND: edit_file
 old is lines 47-55 at the base; the nearest definition above the change is `test_repeated_start_does_not_reset_timer_and_repeated_verdict_preserves_duration` (line 47).
@@ -629,7 +775,7 @@ def test_repeated_start_does_not_reset_timer_and_second_verdict_is_refused(revie
     assert (directory / "run.json").read_bytes() == saved
 `````
 
-## PAIR 11
+## PAIR 14
 FILE: tests/test_runs.py
 KIND: edit_file
 old is line 12 at the base.
@@ -644,7 +790,7 @@ NEW:
 from dirtywork import review, rundir, runs
 `````
 
-## PAIR 12
+## PAIR 15
 FILE: tests/test_runs.py
 KIND: edit_file
 old is lines 858-860 at the base; the nearest definition above the change is `test_cmd_verdict_missing_ended_leaves_time_to_verdict_none` (line 856).
@@ -663,7 +809,7 @@ NEW:
                                              note=None, review_seconds=0))
 `````
 
-## PAIR 13
+## PAIR 16
 FILE: tests/test_runs.py
 KIND: edit_file
 old is lines 871-872 at the base; the nearest definition above the change is `test_cmd_verdict_naive_ended_timestamp_assumes_utc` (line 866).
@@ -680,7 +826,7 @@ NEW:
                                              note=None, review_seconds=0))
 `````
 
-## PAIR 14
+## PAIR 17
 FILE: tests/test_runs.py
 KIND: edit_file
 old is lines 883-885 at the base; the nearest definition above the change is `test_cmd_verdict_unknown_slug_exits_2` (line 879).
@@ -830,15 +976,15 @@ def test_cmd_list_table_shows_inactivity(tmp_path, monkeypatch, capsys):
 `````
 
 ## VERIFY
-1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_review_timer.py tests/test_runs.py` (expect `232 passed`).
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_review_timer.py tests/test_runs.py` (expect `261 passed`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3060 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3089 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
 ```````
 
-Review notes for this brief. Edits no test can see, to be checked in the byte replay: the order of the two refusals in `start_review` and in `record_verdict` (reviewable is checked before "already has a verdict"; at the base `start_review` checked the verdict first, so a run that is both active and judged now gets "Wait for the worker to finish before starting review."). Choices a reviewer should know are not rulings: the status the list prints is the reader's, not always the stored one (two tests change if Jim reverses it); the dashboard's 409 texts change (three old messages become four); an unreadable `run.json` lists `?` with activity `unknown`. The reader opens a transcript only for a record that says `running` or has no status, and M3's count must not add its own skip.
+Review notes for this brief. Edits no test can see, to be checked in the byte replay: the order of the two refusals in `start_review` and in `record_verdict` (reviewable is checked before "already has a verdict"; at the base `start_review` checked the verdict first, so a run that is both active and judged now gets "Wait for the worker to finish before starting review."). Dry-run choices Jim accepted on 2026-12-09 (spec D17, D25, D30): the status the list prints is the reader's, not always the stored one; the dashboard's 409 texts change (three old messages become four); an unreadable `run.json` lists `?` with activity `unknown`. The reader opens a transcript only for a record that says `running` or has no status, and M3's count must not add its own skip. What no test sees, from the review of D31: the value check is first, so with a direct store call on a run that already has a verdict an unsupported value is refused with the verdict-value message, not "Run already has a verdict."; the message spells the three values in prose and no test ties the prose to `VERDICTS`; the check is by equality, so an in-process caller could pass a `str` subclass (not reachable from the CLI or from JSON); `RunStore.review_action` has no action whitelist of its own, so a direct call with `cleanup` records a cleanup verdict from the timer (only the HTTP handler restricts the dashboard to start, accept and reject); the parity test walks argparse private attributes, as `tests/test_contract.py` already does; the argparse `choices` of `runs verdict` in `dirtywork/__main__.py` stay a separate literal (not a file of this brief). The review of the rebuilt brief killed 23 of 23 one-edit mutants.
 
 #### Brief M1-W2
 
@@ -846,14 +992,14 @@ Adds `runs note <slug> <text>`: at most 2,000 characters, stored in the existing
 
 Files: `dirtywork/__main__.py`, `dirtywork/dashboard.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_runs.py`.
 
-- [x] Dry run done: commit `a1f2f51` on `472fc20`.
+- [x] Dry run done: commit `04fb2c6` on `f8dcb4b` (re-applied on 2026-12-09; was `a1f2f51`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W1.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
 - [ ] Ledger row.
 - [ ] PR.
-- [ ] Contract text by Claude in the same PR: a paragraph after the verdict paragraph. `runs note <slug> <text>` stores a note of at most 2,000 characters in `note` (exit 0); needs no timer; allowed on running, superseded and resumed runs; exits 2 without writing when the run has a verdict, the text is longer, or the run does not exist; a later verdict without `--note` keeps the note. Two sentences in it are dry-run choices that Jim has not ruled on and must be worded as such or left out until he does: a second note replaces the first, and an empty text is accepted and stores an empty note. Also stale after this brief: `docs/transcript-schema.md` 381 (the `note` row says it is written by a verdict), line number read at `6903a10` and to be re-read. Add the needle `runs note`.
+- [ ] Contract text by Claude in the same PR: a paragraph after the verdict paragraph. `runs note <slug> <text>` stores a note of at most 2,000 characters in `note` (exit 0); needs no timer; allowed on running, superseded and resumed runs; exits 2 without writing when the run has a verdict, the text is longer, or the run does not exist; a later verdict without `--note` keeps the note. Two sentences in it state dry-run choices that stand under issue #211 of 2026-12-09 ("the other documented implementation choices"), not rulings by name: a second note replaces the first (D35), and an empty text is accepted and stores an empty note (D36). Also stale after this brief: `docs/transcript-schema.md` 381 (the `note` row says it is written by a verdict), line number read at `6903a10` and to be re-read. Add the needle `runs note`.
 
-Save as `brief-112-m1-w2.txt` (13114 bytes, 10 pairs: 10 edits, 0 new files).
+Save as `brief-112-m1-w2.txt` (12911 bytes, 10 pairs: 10 edits, 0 new files).
 
 <!-- brief m1-w2 -->
 ```````text
@@ -920,7 +1066,7 @@ NEW:
 ## PAIR 4
 FILE: dirtywork/review.py
 KIND: edit_file
-old is lines 129-137 at the base; the nearest definition above the change is `record_verdict` (line 106).
+old is lines 135-143 at the base; the nearest definition above the change is `record_verdict` (line 109).
 
 OLD:
 `````text
@@ -1034,16 +1180,16 @@ NEW:
 ## PAIR 8
 FILE: tests/test_dashboard.py
 KIND: edit_file
-old is line 818 at the base; the nearest definition above the change is `test_browser_verdict_uses_the_terminal_record_like_review_start` (line 810).
+old is line 828 at the base; the nearest definition above the change is `test_only_a_shared_verdict_reaches_the_row_and_the_timeline` (line 822).
 
 OLD:
 `````text
-    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+    assert ("review" in lanes) == shown
 `````
 
 NEW:
 `````text
-    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+    assert ("review" in lanes) == shown
 
 
 def test_browser_verdict_without_a_note_keeps_a_standalone_note(tmp_path):
@@ -1071,16 +1217,16 @@ def test_browser_note_limit_is_the_shared_rule(dashboard_http, monkeypatch):
 ## PAIR 9
 FILE: tests/test_review_status.py
 KIND: edit_file
-old is line 112 at the base; the nearest definition above the change is `probe` (line 105), inside `test_start_review_and_record_verdict_begin_with_the_one_shared_refusal` (line 103).
+old is line 139 at the base; the nearest definition above the change is `test_runs_verdict_parser_choices_are_the_shared_verdicts` (line 135).
 
 OLD:
 `````text
-        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+    assert list(verdict.choices) == list(review.VERDICTS)
 `````
 
 NEW:
 `````text
-        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+    assert list(verdict.choices) == list(review.VERDICTS)
 
 
 def test_note_rule_is_pure_and_refuses_a_judged_run():
@@ -1204,9 +1350,9 @@ def _no_docker(monkeypatch):
 `````
 
 ## VERIFY
-1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_runs.py` (expect `236 passed`).
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_dashboard.py tests/test_review_status.py tests/test_runs.py` (expect `265 passed`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3075 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3104 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
@@ -1220,7 +1366,7 @@ Adds `--run-info-file PATH` to `run` and `resume`. The file holds `{slug, run_di
 
 Files: `dirtywork/__main__.py`, `dirtywork/rundir.py`, `tests/test_run_info_file.py` (new), `tests/test_rundir.py`.
 
-- [x] Dry run done: commit `c0bb7f2` on `a1f2f51`.
+- [x] Dry run done: commit `8ddcbb3` on `04fb2c6` (re-applied on 2026-12-09; was `c0bb7f2`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W2.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
 - [ ] Ledger row.
@@ -1607,7 +1753,7 @@ def test_write_json_atomic_leaves_no_temp_when_the_rename_fails(tmp_path: Path):
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_run_info_file.py tests/test_rundir.py` (expect `34 passed`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3082 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3111 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
@@ -1617,16 +1763,16 @@ Review notes for this brief. Edits no test can see, to be checked in the byte re
 
 #### Brief M1-W4
 
-Adds `--result-file PATH` to `run` and `resume`. The file is one JSON object, `{"exit_code": N, "stdout": "<the exact stdout text>"}`, written once, atomically, when the command returns, through a tee on stdout. On a preflight exit 2 raised inside `main` it holds `{"exit_code": 2, "stdout": ""}` and stdout stays empty. An argument-parsing exit 2 happens before the flag is known and leaves no file. The field names are a dry-run choice. It proves acceptance sentence 2 of issue #211.
+Adds `--result-file PATH` to `run` and `resume`. The file is one JSON object, `{"exit_code": N, "stdout": "<the exact stdout text>"}`, written once, atomically, when the command returns, through a tee on stdout. On a preflight exit 2 raised inside `main` it holds `{"exit_code": 2, "stdout": ""}` and stdout stays empty. An argument-parsing exit 2 happens before the flag is known and leaves no file. The field names are a dry-run choice (spec D42); issue #211 as updated on 2026-12-09 names exactly these keys. It proves acceptance sentence 2 of issue #211.
 
 Files: `dirtywork/__main__.py`, `tests/test_result_file.py` (new).
 
-- [x] Dry run done: commit `7c7e4fe` on `c0bb7f2`.
+- [x] Dry run done: commit `c9f4477` on `8ddcbb3` (re-applied on 2026-12-09; was `7c7e4fe`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W3.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
 - [ ] Ledger row.
 - [ ] PR.
-- [ ] Contract text by Claude in the same PR: one synopsis line after the `--run-info-file` line; a paragraph stating that `--result-file` receives one JSON object when `run` or `resume` ends, with `exit_code` (the code the command returned) and `stdout` (exactly the text printed, the JSON object and its final newline, or the empty string on exit 2), written atomically, and that it is not written when argument parsing fails, when the process is killed by a signal, when an exception escapes `main`, or on a Ctrl-C before `run.json` exists; that if stdout can no longer be written the run still ends and the file holds its result, while the process exit status may then differ from `exit_code` (a status of 120 was reported by a reviewer and not re-run); and that an unwritable file gives one `error:` line on stderr with stdout and the exit code unchanged. One clause in the exit-code list (lines 510 to 511 at `f272abe`): exit 2 creates nothing, except the result file when one was asked for. Add the needle `--result-file`.
+- [ ] Contract text by Claude in the same PR: one synopsis line after the `--run-info-file` line; a paragraph stating that `--result-file` receives one JSON object when `run` or `resume` ends, with `exit_code` (the code the command returned) and `stdout` (exactly the text printed, the JSON object and its final newline, or the empty string on exit 2), written atomically, and that it is not written when argument parsing fails, when the process is killed by a signal, when an exception escapes `main`, or on a Ctrl-C before `run.json` exists; that if stdout can no longer be written the run still ends and the file holds its result, while the process exit status may then differ from `exit_code` (a status of 120 after a failed stderr write was measured on 2026-12-09; with a dead stdout it is a reviewer's report, not re-run); and that an unwritable file gives one `error:` line on stderr with stdout and the exit code unchanged. One clause in the exit-code list (lines 510 to 511 at `f272abe`): exit 2 creates nothing, except the result file when one was asked for. Add the needle `--result-file`.
 
 Save as `brief-112-m1-w4.txt` (16515 bytes, 4 pairs: 3 edits, 1 new file).
 
@@ -2044,7 +2190,7 @@ def test_result_file_survives_a_stdout_that_cannot_be_written(tmp_path, monkeypa
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_result_file.py` (expect `17 passed`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3099 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3128 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
@@ -2058,7 +2204,7 @@ Adds the cancel gate, `dirtywork/cancel.py`: an exception `RunCancelled` (a `Key
 
 Files: `dirtywork/cancel.py` (new), `dirtywork/procs.py`, `tests/test_cancel.py` (new), `tests/test_procs.py`.
 
-- [x] Dry run done: commit `f5d2c23` on `7c7e4fe`.
+- [x] Dry run done: commit `6b38c25` on `c9f4477` (re-applied on 2026-12-09; was `f5d2c23`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
 - [ ] Ledger row.
@@ -2657,7 +2803,7 @@ def test_run_capped_kills_the_child_when_interrupted_before_the_wait(monkeypatch
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_cancel.py tests/test_procs.py` (expect `42 passed, 2 skipped`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3118 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3147 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
@@ -2667,18 +2813,19 @@ Review notes for this brief. Edits no test can see, to be checked in the byte re
 
 #### Brief M1-W5b
 
-Wires the gate into `dirtywork/__main__.py` by launch phase, as the rulings and the dry-run choices above define them: a SIGTERM or SIGHUP before a slug exits 128 plus the signal number (143 for SIGTERM) with nothing created and no stdout JSON; from the slug until the sandbox has started the signal is held, then the run ends `interrupted` with the JSON and the worktree kept; after `run.json`, before and during the runner loop, the same, with the container cleaned up; a sandbox that fails to start while a signal is held ends `sandbox_error` and removes the run's own worktree and branch; Ctrl-C after `run.json` ends `interrupted` and before the sandbox started removes the run's own worktree; a signal while the run is ending changes nothing; `run_once` (used by `dirtywork bench`) hands the first signal on afterwards. `_fail_run` and `_fail_setup` record the outcome before writing stderr. It proves acceptance sentence 3 of issue #211, with the departures listed in the opening of this section.
+Wires the gate into `dirtywork/__main__.py` by launch phase, as the rulings and the dry-run choices above define them: a SIGTERM or SIGHUP before a slug exits 128 plus the signal number (143 for SIGTERM) with nothing created and no stdout JSON; from the slug until the sandbox has started the signal is held, then the run ends `interrupted` with the JSON and the worktree kept; after `run.json`, before and during the runner loop, the same, with the container cleaned up; a sandbox that fails to start while a signal is held ends `sandbox_error` and removes the run's own worktree and branch; Ctrl-C after `run.json` ends `interrupted` and before the sandbox started removes the run's own worktree; a signal while the run is ending changes nothing; `run_once` (used by `dirtywork bench`) hands the first signal on afterwards. `_fail_run` and `_fail_setup` record the outcome before writing stderr, and, since the amendment of 2026-12-09 (D28, ruled by Jim), every stderr write between the worktree and the `try` in `_execute` (the `transcript:` and `worktree:` announcements, the task-size advisory, the `error:` lines of a run-directory failure and of a refusal) goes through one helper, `_if_stderr_is_there`, that ignores `OSError` and `ValueError`, so a failed write cannot stop the run record, the JSON or the result file. It proves acceptance sentence 3 of issue #211, with the choices listed in the opening of this section, accepted 2026-12-09. In the suite this is shown against a fake `DockerSandbox`. On a real Docker daemon a terminal hang-up that reaches the process group, or one that meets a sweep line, ends `interrupted` without the export (case X, spec question 39), so the exported-worktree part of sentence 3 is not shown for that case.
 
 Files: `dirtywork/__main__.py`, `tests/test_signals.py` (new), `tests/test_signals_loop.py` (new), `tests/test_signals_start.py` (new).
 
-- [x] Dry run done: commit `c53a82d` on `f5d2c23`.
+- [x] Dry run done: commit `ec703f4` on `6b38c25` (rebuilt on 2026-12-09; was `c53a82d`).
 - [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5a.
 - [ ] Byte review against the dry-run commit and the full suite on the host.
+- [ ] Real-Docker SIGHUP check on the worker's result, before the result is accepted (Jim, 2026-12-09); this plan runs it before any verdict is recorded: `python3 /private/tmp/claude-501/s/578456875615/scratchpad/m1/sighup/sighup_check.py <tree>` on a tree that holds the result, with the image `dirtywork-worker-pytest:0.14` local (the script is in the scratchpad, not in the repository; copy it somewhere durable first, and read its options in "Dry run"). Cases A to F must pass. Case X fails on the dry-run tree (see "Dry run"), so on the worker's result it is expected to fail too unless Jim rules otherwise (spec question 39); record the result as it is. Do not record `accept` for M1-W5b while case X fails until Jim has ruled on spec question 39; that cases A to F suffice is not ruled. Check that nothing named for the check is left in Docker afterwards.
 - [ ] Ledger row.
 - [ ] PR.
-- [ ] Contract text by Claude in the same PR: replace the parenthesis at lines 507 to 509 of `machine-contract.md` (as read at `f272abe`) and qualify lines 461 to 467. Exit `1`: an interrupt, Ctrl-C or SIGTERM or SIGHUP, ends the run `interrupted` with the same JSON from the moment `run.json` exists (a Ctrl-C in the last moments, after the final `run.json` update, is still a traceback as at base), the container removed, and the worktree kept, except that Ctrl-C before the sandbox started removes a new run's own worktree and branch, and a sandbox that fails to start ends `sandbox_error` with them removed; any other error before the sandbox has started keeps its own status (`model_error`), and a preflight refusal while a signal is held still exits `2`. Exit `128 + N` (143 for SIGTERM, 129 for SIGHUP, the 129 a dry-run choice): the signal came before the run had a slug; nothing created, nothing on stdout; a `--branch-from @<slug>` snapshot that had started is completed first and its commit stays. Once a slug exists the signal is held until the sandbox has started. A signal that arrives while the run is already writing its result does not change the result. Handlers are installed only for signals the platform has, only for `run` and `resume` on the main thread, and a signal the process was started ignoring (as under `nohup`) stays ignored. A SIGTERM in the first 20 to 50 ms of the process kills it by the signal with no file. With `--result-file`, a cancel before a slug does write the file (`exit_code` 143 or 129, empty `stdout`); the last-resort exit path of `main` (a cancel that escapes every phase, exit 128 + N) writes none. A second signal after the first changes nothing. Also stale after this brief: `docs/transcript-schema.md` 293 (`interrupted` is described as "Ctrl-C during the loop"), line number read at `6903a10` and to be re-read. Add the needle `SIGTERM`.
+- [ ] Contract text by Claude in the same PR: replace the parenthesis at lines 507 to 509 of `machine-contract.md` (as read at `f272abe`) and qualify lines 461 to 467. Exit `1`: an interrupt, Ctrl-C or SIGTERM or SIGHUP, ends the run `interrupted` with the same JSON from the moment `run.json` exists (a Ctrl-C in the last moments, after the final `run.json` update, is still a traceback as at base), the container removed, and the worktree kept, except that Ctrl-C before the sandbox started removes a new run's own worktree and branch, and a sandbox that fails to start ends `sandbox_error` with them removed; any other error before the sandbox has started keeps its own status (`model_error`), and a preflight refusal while a signal is held still exits `2`. Exit `128 + N` (143 for SIGTERM, 129 for SIGHUP): the signal came before the run had a slug; nothing created, nothing on stdout; a `--branch-from @<slug>` snapshot that had started is completed first and its commit stays. Once a slug exists the signal is held until the sandbox has started. A signal that arrives while the run is already writing its result does not change the result. Handlers are installed only for signals the platform has, only for `run` and `resume` on the main thread, and a signal the process was started ignoring (as under `nohup`) stays ignored. A signal that arrives before the handlers are installed, early in process start, ends the process by the signal with no file; the length of that interval is not guaranteed. With `--result-file`, a cancel before a slug does write the file (`exit_code` 143 or 129, empty `stdout`); the last-resort exit path of `main` (a cancel that escapes every phase, exit 128 + N) writes none. A second signal after the first changes nothing. If stderr cannot be written (a hung-up terminal), the announcements and error lines before `run.json` are guarded, so the run is still recorded and finished, the JSON goes to stdout and the result file holds the result; the process exit status is then 120 whatever the command returned, and the result file holds the real code (measured on 2026-12-09 on real processes in host mode; with Docker the work can be lost on a hang-up in the runner loop when the hang-up reaches the whole process group (a command started from a shell) or the sweep has a line to print, see "Still open", item 7). Also stale after this brief: `docs/transcript-schema.md` 293 (`interrupted` is described as "Ctrl-C during the loop"), line number read at `6903a10` and to be re-read. Add the needle `SIGTERM`.
 
-Save as `brief-112-m1-w5b.txt` (54892 bytes, 19 pairs: 16 edits, 3 new files).
+Save as `brief-112-m1-w5b.txt` (60358 bytes, 19 pairs: 16 edits, 3 new files).
 
 <!-- brief m1-w5b -->
 ```````text
@@ -2722,14 +2869,26 @@ NEW:
     print(f"error: {msg}", file=sys.stderr)
 
 
-def _err_if_stderr_is_there(msg: str) -> None:
-    """_err for a run that is ending with its record already written. On a
-    terminal that hung up the write fails (issue #211: SIGHUP no longer ends
-    the process), and the stdout JSON must still go out after it."""
+def _note(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
+def _if_stderr_is_there(write, *args) -> None:
+    """Call a stderr write and ignore its failure. On a terminal that hung up
+    the write raises OSError (issue #211: SIGHUP no longer ends the process),
+    or ValueError once the stream is closed, and the run must still be
+    recorded and finished. The one place that rule lives."""
     try:
-        _err(msg)
-    except OSError:
+        write(*args)
+    except (OSError, ValueError):
         pass
+
+
+def _err_if_stderr_is_there(msg: str) -> None:
+    """_err through _if_stderr_is_there, for a run or refusal that must still
+    end its own way after the line: the stdout JSON where there is one, and
+    the exit code."""
+    _if_stderr_is_there(_err, msg)
 `````
 
 ## PAIR 3
@@ -2946,17 +3105,27 @@ NEW:
 ## PAIR 11
 FILE: dirtywork/__main__.py
 KIND: edit_file
-old is lines 922-923 at the base; the nearest definition above the change is `_execute` (line 916).
+old is lines 922-928 at the base; the nearest definition above the change is `_execute` (line 916).
 
 OLD:
 `````text
         if ctx.owns_worktree:
             remove_worktree(ctx.repo, ctx.slug)
+        _err(str(e))
+        return 2
+    transcript_path = run_dir / "transcript.jsonl"
+    print(f"transcript: {transcript_path}", file=sys.stderr)
+    print(f"worktree:   {ctx.worktree}", file=sys.stderr)
 `````
 
 NEW:
 `````text
         _roll_back_worktree(ctx)
+        _err_if_stderr_is_there(str(e))
+        return 2
+    transcript_path = run_dir / "transcript.jsonl"
+    _if_stderr_is_there(_note, f"transcript: {transcript_path}")
+    _if_stderr_is_there(_note, f"worktree:   {ctx.worktree}")
 `````
 
 ## PAIR 12
@@ -3112,24 +3281,26 @@ def _run_or_resume(args) -> int:
 ## PAIR 16
 FILE: dirtywork/__main__.py
 KIND: edit_file
-old is lines 1386-1388 at the base; the nearest definition above the change is `_run_or_resume` (line 1374).
+old is lines 1386-1389 at the base; the nearest definition above the change is `_run_or_resume` (line 1374).
 
 OLD:
 `````text
     except (PreflightFailure, WorkspaceError) as e:
         _err(str(e))
         return 2
+    _warn_task_size(ctx)
 `````
 
 NEW:
 `````text
     except (PreflightFailure, WorkspaceError) as e:
         cancel.hold()
-        _err(str(e))
+        _err_if_stderr_is_there(str(e))
         return 2
     except cancel.RunCancelled as e:
         # Before a slug exists: nothing was created and nothing is printed.
         return e.exit_code
+    _if_stderr_is_there(_warn_task_size, ctx)
 `````
 
 ## PAIR 17
@@ -3807,6 +3978,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -4002,22 +4174,123 @@ def test_ctrl_c_inside_sandbox_start_on_resume_leaves_the_prior_worktree(
     assert (Path(first["worktree"]) / "new.txt").read_text() == "x\n"
     assert _branches(repo, first["branch"]) == [first["branch"]]
     _assert_handlers_restored(sentinel)
+
+
+# ---- a dead stderr before run.json -----------------------------------------
+
+class _DeadStderr:
+    """A stderr whose every write fails, as on a terminal that hung up."""
+
+    def __init__(self, exc):
+        self._exc = exc
+
+    def write(self, text):
+        raise self._exc
+
+    def flush(self):
+        pass
+
+
+_DEAD = [OSError(5, "Input/output error"), ValueError("I/O operation on closed file")]
+
+
+def _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, exc, held=None):
+    """One host run, with stderr dead from the start of main() and an optional
+    signal held since the slug. Returns (rc, stdout text, payload, result file)."""
+    repo = _host_repo(tmp_path)
+    if held:
+        monkeypatch.setattr(m, "create_worktree", _signal_then(m.create_worktree, held))
+    monkeypatch.setattr(sys, "stderr", _DeadStderr(exc))
+    result = tmp_path / "result.json"
+    # a known window: no warning before the worktree exists
+    argv = _host_argv(repo, "--context-window", "32768", "--result-file", str(result))
+    rc = no_escape(m.main)(argv)
+    out = capsys.readouterr().out
+    return rc, out, json.loads(out or "null"), result
+
+
+def _assert_recorded_and_finished(rc, out, payload, result, status):
+    assert payload["status"] == status
+    assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == status
+    assert Path(payload["worktree"]).is_dir()
+    assert json.loads(result.read_text()) == {"exit_code": rc, "stdout": out}
+
+
+@pytest.mark.parametrize("exc", _DEAD, ids=["oserror", "valueerror"])
+def test_dead_stderr_before_run_json_still_records_and_finishes_the_run(
+        tmp_path, monkeypatch, capsys, sentinel, exc):
+    # The `transcript:` and `worktree:` lines are written after the worktree
+    # exists and before run.json: a failed write must not skip the record.
+    m = _install_host_harness(monkeypatch, tmp_path)
+    rc, out, payload, result = _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, exc)
+    assert rc == 0
+    _assert_recorded_and_finished(rc, out, payload, result, "completed")
+    _assert_handlers_restored(sentinel)
+
+
+@pytest.mark.parametrize("exc", _DEAD, ids=["oserror", "valueerror"])
+def test_dead_stderr_with_a_held_sighup_ends_interrupted_with_its_record(
+        tmp_path, monkeypatch, capsys, sentinel, exc):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    rc, out, payload, result = _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, exc, "SIGHUP")
+    assert rc == 1
+    _assert_recorded_and_finished(rc, out, payload, result, "interrupted")
+    _assert_handlers_restored(sentinel)
+
+
+def test_dead_stderr_does_not_stop_the_task_size_advice_from_running_the_task(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    monkeypatch.setattr(m, "TASK_WARN_FRACTION", 0)             # the advisory line fires
+    advised = []
+    real_warn = m._warn_task_size
+    monkeypatch.setattr(m, "_warn_task_size", lambda ctx: (advised.append("warn"), real_warn(ctx)))
+    rc, out, payload, result = _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, OSError(5, "gone"))
+    assert "warn" in advised and rc == 0
+    _assert_recorded_and_finished(rc, out, payload, result, "completed")
+    _assert_handlers_restored(sentinel)
+
+
+@pytest.mark.parametrize("step, error", [("worktree_base_commit", "WorkspaceError"),
+                                         ("create_run_dir", "RunDirError")])
+def test_dead_stderr_keeps_exit_2_for_a_refusal_after_the_worktree_exists(
+        tmp_path, monkeypatch, capsys, sentinel, step, error):
+    m = _install_host_harness(monkeypatch, tmp_path)
+
+    def refuse(*args, **kwargs):
+        raise getattr(m, error)("refused")
+
+    monkeypatch.setattr(m, step, refuse)
+    rc, out, _, result = _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, OSError(5, "gone"))
+    assert (rc, out) == (2, "")
+    assert json.loads(result.read_text()) == {"exit_code": 2, "stdout": ""}
+    _assert_handlers_restored(sentinel)
+
+
+def test_the_transcript_and_worktree_lines_reach_a_live_stderr(tmp_path, monkeypatch, capsys, sentinel):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    rc = no_escape(m.main)(_host_argv(_host_repo(tmp_path), "--context-window", "32768"))
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert captured.err.splitlines()[:2] == [f"transcript: {payload['transcript']}",
+                                             f"worktree:   {payload['worktree']}"]
+    assert rc == 0
 `````
 
 ## VERIFY
-1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_signals.py tests/test_signals_loop.py tests/test_signals_start.py` (expect `47 passed`).
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_signals.py tests/test_signals_loop.py tests/test_signals_start.py` (expect `55 passed`).
 2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
-   Expect inside the worker container: `3165 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+   Expect inside the worker container: `3202 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
 If a count differs, report it; do not edit tests to make it match.
 
 Then call finish.
 ```````
 
-Review notes for this brief. It is the largest of the six briefs, 54,892 bytes against 26,726 for the largest reproduced byte-identical so far (issue #139 W1), so it is the one most likely to need a resume with feedback. The context window recorded for this model in the issue #225 run was 262144 tokens. The largest single block is 14,965 bytes. Edits no test can see, to be checked in the byte replay: the annotation `e: BaseException` on `_fail_run` in `dirtywork/__main__.py`. Behaviour no test pins, so the replay cannot check it either: a refusal while a signal is held still exits 2 on the Docker name check and the `git worktree add` paths (only the run-directory path has a test with a held signal); `model_error` with the worktree kept when a non-sandbox error ends the held window with a signal held; no result file on the last-resort path in `main`. Known gap in this brief (spec D28): the two stderr lines before `run.json` are not guarded against a hung-up terminal (see "Known gaps and what was not verified"). Whether to fix it in M1-W5b before the worker runs is spec section 10, question 34, and a yes means regenerating this brief.
+Review notes for this brief. It is the largest of the six briefs, 60,358 bytes, about 2.3 times the 26,726 bytes of the largest reproduced byte-identical so far (issue #139 W1); M1-W1 at 32,763 bytes is now above that figure too. M1-W5b is the one most likely to need a resume with feedback. The context window recorded for this model in the issue #225 run was 262144 tokens. The largest single block is 14,965 bytes. Edits no test can see, to be checked in the byte replay: the annotation `e: BaseException` on `_fail_run` in `dirtywork/__main__.py`. Behaviour no test pins, so the replay cannot check it either: a refusal while a signal is held still exits 2 on the Docker name check and the `git worktree add` paths (only the run-directory path has a test with a held signal); `model_error` with the worktree kept when a non-sandbox error ends the held window with a signal held; no result file on the last-resort path in `main`. D28 is fixed in this brief (ruled 2026-12-09). The one mutant of the review that survived: `except Exception` in `_if_stderr_is_there` instead of `OSError` and `ValueError`; no test pins that only those two are swallowed, so compare the helper byte for byte. The helper around `_warn_task_size` also wraps that function's arithmetic. A refusal before a slug with a dead stderr now returns 2 and writes the result file where the previous dry-run commit raised out of `main`. Not run: the ENOSPC case (no `/dev/full` on macOS). Other stderr writes outside the guarded window stay unguarded ("Still open", items 2, 3 and 7); the real-Docker check shows the one that matters most (item 7).
 
 #### Run
 
-Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:
+The six runs go in order. A run starts only after the previous result has been reviewed and its verdict recorded (see "Review"; ruled 2026-12-09). Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:
 
 ```
 cd /Users/jimschneider/repos/dirtywork
@@ -4036,7 +4309,7 @@ pipx run --spec 'dirtywork==0.14.1' dirtywork run "$(cat brief-112-m1-w1.txt)" \
   --max-turns 60 --timeout 1800
 ```
 
-M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, in that order, each stacked on the previous run's branch. The run prints its slug; use it as `@<slug of the previous brief>`. The previous run's worktree must hold only that run's reviewed change first (see Preconditions). Doc commits and counts: the full-suite counts in "Dry run" were measured on a stack with no doc commit. The contract needle test is one new function, added in the first doc commit and extended after; if a doc commit lands on a run's branch before the next brief is launched with `--branch-from`, every later full-suite count, on the host and in the container, is the row's plus one (for M1-W2: 3096 host, 3076 container, not 3095 and 3075). Making all six runs before any doc commit avoids the offset.
+M1-W2, M1-W3, M1-W4, M1-W5a and M1-W5b, in that order, each stacked on the previous run's branch. The run prints its slug; use it as `@<slug of the previous brief>`. The previous run's worktree must hold only that run's reviewed change first (see Preconditions). Doc commits and counts: the full-suite counts in "Dry run" were measured on a stack with no doc commit. The contract needle test is one new function, added in the first doc commit and extended after; if a doc commit lands on a run's branch before the next brief is launched with `--branch-from`, every later full-suite count, on the host and in the container, is the row's plus one (for M1-W2: 3125 host, 3105 container, not 3124 and 3104). Making all six runs before any doc commit avoids the offset.
 
 ```
 pipx run --spec 'dirtywork==0.14.1' dirtywork run "$(cat brief-112-m1-w2.txt)" \
@@ -4057,13 +4330,15 @@ tools/soak_sampler.sh docs/superpowers/bench/<date>-issue-112-<brief id>-sampler
 
 #### Review
 
-For each run, in order:
+For each run, in order, start the review timer first (`pipx run --spec 'dirtywork==0.14.1' dirtywork runs review-start <slug>`), then:
 
 1. Byte comparison. The run leaves its changes uncommitted, so compare the worktree, not the branch tip: `git -C <run worktree> diff <previous run's tip> -- dirtywork tests` must equal the dry-run diff `<parent>..<commit>` limited to the same paths, from the table in "Dry run" (for M1-W1 the previous tip is the `main` commit the run started from, which must differ from `6903a10` only under `docs/`). Briefs that add files (M1-W3, M1-W4, M1-W5a, M1-W5b) leave them untracked in the run worktree, because the Docker export ends with `host_read_tree` (`dirtywork/sandbox/docker.py`, index-only against the base tree; read in the code, not confirmed with a Docker run), so `git diff` does not list them: compare each new file with `cmp` against `git -C <dry clone> show <commit>:<path>` (or compare the run directory's `diff.patch`), and check that `git -C <run worktree> status --porcelain` lists no other untracked file. The dry-run clone is the scratch clone named there; if it is gone, replay the brief on a clean export of its parent and compare. Any difference, any other touched file and any rewritten passing test is a finding. Check the edits no test can see, listed under each brief.
 2. Read the run transcript for tool errors and `firewall_denial` events; note every denial and its reason code. 0.14.1 lacks the issue #225 path rule, so a `path_outside_workspace` denial would mean the relative-path line in the brief was not followed.
-3. Full suite on the host, from the scratch Python 3.12 venv recipe in the project notes: `python3 -m pytest -q -p no:cacheprovider`. Expect the host count of the brief's row in "Dry run" (3080, 3095, 3102, 3119, 3138, 3185 passed in order, each with 9 skipped and 38 deselected). Inside the worker container the verify block of the brief expects the container count of the same row. Run `git diff --check`.
+3. Full suite on the host, from the scratch Python 3.12 venv recipe in the project notes: `python3 -m pytest -q -p no:cacheprovider`. Expect the host count of the brief's row in "Dry run" (3109, 3124, 3131, 3148, 3167, 3222 passed in order, each with 9 skipped and 38 deselected). Inside the worker container the verify block of the brief expects the container count of the same row. Run `git diff --check`.
 4. One mutation spot-check: break one production rule the brief claims to protect and confirm the new tests fail, then restore it. Suggestions, not verified here: M1-W1, let `record_verdict` skip the timer check; M1-W2, make the note refuse a superseded run; M1-W3, write the run-info file after the sandbox start; M1-W4, make the tee drop one write; M1-W5a, drop `_last_received = None` on entry to the gate; M1-W5b, drop `cancel.hold()` after `runner.run` returns.
 5. Ledger row under `docs/superpowers/bench/` (see "Ledger").
+6. Only M1-W5b: the real-Docker SIGHUP check on the result, before the verdict (Jim, 2026-12-09; see "Brief M1-W5b"). Record its outcome in the ledger, including a failing case X. Do not record `accept` for M1-W5b while case X fails until Jim has ruled on spec question 39.
+7. Record the verdict (`pipx run --spec 'dirtywork==0.14.1' dirtywork runs verdict <slug> accept|reject|cleanup --note "<what was reviewed>"`; for M1-W5b not `accept` while case X fails until Jim has ruled on spec question 39) before the next run starts (ruled 2026-12-09). The next brief is not launched until this is done, so each `--branch-from` run starts from a reviewed and judged result.
 
 #### Fallback
 
@@ -4073,7 +4348,7 @@ If a worker's result is wrong or its verify gate fails, resume once with feedbac
 
 - The existing stdout JSON contract tests pass unchanged, and no runtime dependency is added (acceptance of issue #211): check `pyproject.toml` has no `dependencies` key and run the contract tests.
 - The contract needle test, which Claude adds to `tests/test_contract.py` and extends in each brief's doc commit (red until the sentence is in): a tuple of `activity_state`, `runs note`, `--run-info-file`, `--result-file` and `SIGTERM`, each asserted to be in `machine-contract.md`. None of the five is in the base file. `dirtywork/contract/SKILL.md` gets the two flags only after M1-W3 and M1-W4 have landed and must stay within 200 lines (it has 144 at `6903a10`, by the test's own count of newlines).
-- Follow-ups that are in no brief: the leaked volume after Ctrl-C during Docker sandbox start; a Docker-marked SIGTERM test; the unguarded stderr lines before `run.json` (unless question 34 puts them in M1-W5b); the resume preflight check for a never-checked-out Docker worktree (bears on M3); the shared "eligible and not superseded" and "running and host alive" rules (spec section 10, question 33; the shared resume rule is question 24, M3); the Windows runs of the signal tests.
+- Follow-ups that are in no brief. Jim asked on 2026-12-09 to keep visible the follow-ups listed when he wrote (questions 27 to 34); questions 35 to 40 were found after that: the leaked volume after Ctrl-C during Docker sandbox start (question 28); a Docker-marked SIGTERM test (question 29); the resume preflight check for a never-checked-out Docker worktree (question 27; bears on M3); the shared "eligible and not superseded" and "running and host alive" rules, the literal `2,000` and the argparse `choices` of `runs verdict` (question 33; the shared resume rule is question 24, M3); a Ctrl-C between the slug and `run.json` (question 34; the stderr half of question 34 is fixed, D28); the exit status 120 after a failed stderr write (question 35); stderr closed at start (question 36); the unguarded stderr writes outside the window (question 37); a `WorkspaceError` after `create_worktree` (question 38); the loss of the worker's files on a terminal hang-up through a shell in the Docker runner loop (question 39); a hang-up through a shell during sandbox start that ends `sandbox_error` after 60 seconds, nothing lost (question 40); the Windows runs of the signal tests (question 32). The unguarded `transcript:` and `worktree:` lines are no longer a follow-up: they are fixed in M1-W5b.
 
 ### M2: server skeleton, read-only tools (issue #212)
 
@@ -4151,7 +4426,7 @@ No worker brief. These are Claude-led steps, each needing Jim's explicit go-ahea
 
 ## Ledger
 
-One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, each with its sampler CSV beside it, following the issue #139 ledgers. One row per attempt, columns as in the issue #139 W1 ledger:
+One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, each with its sampler CSV beside it, following the issue #139 ledgers. The Verdict column carries the verdict recorded with `runs verdict`; M1-W5b's ledger also names the result of the real-Docker SIGHUP check. One row per attempt, columns as in the issue #139 W1 ledger:
 
 | Run suffix | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
