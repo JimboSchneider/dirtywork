@@ -65,13 +65,15 @@ reading the child's pipe. When the command ends, the file is written once with
 one JSON object: `exit_code`, the code the command returned, and `stdout`,
 exactly the text it printed (the result JSON object and its final newline, or
 the empty string on exit 2). The write is atomic. The file is not written when
-argument parsing fails, when a signal kills the process, when an exception
-escapes `main`, or on a Ctrl-C before `run.json` exists. If stdout can no
-longer be written, the run still ends and the file holds its result; the
-process exit status may then differ from `exit_code` (a status of 120 after a
-failed stderr write was measured on 2026-12-09 and is recorded in the design
-spec). If the file cannot be written, one `error:` line goes to stderr and
-stdout and the exit code stay as they were.
+argument parsing fails, when a signal kills the process (SIGKILL at any time;
+SIGTERM or SIGHUP before the handlers are installed), when an exception escapes
+`main`, on a Ctrl-C before `run.json` exists, or on the last-resort exit path
+of `main` (see "Exit codes"). A SIGTERM or SIGHUP before the run has a slug
+does write it, with `exit_code` 143 or 129 and an empty `stdout`. If stdout can
+no longer be written, the run still ends and the file holds its result; the
+process exit status may then differ from `exit_code` (see "Exit codes"). If the
+file cannot be written, one `error:` line goes to stderr and stdout and the
+exit code stay as they were.
 
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
@@ -518,7 +520,8 @@ transcript can't be created), or any other exception escapes the run
 (status `model_error` in every case) — `turns` is `null` and `usage` is
 `{}`, but `status`, `worktree`, `branch`, `transcript`, and `run_dir` are
 still populated so the worktree and run directory can be located for
-salvage.
+salvage. The status differs in two cases: `interrupted` for a Ctrl-C or a cancel
+signal, and `sandbox_error` for a sandbox that fails to start.
 
 `base_commit` and `provider` (`"openai"`, `"anthropic"`, or `"ollama"`) are present on
 every post-preflight payload. `resumed_from` is
@@ -558,12 +561,46 @@ never got far enough to know.
   salvage/review. `main` catches every `Exception` the run raises (not
   just ones the runner itself converts to a status) and reports
   it as `model_error` via the same JSON contract, so a post-preflight run
-  never tracebacks. (Ctrl-C is a `KeyboardInterrupt`, a `BaseException`, not caught
-  here — but the run loop itself already converts in-loop Ctrl-C to status
-  `interrupted` before it would reach this point.)
+  never tracebacks. An interrupt (Ctrl-C, SIGTERM or SIGHUP) ends the run
+  `interrupted`, with the same JSON, from the moment `run.json` exists until the
+  run has its result. The container is removed and the worktree is kept. Two
+  cases remove the worktree and branch a new run created: a Ctrl-C before the
+  sandbox has started, and a sandbox that fails to start (`sandbox_error`). Any
+  other error before the
+  sandbox has started keeps its own status (`model_error`), and a preflight
+  refusal while a signal is held still exits `2`. A Ctrl-C is still a traceback
+  with no JSON in two short windows, and `run.json` then stays `running`: just
+  after `run.json` is first written, and after the run has its result, while the
+  container is removed and the final `run.json` update is written. A Ctrl-C
+  after that update, while the JSON is printed, is a traceback too.
+- `128 + N` (`143` for SIGTERM, `129` for SIGHUP): the signal came before the
+  run had a slug. Nothing is created, except the `--result-file` when one was
+  asked for, and nothing goes to stdout. A
+  `--branch-from @<slug>` snapshot that had started is completed first, and its
+  commit stays. Once a slug exists the signal is held until the sandbox has
+  started, then the run ends `interrupted` as above. A signal that arrives
+  while the run is already writing its result does not change the result, and a
+  second signal after the first changes nothing. Handlers are installed only
+  for signals the platform has, only for `run` and `resume` on the main thread,
+  and a signal the process was started ignoring (as under `nohup`) stays
+  ignored. A signal that arrives before the handlers are installed, early in
+  process start, ends the process by the signal with no file; the length of that
+  interval is not guaranteed. The last-resort exit path of `main` (a cancel
+  that escapes every phase, exit `128 + N`) writes no `--result-file`.
 - `2` — preflight or environment error (LM Studio unreachable, model not
   loaded, `--repo` not a git repo, etc.); nothing is created, except the
   `--result-file` when one was asked for.
+
+If stderr cannot be written (a hung-up terminal), `run` and `resume` carry on:
+every stderr write goes to a stream that ignores a failed write. The run is
+still recorded and finished, the JSON goes to stdout, the result file holds the
+result and, in Docker mode, a hang-up in the runner loop still exports the
+worker's files. A stderr closed at start gets no text at all, so stdout is the
+one JSON object. After a failed write to a hung-up terminal the process exit
+status can be `120` whatever the command returned (measured with a closed
+stderr pipe on a preflight refusal: status `120`, and the result file held
+`exit_code` `2`). With a stderr closed at start the status is the command's own
+code.
 
 All progress (transcript path, worktree path, `error:`-prefixed messages) is
 written to stderr; watch a live run with `tail -f` on the transcript path (events land one turn at a time since 1.0).

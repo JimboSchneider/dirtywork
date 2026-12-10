@@ -358,7 +358,8 @@ def test_worker_prompt_does_not_inject_skill_file(tmp_path, agent):
 def test_machine_contract_has_the_issue_211_needles():
     # Extended by each M1 brief's doc commit; the full set after all six briefs
     # is activity_state, runs note, --run-info-file, --result-file and SIGTERM.
-    needles = ("activity_state", "runs note", "--run-info-file", "--result-file")
+    needles = ("activity_state", "runs note", "--run-info-file", "--result-file",
+               "SIGTERM")
     text = contract.read("machine-contract.md")
     for needle in needles:
         assert needle in text, needle
