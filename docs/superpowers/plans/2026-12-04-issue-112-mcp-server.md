@@ -1775,11 +1775,11 @@ Adds `--result-file PATH` to `run` and `resume`. The file is one JSON object, `{
 Files: `dirtywork/__main__.py`, `tests/test_result_file.py` (new).
 
 - [x] Dry run done: commit `c9f4477` on `8ddcbb3` (re-applied on 2026-12-09; was `7c7e4fe`).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W3.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract text by Claude in the same PR: one synopsis line after the `--run-info-file` line; a paragraph stating that `--result-file` receives one JSON object when `run` or `resume` ends, with `exit_code` (the code the command returned) and `stdout` (exactly the text printed, the JSON object and its final newline, or the empty string on exit 2), written atomically, and that it is not written when argument parsing fails, when the process is killed by a signal, when an exception escapes `main`, or on a Ctrl-C before `run.json` exists; that if stdout can no longer be written the run still ends and the file holds its result, while the process exit status may then differ from `exit_code` (a status of 120 after a failed stderr write was measured on 2026-12-09; with a dead stdout it is a reviewer's report, not re-run); and that an unwritable file gives one `error:` line on stderr with stdout and the exit code unchanged. One clause in the exit-code list (lines 510 to 511 at `f272abe`): exit 2 creates nothing, except the result file when one was asked for. Add the needle `--result-file`.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W3.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract text by Claude in the same PR: one synopsis line after the `--run-info-file` line; a paragraph stating that `--result-file` receives one JSON object when `run` or `resume` ends, with `exit_code` (the code the command returned) and `stdout` (exactly the text printed, the JSON object and its final newline, or the empty string on exit 2), written atomically, and that it is not written when argument parsing fails, when the process is killed by a signal, when an exception escapes `main`, or on a Ctrl-C before `run.json` exists; that if stdout can no longer be written the run still ends and the file holds its result, while the process exit status may then differ from `exit_code` (a status of 120 after a failed stderr write was measured on 2026-12-09; with a dead stdout it is a reviewer's report, not re-run); and that an unwritable file gives one `error:` line on stderr with stdout and the exit code unchanged. One clause in the exit-code list (lines 510 to 511 at `f272abe`): exit 2 creates nothing, except the result file when one was asked for. Add the needle `--result-file`.
 
 Save as `brief-112-m1-w4.txt` (16515 bytes, 4 pairs: 3 edits, 1 new file).
 

@@ -74,6 +74,11 @@ automatically: put worker-facing conventions there, not in every brief.
   `transcript`, `run_dir` (its last path component is the slug),
   `resumed_from`, `turns`, `files_changed`, `final_message`, `stuck_on`,
   `last_tool_result`, `last_assistant_text`.
+- Launching without reading stdout (a background job): `--run-info-file <path>`
+  writes the slug, the run's paths and `host_pid` as JSON before the first
+  model turn; `--result-file <path>` writes `exit_code` and the exact `stdout`
+  as JSON when the command ends. Both work on `run` and `resume`; the contract
+  has the details.
 - Exit codes: `0` = `completed`. `1` = any other status (`max_turns`,
   `timeout`, `stalled`, `stuck`, `verify_failed`, `context_exhausted`,
   `model_error`, `budget_exceeded`, `unchanged`, …) — the worktree and branch
