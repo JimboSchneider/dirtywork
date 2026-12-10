@@ -380,7 +380,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `verdict` | verdict | written by `dirtywork runs verdict`: `"accept"` \| `"reject"` \| `"cleanup"` |
 | `note` | verdict | `--note` text, or null |
 | `verdict_at` | verdict | UTC ISO-8601 |
-| `review_seconds` | verdict | explicit `--review-seconds`, elapsed review timer seconds, or null; preserved on repeated verdicts without an override |
+| `review_seconds` | verdict | explicit `--review-seconds` or elapsed review timer seconds; a new verdict always has one of the two, and null appears only on older records |
 | `review_started_at` | review-start | UTC ISO-8601 timestamp written by `dirtywork runs review-start <slug>`; repeated starts preserve it |
 | `review_seconds_source` | verdict | `"timer"` when measured from `review_started_at`, `"manual"` when explicitly supplied; absent on older records |
 | `task_type` | dashboard labeling | optional manual primary-task category: `prescribed`, `bugfix`, `feature`, `tests`, `docs`, `refactor`, `maintenance`, `other`, or `demo`; reset removes this field. Automatic suggestions are computed from the full task brief and are never persisted |
@@ -391,9 +391,11 @@ Rows marked *verdict* are added post hoc by `dirtywork runs verdict <slug> …`
 
 `review_seconds` is now also measured automatically from an explicit
 `review_started_at` to the verdict when `--review-seconds` is omitted. It is
-wall-clock review elapsed time, including checks and pauses. A repeated verdict
-preserves an existing duration unless explicitly overridden. No duration is
-inferred from worker completion; older reviews without timing remain null.
+wall-clock review elapsed time, including checks and pauses. A verdict needs a
+started timer or an explicit `--review-seconds`; with neither, `runs verdict`
+exits 2 and writes nothing. A run that already has a verdict is refused, so a
+saved duration is not replaced. No duration is inferred from worker completion;
+older reviews without timing remain null.
 
 `dirtywork runs snapshot <slug>` writes no `run.json` field: it reads `branch`,
 `worktree`, `repo`, `status` and `host_pid` and commits the worktree's current

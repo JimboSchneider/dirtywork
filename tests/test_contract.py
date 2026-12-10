@@ -353,3 +353,12 @@ def test_worker_prompt_does_not_inject_skill_file(tmp_path, agent):
     base = _git(repo, "rev-parse", "HEAD").strip()
     assert load_repo_context(repo, base) is None
 
+
+
+def test_machine_contract_has_the_issue_211_needles():
+    # Extended by each M1 brief's doc commit; the full set after all six briefs
+    # is activity_state, runs note, --run-info-file, --result-file and SIGTERM.
+    needles = ("activity_state",)
+    text = contract.read("machine-contract.md")
+    for needle in needles:
+        assert needle in text, needle
