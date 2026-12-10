@@ -132,7 +132,8 @@ def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, en
         source = "timer"
     else:
         raise ValueError("Start review before recording a verdict, or supply an explicit review duration.")
-    data.update(verdict=verdict, note=note, verdict_at=now.isoformat(),
+    data.update(verdict=verdict, note=data.get("note") if note is None else note,
+                verdict_at=now.isoformat(),
                 review_seconds=review_seconds, review_seconds_source=source,
                 time_to_verdict_s=None)
     try:
@@ -141,3 +142,21 @@ def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, en
     except ValueError:
         pass
     return data
+
+
+MAX_NOTE_CHARS = 2000
+
+
+def checked_note(note):
+    """The one note-length rule: `runs note` and the dashboard's review notes."""
+    if not isinstance(note, str) or len(note) > MAX_NOTE_CHARS:
+        raise ValueError(f"Review notes must be at most {MAX_NOTE_CHARS:,} characters.")
+    return note
+
+
+def record_note(data, note):
+    """A note on its own (issue #211): no review timer, no eligibility rule,
+    allowed on running and on superseded or resumed runs; refused once a
+    verdict exists. A second note replaces the first."""
+    _require_no_verdict(data)
+    return {**data, "note": checked_note(note)}

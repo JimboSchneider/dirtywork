@@ -826,3 +826,25 @@ def test_only_a_shared_verdict_reaches_the_row_and_the_timeline(tmp_path, verdic
     assert store.snapshot(now=NOW)["runs"][0]["verdict"] == (verdict if shown else None)
     lanes = [p["lane"] for p in store.detail("judged", now=NOW)["timeline"]["points"]]
     assert ("review" in lanes) == shown
+
+
+def test_browser_verdict_without_a_note_keeps_a_standalone_note(tmp_path):
+    path = record(tmp_path, 'noted', {'status': 'completed', 'note': 'standalone'})
+    store = RunStore(tmp_path)
+    store.review_action('noted', 'start')
+    store.review_action('noted', 'accept', '')
+    assert json.loads((path / 'run.json').read_text())['note'] == 'standalone'
+
+
+def test_browser_note_limit_is_the_shared_rule(dashboard_http, monkeypatch):
+    # red if dashboard.py keeps its own inline length check
+    import dirtywork.dashboard as dashboard
+    server, root = dashboard_http
+    record(root, 'safe', {'status': 'completed'})
+
+    def probe(note):
+        raise ValueError('probe: the shared note rule ran')
+
+    monkeypatch.setattr(dashboard, 'checked_note', probe)
+    status, _, body = review_request(server, 'safe', 'start')
+    assert status == 400 and 'probe' in json.loads(body)['error']

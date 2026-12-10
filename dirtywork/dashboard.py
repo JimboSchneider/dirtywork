@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 from . import rundir
 from .dashboard_data import RunStore
+from .review import checked_note
 
 ASSETS = {"/VT323-Regular.ttf": ("VT323-Regular.ttf", "font/ttf"),"/": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -117,9 +118,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             else:
                 if not isinstance(payload, dict) or payload.get("action") not in ("start", "accept", "reject"):
                     raise ValueError("Choose Start Review, Accept, or Reject.")
-                note = payload.get("note", "")
-                if not isinstance(note, str) or len(note) > 2000:
-                    raise ValueError("Review notes must be at most 2,000 characters.")
+                note = checked_note(payload.get("note", ""))
                 result = self.store.review_action(slug, payload["action"], note)
             self._json(200, {"run": result})
         except FileNotFoundError:
