@@ -1,10 +1,12 @@
+import argparse
+import copy
 from datetime import datetime, timezone
 import json
 import os
 
 import pytest
 
-from dirtywork import review
+from dirtywork import __main__ as m, review
 
 NOW = datetime(2026, 10, 18, tzinfo=timezone.utc)
 
@@ -54,3 +56,84 @@ def test_symlink_transcript_is_not_terminal_evidence(tmp_path):
     (tmp_path / "transcript.jsonl").symlink_to(target)
     with pytest.raises(ValueError):
         review.start_review({"status": "running"}, NOW, run_dir=tmp_path)
+
+
+def test_status_reader_opens_the_transcript_only_for_an_open_run(tmp_path, monkeypatch):
+    reads = []
+    monkeypatch.setattr(review, "_terminal_event", lambda run_dir: reads.append(run_dir))
+    assert review.effective_run_status({"status": "completed"}, run_dir=tmp_path) == ("completed", "ended")
+    assert reads == []
+    assert review.effective_run_status({"status": "running"}, run_dir=tmp_path) == ("running", "unconfirmed")
+    assert reads == [tmp_path]
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_verdict_needs_a_timer_or_an_explicit_duration(verdict):
+    with pytest.raises(ValueError, match="Start review"):
+        review.record_verdict({"status": "completed"}, verdict, None, None, NOW)
+    with pytest.raises(ValueError, match="Start review"):    # a stored duration is neither a timer nor explicit
+        review.record_verdict(
+            {"status": "completed", "review_seconds": 7, "review_seconds_source": "manual"}, verdict, None, None, NOW)
+    manual = review.record_verdict({"status": "completed"}, verdict, None, 5, NOW)
+    assert (manual["verdict"], manual["review_seconds"], manual["review_seconds_source"]) == (verdict, 5, "manual")
+    timed = review.record_verdict(
+        {"status": "completed", "review_started_at": "2026-10-17T23:59:30Z"}, verdict, None, None, NOW)
+    assert (timed["review_seconds"], timed["review_seconds_source"]) == (30, "timer")
+
+
+@pytest.mark.parametrize("data,message", [
+    ({"status": "completed", "verdict": "accept"}, "already has a verdict"),
+    ({"status": "completed", "resumed_by": "new"}, "superseded"),
+    ({"status": "running", "host_pid": os.getpid()}, "finish"),
+    ({"status": "running"}, "finish"),
+    ({}, "finish"),
+])
+def test_verdict_refusals_live_in_the_shared_rule(data, message):
+    with pytest.raises(ValueError, match=message):
+        review.record_verdict(data, "accept", None, 1, NOW)
+
+
+def test_verdict_uses_terminal_evidence_like_review_start(tmp_path):
+    (tmp_path / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    data = {"status": "running", "host_pid": os.getpid()}
+    updated = review.record_verdict(data, "reject", None, 1, NOW, run_dir=tmp_path)
+    assert updated["verdict"] == "reject" and updated["status"] == "running"
+    assert review.record_verdict(data, "reject", None, 1, NOW, end={"event": "run_end"})["verdict"] == "reject"
+    assert "verdict" not in data
+
+
+def test_start_review_and_record_verdict_begin_with_the_one_shared_refusal(monkeypatch):
+    # red if start_review keeps its own inline copy of the checks
+    def probe(data, *, end=None, run_dir=None):
+        raise ValueError("probe: the shared refusal ran")
+
+    monkeypatch.setattr(review, "require_reviewable", probe)
+    with pytest.raises(ValueError, match="probe"):
+        review.start_review({"status": "completed"}, NOW)
+    with pytest.raises(ValueError, match="probe"):
+        review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)
+
+
+@pytest.mark.parametrize("bad", ["bogus", "", None, "ACCEPT", "accept ", 1, ["accept"]])
+@pytest.mark.parametrize("data", [
+    {"status": "completed"},
+    {"status": "running"},
+    {"status": "completed", "verdict": "accept"},
+], ids=["acceptable", "unfinished", "judged"])
+def test_record_verdict_rejects_an_unsupported_value_itself(bad, data):
+    original = copy.deepcopy(data)
+    with pytest.raises(ValueError, match="Verdict must be one of accept, reject or cleanup"):
+        review.record_verdict(data, bad, None, 1, NOW)
+    assert data == original
+
+
+@pytest.mark.parametrize("verdict", review.VERDICTS)
+def test_record_verdict_records_every_supported_value(verdict):
+    assert review.record_verdict({"status": "completed"}, verdict, None, 1, NOW)["verdict"] == verdict
+
+
+def test_runs_verdict_parser_choices_are_the_shared_verdicts():
+    runs = next(a for a in m._build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices["runs"]
+    sub = next(a for a in runs._actions if isinstance(a, argparse._SubParsersAction))
+    verdict = next(a for a in sub.choices["verdict"]._actions if a.dest == "verdict")
+    assert list(verdict.choices) == list(review.VERDICTS)

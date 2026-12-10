@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir
-from .review import start_review, record_verdict
+from .review import effective_run_status, record_verdict, start_review
 from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
                       preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
@@ -30,7 +30,7 @@ from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
 
 COLUMN_GAP = "  "
-LIST_COLUMNS = ("slug", "status", "started", "resumed", "branch", "worktree",
+LIST_COLUMNS = ("slug", "status", "activity_state", "started", "resumed", "branch", "worktree",
                 "container", "volume")
 SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "context_window", "turns",
@@ -170,16 +170,18 @@ def cmd_list(args) -> int:
             if not isinstance(data, dict):
                 raise ValueError("run.json is not a JSON object")
         except (OSError, ValueError) as e:
-            rows.append({"slug": slug, "status": "?", "started": "?", "resumed": "?",
+            rows.append({"slug": slug, "status": "?", "activity_state": "unknown", "started": "?", "resumed": "?",
                          "branch": "?", "worktree": "?", "container": "?", "volume": "?",
                          "error": f"unreadable run.json: {e}"})
             continue
         present = _worktree_present(data.get("repo", ""), data.get("worktree", ""))
         container_name = data.get("container")
         volume_name = data.get("volume")
+        status, activity_state = effective_run_status(data, run_dir=run_dir)
         rows.append({
             "slug": slug,
-            "status": data.get("status", "?"),
+            "status": status,
+            "activity_state": activity_state,
             "started": data.get("started", "?"),
             "resumed": _resumed_mark(data),
             "resumed_from": data.get("resumed_from"),
@@ -794,7 +796,7 @@ def cmd_verdict(args) -> int:
         now = datetime.now(timezone.utc)
         updated = rundir.update_run_json(
             run_dir, lambda current: record_verdict(
-                current, args.verdict, args.note, args.review_seconds, now))
+                current, args.verdict, args.note, args.review_seconds, now, run_dir=run_dir))
     except (RunsError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

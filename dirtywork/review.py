@@ -45,14 +45,18 @@ def _terminal_event(run_dir):
 
 def effective_run_status(data, end=None, *, run_dir=None):
     """Return display status and activity without modifying stored metadata."""
-    if end is None and run_dir is not None:
-        end = _terminal_event(run_dir)
     status = data.get("status")
     status = status if isinstance(status, str) and status else "unknown"
-    if end and (status in ("running", "unknown")):
-        terminal_status = end.get("status")
-        status = (terminal_status if isinstance(terminal_status, str)
-                  and terminal_status and terminal_status != "running" else "ended")
+    if status in ("running", "unknown"):
+        # Only a run that still looks open needs the transcript's terminal
+        # record. An ended status never consults it, so `runs list` does not
+        # read every transcript in the store.
+        if end is None and run_dir is not None:
+            end = _terminal_event(run_dir)
+        if end:
+            terminal_status = end.get("status")
+            status = (terminal_status if isinstance(terminal_status, str)
+                      and terminal_status and terminal_status != "running" else "ended")
     if status == "running":
         pid = data.get("host_pid")
         valid_pid = type(pid) is int and 0 < pid <= 2 ** 31 - 1
@@ -73,14 +77,25 @@ def review_timestamp(value):
     return result if result.tzinfo else result.replace(tzinfo=timezone.utc)
 
 
-def start_review(data, now, *, run_dir=None, end=None):
-    if data.get("resumed_by"):
-        raise ValueError("Run is superseded by a resumed run.")
+def _require_no_verdict(data):
     if data.get("verdict"):
         raise ValueError("Run already has a verdict.")
+
+
+def require_reviewable(data, *, end=None, run_dir=None):
+    """Refuse a run that review cannot act on: superseded by a resume, or still
+    active or of unknown state. start_review and record_verdict both begin
+    here; the dashboard calls it before its retry shortcut."""
+    if data.get("resumed_by"):
+        raise ValueError("Run is superseded by a resumed run.")
     status, activity = effective_run_status(data, end, run_dir=run_dir)
     if not review_eligible(status, activity):
         raise ValueError("Wait for the worker to finish before starting review.")
+
+
+def start_review(data, now, *, run_dir=None, end=None):
+    require_reviewable(data, end=end, run_dir=run_dir)
+    _require_no_verdict(data)
     if data.get("review_started_at") is not None:
         if review_timestamp(data["review_started_at"]) > now:
             raise ValueError("Review start is in the future.")
@@ -88,9 +103,20 @@ def start_review(data, now, *, run_dir=None, end=None):
     return {**data, "review_started_at": now.isoformat()}
 
 
-def record_verdict(data, verdict, note, review_seconds, now):
+VERDICTS = ("accept", "reject", "cleanup")
+
+
+def record_verdict(data, verdict, note, review_seconds, now, *, run_dir=None, end=None):
+    """Record a verdict. The ONE place the verdict rules live (issue #211): the
+    run must be reviewable, must not already have a verdict, and needs a
+    started review timer or an explicit valid duration, for every verdict,
+    `cleanup` included. The verdict itself must be one of VERDICTS, whatever
+    the caller allows. `runs verdict` and the dashboard both call this."""
+    if verdict not in VERDICTS:
+        raise ValueError("Verdict must be one of accept, reject or cleanup.")
+    require_reviewable(data, end=end, run_dir=run_dir)
+    _require_no_verdict(data)
     data = dict(data)
-    source = data.get("review_seconds_source")
     if review_seconds is not None:
         try:
             valid = not isinstance(review_seconds, bool) and review_seconds >= 0 and math.isfinite(review_seconds)
@@ -99,17 +125,16 @@ def record_verdict(data, verdict, note, review_seconds, now):
         if not valid:
             raise ValueError("Review seconds must be a finite, non-negative number.")
         source = "manual"
-    elif data.get("review_seconds") is not None:
-        review_seconds = data["review_seconds"]
     elif data.get("review_started_at") is not None:
         review_seconds = (now - review_timestamp(data["review_started_at"])).total_seconds()
         if review_seconds < 0:
             raise ValueError("Review start is in the future; supply --review-seconds to override.")
         source = "timer"
+    else:
+        raise ValueError("Start review before recording a verdict, or supply an explicit review duration.")
     data.update(verdict=verdict, note=note, verdict_at=now.isoformat(),
-                review_seconds=review_seconds, time_to_verdict_s=None)
-    if source:
-        data["review_seconds_source"] = source
+                review_seconds=review_seconds, review_seconds_source=source,
+                time_to_verdict_s=None)
     try:
         ended = review_timestamp(data.get("ended"))
         data["time_to_verdict_s"] = (now - ended).total_seconds()

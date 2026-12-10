@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dirtywork import rundir, runs
+from dirtywork import review, rundir, runs
 from dirtywork.budget import DEFAULT_MAX_WORKTREE_FILES, DEFAULT_MAX_WORKTREE_MB
 from dirtywork.changes import UNCHANGED_PLAIN, UNCHANGED_REQUIRED
 from dirtywork.resume import stash_dir_for
@@ -855,9 +855,9 @@ def test_cmd_verdict_records_fields(tmp_path, monkeypatch, capsys):
 
 def test_cmd_verdict_missing_ended_leaves_time_to_verdict_none(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
-    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "running"})
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
     rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="cleanup",
-                                             note=None, review_seconds=None))
+                                             note=None, review_seconds=0))
     assert rc == 0
     data = json.loads((run_dir / "run.json").read_text())
     assert data["time_to_verdict_s"] is None
@@ -869,7 +869,7 @@ def test_cmd_verdict_naive_ended_timestamp_assumes_utc(tmp_path, monkeypatch, ca
         "status": "completed", "ended": "2026-08-16T00:00:00",   # no tz offset
     })
     rc = runs.cmd_verdict(argparse.Namespace(slug="slug1", verdict="accept",
-                                             note=None, review_seconds=None))
+                                             note=None, review_seconds=0))
     assert rc == 0
     data = json.loads((run_dir / "run.json").read_text())
     assert data["time_to_verdict_s"] is not None
@@ -883,6 +883,136 @@ def test_cmd_verdict_unknown_slug_exits_2(tmp_path, monkeypatch, capsys):
                                              note=None, review_seconds=None))
     assert rc == 2
     assert "no such run" in capsys.readouterr().err
+
+
+def _verdict_args(verdict="accept", seconds=None, note=None, slug="slug1"):
+    return argparse.Namespace(slug=slug, verdict=verdict, note=note, review_seconds=seconds)
+
+
+def _refused_unchanged(run_dir, args, capsys, needle):
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_verdict(args) == 2
+    assert needle in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_cmd_verdict_refuses_without_timer_or_explicit_seconds(tmp_path, monkeypatch, capsys, verdict):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    _refused_unchanged(run_dir, _verdict_args(verdict), capsys, "Start review")
+
+
+@pytest.mark.parametrize("verdict", ["accept", "reject", "cleanup"])
+def test_cmd_verdict_accepts_a_started_timer_without_explicit_seconds(tmp_path, monkeypatch, capsys, verdict):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "review_started_at": "2026-08-16T00:00:00+00:00"})
+    assert runs.cmd_verdict(_verdict_args(verdict)) == 0
+    data = json.loads((run_dir / "run.json").read_text())
+    assert data["verdict"] == verdict
+    assert data["review_seconds_source"] == "timer" and data["review_seconds"] > 0
+
+
+@pytest.mark.parametrize("second", ["accept", "reject"])
+def test_cmd_verdict_refuses_any_existing_verdict(tmp_path, monkeypatch, capsys, second):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "verdict": "accept", "note": "first"})
+    _refused_unchanged(run_dir, _verdict_args(second, seconds=1), capsys, "already has a verdict")
+
+
+@pytest.mark.parametrize("data", [
+    {"status": "running"},                              # no host_pid: unconfirmed
+    {"status": "running", "host_pid": os.getpid()},     # still alive
+    {},                                                 # no status: unknown
+])
+def test_cmd_verdict_refuses_an_active_or_unknown_run(tmp_path, monkeypatch, capsys, data):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", data)
+    _refused_unchanged(run_dir, _verdict_args(seconds=1), capsys, "finish")
+
+
+def test_cmd_verdict_refuses_a_superseded_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed", "resumed_by": "newer-run"})
+    _refused_unchanged(run_dir, _verdict_args(seconds=1), capsys, "superseded")
+
+
+def test_cmd_verdict_accepts_a_dead_host_and_a_terminal_transcript(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(review, "pid_alive", lambda pid: pid == 7)
+    dead = _write_run(tmp_path / "runs", "slug1", {"status": "running", "host_pid": 4242})
+    assert runs.cmd_verdict(_verdict_args(seconds=1)) == 0
+    assert json.loads((dead / "run.json").read_text())["status"] == "running"   # never rewritten
+    ended = _write_run(tmp_path / "runs", "slug2", {"status": "running", "host_pid": 7})
+    (ended / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    assert runs.cmd_verdict(_verdict_args(seconds=1, slug="slug2")) == 0
+
+
+def _no_docker(monkeypatch):
+    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1))
+
+
+def _activity_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(review, "pid_alive", lambda pid: pid == 7)
+    _no_docker(monkeypatch)
+    root = tmp_path / "runs"
+    dead = _write_run(root, "a-dead", {"status": "running", "host_pid": 4242})
+    _write_run(root, "b-live", {"status": "running", "host_pid": 7})
+    _write_run(root, "c-nopid", {"status": "running"})
+    _write_run(root, "d-done", {"status": "completed"})
+    ended = _write_run(root, "e-ended", {"status": "running", "host_pid": 7})
+    (ended / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": "completed"}) + "\n")
+    _write_run(root, "f-nostatus", {})
+    (root / "g-broken").mkdir()
+    (root / "g-broken" / "run.json").write_text("{not json")
+    return dead
+
+
+def test_cmd_list_json_reports_activity_state_and_keeps_the_stored_status(tmp_path, monkeypatch, capsys):
+    dead = _activity_store(tmp_path, monkeypatch)
+    stored = {p.parent.name: p.read_bytes() for p in (tmp_path / "runs").glob("*/run.json")}
+    assert runs.cmd_list(argparse.Namespace(json=True)) == 0
+    rows = {r["slug"]: r for r in json.loads(capsys.readouterr().out)}
+    assert {slug: (r["status"], r["activity_state"]) for slug, r in rows.items()} == {
+        "a-dead": ("running", "inactive"),       # dead host, no terminal record: the stored status
+        "b-live": ("running", "running"),
+        "c-nopid": ("running", "unconfirmed"),
+        "d-done": ("completed", "ended"),
+        "e-ended": ("completed", "ended"),       # the transcript's run_end, as the dashboard shows it
+        "f-nostatus": ("unknown", "unknown"),
+        "g-broken": ("?", "unknown"),
+    }
+    # listing never rewrites a record, the dead run's `running` included
+    assert {p.parent.name: p.read_bytes() for p in (tmp_path / "runs").glob("*/run.json")} == stored
+    assert json.loads((dead / "run.json").read_text())["status"] == "running"
+
+
+def test_cmd_list_takes_status_and_activity_from_one_reader_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    _no_docker(monkeypatch)
+    _write_run(tmp_path / "runs", "only", {"status": "running"})
+    calls = []
+
+    def reader(data, end=None, *, run_dir=None):
+        calls.append(run_dir)
+        return "from-the-reader", "also-from-the-reader"
+
+    monkeypatch.setattr(runs, "effective_run_status", reader)
+    assert runs.cmd_list(argparse.Namespace(json=True)) == 0
+    row = json.loads(capsys.readouterr().out)[0]
+    assert (row["status"], row["activity_state"]) == ("from-the-reader", "also-from-the-reader")
+    assert calls == [tmp_path / "runs" / "only"]
+
+
+def test_cmd_list_table_shows_inactivity(tmp_path, monkeypatch, capsys):
+    _activity_store(tmp_path, monkeypatch)
+    assert runs.cmd_list(argparse.Namespace(json=False)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[:3] == ["SLUG", "STATUS", "ACTIVITY_STATE"]
+    assert next(l for l in lines if l.startswith("a-dead")).split()[1:3] == ["running", "inactive"]
 
 
 FENCE = "`" * 3
