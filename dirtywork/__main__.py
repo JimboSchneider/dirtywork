@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from . import cancel
 from .budget import DEFAULT_MAX_WORKTREE_FILES, DEFAULT_MAX_WORKTREE_MB
 from .contract import AGENTS
 from .firewall_gate import policy_context_for
@@ -345,13 +346,28 @@ def _resolve_branch_from(args) -> tuple:
         except ResumeError as e:
             raise PreflightFailure(str(e))
         if host_worktree_dirty(worktree):
+            # Issue #211: the snapshot moves the source branch and then
+            # refreshes its index. A cancel must not land between the two: it
+            # is held here and raised below, once the snapshot is whole.
+            cancel.hold()
             try:
                 sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
             except WorkspaceError as e:
                 raise PreflightFailure(str(e))
             if sha:
                 print(f"snapshot {sha} on {branch} (from @{slug})", file=sys.stderr)
+            cancel.release()
     return branch, slug
+
+
+def _new_slug(task: str) -> str:
+    """Make the run's slug, and hold cancellation from here (issue #211).
+    Before a slug exists a SIGTERM or SIGHUP ends the command with nothing
+    created. Once it exists the signal is remembered, the worktree and
+    run.json are written whole, and the run then ends `interrupted`. An error
+    in that window keeps its own outcome: the remembered signal changes nothing."""
+    cancel.hold()
+    return make_slug(task, datetime.now())
 
 
 def _workspace_new(args, repo: Path, context_window: int,
@@ -362,7 +378,7 @@ def _workspace_new(args, repo: Path, context_window: int,
     image_ref, image_digest, image_pinned = None, None, False
     if args.sandbox == "docker":
         image_ref, image_digest, image_pinned = _docker_preflight_or_fail(repo, args.image)
-    slug = make_slug(args.task, datetime.now())
+    slug = _new_slug(args.task)
     branch = f"dirtywork/{slug}"
     if args.sandbox == "docker":
         # Spec §3 name collision: refuse (exit 2) BEFORE creating anything —
@@ -478,7 +494,7 @@ def _build_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
         sandbox = DockerSandbox(cfg, run_dir=run_dir, transcript=transcript, image_ref=ctx.image_ref)
         try:
             sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
-        except Exception:
+        except BaseException:
             try:
                 sandbox.stop()
             except Exception:
@@ -682,6 +698,15 @@ def _final_status(result) -> str:
     return result.status
 
 
+def _roll_back_worktree(ctx: RunContext) -> None:
+    """Remove the worktree and branch this run created, for a run that ends
+    before its sandbox started: nothing ran in it, so there is nothing to keep
+    and nothing to resume. A resume works in the prior run's worktree, which it
+    does not own and never removes."""
+    if ctx.owns_worktree:
+        remove_worktree(ctx.repo, ctx.slug)
+
+
 def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcript_path) -> int:
     """A SandboxError/WorkspaceError raised while building the sandbox,
     before runner.run() ever started: nothing has run yet, so this is a
@@ -694,10 +719,9 @@ def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcrip
             transcript.write("run_end", status="sandbox_error", error=message, **contract)
         except Exception:
             pass
-    if ctx.owns_worktree:
-        remove_worktree(ctx.repo, ctx.slug)
-    _err(message)
+    _roll_back_worktree(ctx)
     _update_run_json(run_dir, status="sandbox_error", **contract)
+    _err(message)
     print(json.dumps(_emit_result(
         status="sandbox_error", worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
         run_dir=run_dir, turns=None, usage={}, final_message=message, base_commit=ctx.base_commit,
@@ -706,7 +730,7 @@ def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcrip
     return 1
 
 
-def _fail_run(e: Exception, ctx: RunContext, *, sandbox, sandbox_started: bool, transcript,
+def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bool, transcript,
               run_dir: Path, transcript_path: Path, runner=None) -> int:
     """An exception the runner did not itself convert to a terminal status
     (e.g. an LLMError that escapes runner.run()'s own try/except). The
@@ -718,7 +742,11 @@ def _fail_run(e: Exception, ctx: RunContext, *, sandbox, sandbox_started: bool, 
     the exception), the firewall counters it already recorded overwrite the
     zero seed in the contract dict, so a denial recorded before the
     exception survives; when no runner exists, the zero seed stands."""
-    if isinstance(e, SandboxError):
+    if isinstance(e, KeyboardInterrupt):
+        # Issue #211: a cancel signal (cancel.RunCancelled) or Ctrl-C outside
+        # the runner loop. The same status the loop's own interrupt path records.
+        fail_status, message = "interrupted", str(e) or "interrupted"
+    elif isinstance(e, SandboxError):
         fail_status, message = "sandbox_error", str(e)
     elif isinstance(e, LLMError):
         fail_status, message = "model_error", str(e)
@@ -743,7 +771,6 @@ def _fail_run(e: Exception, ctx: RunContext, *, sandbox, sandbox_started: bool, 
             transcript.write("run_end", status=fail_status, error=message, **contract)
         except Exception:
             pass
-    _err(message)
 
     run_json_fields = dict(contract, status=fail_status)
     extra_fields = dict(contract, base_commit=ctx.base_commit,
@@ -752,6 +779,7 @@ def _fail_run(e: Exception, ctx: RunContext, *, sandbox, sandbox_started: bool, 
         run_json_fields["export_status"] = export_status
         extra_fields["export_status"] = export_status
     _update_run_json(run_dir, **run_json_fields)
+    _err(message)
 
     print(json.dumps(_emit_result(
         status=fail_status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
@@ -892,7 +920,7 @@ def _workspace_resume(args, prior: dict, context_window: int,
     image_ref, image_digest, image_pinned = None, None, False
     if args.sandbox == "docker":
         image_ref, image_digest, image_pinned = _docker_preflight_or_fail(repo, args.image)
-    slug = make_slug(prior["task"], datetime.now())
+    slug = _new_slug(prior["task"])
     if args.sandbox == "docker":
         try:
             DockerSandbox.check_name_collision(docker_cli.run, slug)
@@ -919,8 +947,7 @@ def _execute(ctx: RunContext, args, client) -> int:
         run_dir = create_run_dir(runs_dir, ctx.slug)
     except RunDirError as e:
         # SP1 rule: never orphan the worktree on a preflight-style failure
-        if ctx.owns_worktree:
-            remove_worktree(ctx.repo, ctx.slug)
+        _roll_back_worktree(ctx)
         _err(str(e))
         return 2
     transcript_path = run_dir / "transcript.jsonl"
@@ -939,6 +966,7 @@ def _execute(ctx: RunContext, args, client) -> int:
     sandbox = None
     sandbox_started = False
     runner = None
+    result = None
     try:
         if args.run_info_file is not None:
             _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
@@ -948,11 +976,16 @@ def _execute(ctx: RunContext, args, client) -> int:
             args, ctx=ctx, run_dir=run_dir, transcript=transcript
         )
         sandbox_started = True
+        # Issue #211: a SIGTERM or SIGHUP held since the slug was made is
+        # raised here. run.json exists and the sandbox is whole and bound, so
+        # the run can end `interrupted` with its JSON and a clean teardown.
+        cancel.release()
         policy_context = policy_context_for(ctx.sandbox_mode, ctx.worktree)
 
         registry = default_registry(transcript=transcript)
 
         def finalize():
+            cancel.hold()   # the run is ending: a late signal must not cut the export or replace the status
             artifacts = sandbox.finalize()
             return {
                 "diff_stat": artifacts.diff_stat,
@@ -1008,15 +1041,32 @@ def _execute(ctx: RunContext, args, client) -> int:
                                             load_repo_context(ctx.repo, ctx.base_commit),
                                             allow_commit=bool(args.allow_commit))
         result = runner.run(system_prompt, ctx.task)
+        cancel.hold()
         if result.extra.get("changed_reason"):
             print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
     except Exception as e:
+        cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing
         if not sandbox_started and isinstance(e, (SandboxError, WorkspaceError)):
             return _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
                                 transcript_path=transcript_path)
         return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
                           transcript=transcript, run_dir=run_dir,
                           transcript_path=transcript_path, runner=runner)
+    except KeyboardInterrupt as e:
+        # A cancel signal or Ctrl-C outside the runner loop (the loop handles
+        # its own). With no result yet, end `interrupted` through the one
+        # failure path. With a result, the run already ended: keep it.
+        cancel.hold()
+        if result is None:
+            if not sandbox_started:
+                # A Ctrl-C before the sandbox started: still `interrupted`, but
+                # the worktree is rolled back as on a setup failure. In Docker
+                # mode it holds no checkout yet, and a resume would mirror that.
+                # SIGTERM and SIGHUP never get here: they are held until the sandbox is whole.
+                _roll_back_worktree(ctx)
+            return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                              transcript=transcript, run_dir=run_dir,
+                              transcript_path=transcript_path, runner=runner)
     finally:
         if sandbox is not None:
             try:
@@ -1277,20 +1327,17 @@ def _parse_args(argv):
     return _build_parser().parse_args(argv)
 
 
-class _StdoutTee:
-    """A pass-through for sys.stdout that also keeps what was written, so
-    --result-file can hold exactly the text this invocation printed. If stdout
-    itself can no longer be written (the launcher closed its pipe, the terminal
-    hung up, the stream is closed) or is absent (sys.stdout is None when fd 1
-    was closed at start), the text is still kept and the run goes on: that is
-    the case the file exists for."""
+class _TolerantStream:
+    """A pass-through for a text stream whose writes never fail the run. If the
+    stream can no longer be written (the launcher closed its pipe, the terminal
+    hung up, the stream is closed) or is absent (the standard stream is None
+    when its fd was closed at start), the text is dropped and the run goes on.
+    Everything else (isatty, fileno, encoding) is the inner stream's."""
 
     def __init__(self, inner):
         self._inner = inner
-        self._parts = []
 
     def write(self, text):
-        self._parts.append(text)
         if self._inner is not None:
             try:
                 self._inner.write(text)
@@ -1298,8 +1345,29 @@ class _StdoutTee:
                 pass
         return len(text)
 
+    def flush(self):
+        if self._inner is not None:
+            try:
+                self._inner.flush()
+            except (OSError, ValueError):
+                pass
+
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+
+class _StdoutTee(_TolerantStream):
+    """_TolerantStream for sys.stdout that also keeps what was written, so
+    --result-file can hold exactly the text this invocation printed: that is
+    the case the file exists for when stdout is gone."""
+
+    def __init__(self, inner):
+        super().__init__(inner)
+        self._parts = []
+
+    def write(self, text):
+        self._parts.append(text)
+        return super().write(text)
 
     def text(self) -> str:
         return "".join(self._parts)
@@ -1347,6 +1415,10 @@ def run_once(argv: list) -> dict:
             # abort the whole bench sweep instead of recording one bench_error row.
             raise RuntimeError(f"dirtywork exited via SystemExit({e.code}): "
                                f"{err_buf.getvalue().strip()}") from None
+    # Issue #211: the run consumed a SIGTERM or SIGHUP to end cleanly. This
+    # caller is `dirtywork bench`, which that signal must still stop: send it
+    # again now that the case has cleaned up and the old handlers are back.
+    cancel.redeliver_received()
     text = out_buf.getvalue()
     if not text.strip():
         raise RuntimeError(f"dirtywork produced no stdout JSON (exit {rc}): "
@@ -1368,12 +1440,22 @@ def main(argv: list | None = None) -> int:
     if args.cmd == "bench":
         from . import bench as bench_mod
         return bench_mod.dispatch(args)
-    return _with_result_file(args)
+    # A run survives SIGHUP (issue #211), so on a terminal that is gone every
+    # stderr write raises: for the whole of run and resume the stream is tolerant.
+    with contextlib.redirect_stderr(_TolerantStream(sys.stderr)):
+        with cancel.signals_cancel_run():
+            try:
+                return _with_result_file(args)
+            except cancel.RunCancelled as e:
+                # Last resort: the signal landed in one of the few-instruction
+                # windows no phase owns. Never let it out of main() as a traceback.
+                return e.exit_code
 
 
 def _run_or_resume(args) -> int:
     """The body of `run` and `resume`: preflight (exit 2), then _execute."""
     try:
+        cancel.release()        # handlers were installed held; from here a cancel raises
         prior = _load_resume_target(args) if args.cmd == "resume" else None
         repo = Path(prior["repo"]) if prior else args.repo
         repo = repo.expanduser().resolve()
@@ -1384,8 +1466,12 @@ def _run_or_resume(args) -> int:
         ctx = (_workspace_resume(args, prior, context_window, window_source) if prior
                else _workspace_new(args, repo, context_window, window_source))
     except (PreflightFailure, WorkspaceError) as e:
+        cancel.hold()
         _err(str(e))
         return 2
+    except cancel.RunCancelled as e:
+        # Before a slug exists: nothing was created and nothing is printed.
+        return e.exit_code
     _warn_task_size(ctx)
     return _execute(ctx, args, client)
 
