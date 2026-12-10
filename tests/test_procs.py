@@ -60,6 +60,52 @@ def test_run_capped_stdin_is_devnull_by_default():
     assert result.timed_out is False
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_run_capped_kills_the_child_when_the_wait_is_interrupted(monkeypatch):
+    import signal
+    spawned = []
+
+    class InterruptedWait(subprocess.Popen):
+        def wait(self, timeout=None):
+            if not spawned:
+                spawned.append(self)
+                raise KeyboardInterrupt
+            return super().wait(timeout=timeout)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", InterruptedWait)
+    with pytest.raises(KeyboardInterrupt):
+        run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_run_capped_kills_the_child_when_interrupted_before_the_wait(monkeypatch):
+    # the interrupt lands between the spawn and the wait
+    import signal
+    import threading
+    spawned = []
+    fired = []
+    real_start = threading.Thread.start
+
+    class Recorded(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            spawned.append(self)
+
+    def start(self):
+        if not fired:
+            fired.append(1)
+            raise KeyboardInterrupt
+        return real_start(self)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", Recorded)
+    monkeypatch.setattr(procs.threading.Thread, "start", start)
+    with pytest.raises(KeyboardInterrupt):
+        run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+
+
 # Windows-only tests below -----------------------------------------------------
 
 WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows only")

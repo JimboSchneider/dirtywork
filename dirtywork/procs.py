@@ -191,46 +191,53 @@ def run_capped(argv: list[str], *, timeout: float, cwd=None, env=None,
         return spawned
     proc, tree = spawned
 
-    captured = bytearray()
-    truncated = False
-    lock = threading.Lock()
-
-    def _drain() -> None:
-        nonlocal truncated
-        with proc.stdout:  # type: ignore[union-attr]
-            for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
-                with lock:
-                    room = cap - len(captured)
-                    if room > 0:
-                        captured.extend(chunk[:room])
-                    if len(chunk) > room:
-                        truncated = True  # keep draining so the child never blocks
-
-    reader = threading.Thread(target=_drain, daemon=True)
-    reader.start()
-
-    if stdin is not None:
-        def _feed() -> None:
-            try:
-                proc.stdin.write(stdin)  # type: ignore[union-attr]
-            except (BrokenPipeError, OSError):
-                pass
-            finally:
-                try:
-                    proc.stdin.close()  # type: ignore[union-attr]
-                except OSError:
-                    pass
-
-        writer = threading.Thread(target=_feed, daemon=True)
-        writer.start()
-    else:
-        writer = None
-
-    timed_out = False
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        captured = bytearray()
+        truncated = False
+        lock = threading.Lock()
+
+        def _drain() -> None:
+            nonlocal truncated
+            with proc.stdout:  # type: ignore[union-attr]
+                for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
+                    with lock:
+                        room = cap - len(captured)
+                        if room > 0:
+                            captured.extend(chunk[:room])
+                        if len(chunk) > room:
+                            truncated = True  # keep draining so the child never blocks
+
+        reader = threading.Thread(target=_drain, daemon=True)
+        reader.start()
+
+        if stdin is not None:
+            def _feed() -> None:
+                try:
+                    proc.stdin.write(stdin)  # type: ignore[union-attr]
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()  # type: ignore[union-attr]
+                    except OSError:
+                        pass
+
+            writer = threading.Thread(target=_feed, daemon=True)
+            writer.start()
+        else:
+            writer = None
+
+        timed_out = False
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    except BaseException:
+        # Ctrl-C or a cancel signal (issue #211) after the child was started.
+        # It is in its own session or job, so nothing else will stop it: kill
+        # it, then let the interrupt go on.
+        _kill_tree(proc, tree, kill_group)
+        raise
 
     trailer = _kill_tree(proc, tree, kill_group)
     try:
