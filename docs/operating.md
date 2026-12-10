@@ -418,7 +418,12 @@ of whether the run is still going:
   - `--keep-transcript` keeps `run.json`/`transcript.jsonl` and removes
     the rest of the run directory.
 - `dirtywork runs verdict <slug> accept|reject|cleanup [--note TEXT] [--review-seconds N]` —
-  record the operator's verdict on a run into its `run.json`.
+  record the operator's verdict on a run into its `run.json`. A verdict that
+  brings no `--note` keeps a note recorded earlier.
+- `dirtywork runs note <slug> <text>`: record a note of at most 2,000
+  characters on a run without a verdict and without a review timer. It works on
+  running, superseded and resumed runs, replaces an earlier note, and is
+  refused (exit 2, nothing written) once the run has a verdict.
 - `dirtywork runs snapshot <slug>` — commit the run worktree's current content
   onto the run's own branch as `wip: dirtywork run <slug>`, then print
   `snapshot <sha> on <branch>` (or `nothing to snapshot` when the tree already

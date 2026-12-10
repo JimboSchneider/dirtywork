@@ -378,7 +378,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `changed_reason` | end | 1.0 (#66): why the newest measurement failed, only when `changed` is null for that reason (absent otherwise) |
 | `allow_commit` | start | (bool) records whether the run's system prompt told the worker to commit as it went (`--allow-commit`, host mode only — see [the machine contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md)). A run that predates the flag has no such key. |
 | `verdict` | verdict | written by `dirtywork runs verdict`: `"accept"` \| `"reject"` \| `"cleanup"` |
-| `note` | verdict | `--note` text, or null |
+| `note` | verdict | `--note` text, or null; also written alone by `dirtywork runs note <slug> <text>`, and a verdict without `--note` keeps it |
 | `verdict_at` | verdict | UTC ISO-8601 |
 | `review_seconds` | verdict | explicit `--review-seconds` or elapsed review timer seconds; a new verdict always has one of the two, and null appears only on older records |
 | `review_started_at` | review-start | UTC ISO-8601 timestamp written by `dirtywork runs review-start <slug>`; repeated starts preserve it |
@@ -387,7 +387,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `time_to_verdict_s` | verdict | seconds from `ended` to `verdict_at`; null when the run has no `ended` yet |
 
 Rows marked *verdict* are added post hoc by `dirtywork runs verdict <slug> …`
-(a merge-update; no existing key is dropped) and are absent until then.
+(a merge-update; no existing key is dropped) and are absent until then, except `note`, which `dirtywork runs note` can write earlier.
 
 `review_seconds` is now also measured automatically from an explicit
 `review_started_at` to the verdict when `--review-seconds` is omitted. It is

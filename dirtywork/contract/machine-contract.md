@@ -67,6 +67,15 @@ decision is answered again without a write. `time_to_verdict_s` remains
 worker-end-to-verdict delay, including time before review began; it is not
 substituted for review time.
 
+`dirtywork runs note <slug> <text>` stores a note of at most 2,000 characters
+in the run's `note` field and exits 0. It needs no review timer. It is allowed
+on a running run and on a superseded or resumed run. It exits 2 and writes
+nothing when the run already has a verdict, when the text is longer than 2,000
+characters, or when the run does not exist. A second note replaces the first,
+and an empty text is accepted and stores an empty note. A later verdict that
+brings no `--note` keeps the note. The dashboard applies the same length rule
+to its review notes.
+
 `dirtywork runs list --json` prints a JSON array with one object per run. Each has a `status` and
 an `activity_state`: `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
 Both come from the reader the dashboard uses. A run whose `run.json` says
