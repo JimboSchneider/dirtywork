@@ -2212,11 +2212,11 @@ Adds the cancel gate, `dirtywork/cancel.py`: an exception `RunCancelled` (a `Key
 Files: `dirtywork/cancel.py` (new), `dirtywork/procs.py`, `tests/test_cancel.py` (new), `tests/test_procs.py`.
 
 - [x] Dry run done: commit `6b38c25` on `c9f4477` (re-applied on 2026-12-09; was `f5d2c23`).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract and doc text by Claude in the same PR: none; the gate is not reachable from the CLI until M1-W5b.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract and doc text by Claude in the same PR: none; the gate is not reachable from the CLI until M1-W5b.
 
 Save as `brief-112-m1-w5a.txt` (22045 bytes, 4 pairs: 2 edits, 2 new files).
 
