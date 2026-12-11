@@ -4920,6 +4920,510 @@ If a count differs, report it; do not edit tests to make it match.
 Then call finish.
 ```````
 
+#### Brief M1-W6
+
+A follow-up brief added on 2026-12-11, after the six planned M1 briefs and their two review-fix briefs. It answers spec questions 41 and 44, the data-loss row: a second Ctrl-C while a Docker run is finishing could delete the volume that held the only complete copy of the worker's output, and released 0.14.1 has that bug. The volume is now kept from the start of `DockerSandbox.finalize()` until the export has finished, `stop()` prints the recovery command, and `export_run` and `runs export` clean up the export container. It took one run and one resume with feedback. The ledger is `docs/superpowers/bench/2026-12-11-issue-112-m1-w6-ledger.md`.
+
+Files: `dirtywork/sandbox/docker.py`, `dirtywork/sandbox/export.py`, `dirtywork/runs.py`, `tests/test_docker_sandbox.py`, `tests/test_export_flow.py`, `tests/test_runs.py`, `tests/test_docker_finalize_keeps_volume.py` (new).
+
+Save as `brief-112-m1-w6.txt` (16111 bytes, 13 edit pairs, 7 files).
+
+<!-- brief m1-w6 -->
+```````text
+Issue #211, brief M1-W6 (spec questions 41 and 44). A second Ctrl-C while a Docker run is finishing loses the worker's output: `DockerSandbox.stop()` removes the volume unless the export is known to have failed, so an interrupt in the middle of `finalize()` or `export_run` can delete the only complete copy of the work. The volume is now kept from the start of `finalize()` until the export has finished, and `stop()` prints how to recover (`dirtywork runs export <slug>`). An interrupted `export_run` removes its own export container, and `runs export` clears a leftover one.
+
+Touch ONLY these files: `dirtywork/sandbox/docker.py`, `dirtywork/sandbox/export.py`, `dirtywork/runs.py`, `tests/test_docker_sandbox.py`, `tests/test_export_flow.py`, `tests/test_runs.py`, `tests/test_docker_finalize_keeps_volume.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/runs.py`, not `/work/dirtywork/runs.py`.
+Six files exist: NEVER write_file or append_file on them; use edit_file with the exact old/new text below, one pair at a time, in the order given. One file is new (`tests/test_docker_finalize_keeps_volume.py`): write_file it exactly once, with exactly the CONTENT below and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/sandbox/docker.py
+KIND: edit_file
+old is line 239 at the base; the nearest definition above the change is `__init__` (line 209).
+
+OLD:
+`````text
+        self._export_failed = False
+`````
+
+NEW:
+`````text
+        # The export has not finished, so the volume may hold the only complete
+        # copy of the work and stop() keeps it. True from the start of
+        # finalize() until export_run has returned a finished export.
+        self._export_unfinished = False
+`````
+
+## PAIR 2
+FILE: dirtywork/sandbox/docker.py
+KIND: edit_file
+old is lines 409-413 at the base; the nearest definition above the change is `_stop_volume` (line 408).
+
+OLD:
+`````text
+        if self.volume is not None and not self.cfg.keep_volume and not self._export_failed:
+            try:
+                self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
+            except docker_cli.DockerError:
+                pass
+`````
+
+NEW:
+`````text
+        if self.volume is None or self.cfg.keep_volume:
+            return
+        if self._export_unfinished:
+            print(f"docker volume {self.volume} kept: the export did not finish. "
+                  f"If the worktree is missing the work, run "
+                  f"`dirtywork runs export {self._slug}` to recover it.",
+                  file=sys.stderr)
+            return
+        try:
+            self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
+        except docker_cli.DockerError:
+            pass
+`````
+
+## PAIR 3
+FILE: dirtywork/sandbox/docker.py
+KIND: edit_file
+old is lines 458-459 at the base; the nearest definition above the change is `finalize` (line 422).
+
+OLD:
+`````text
+        output, and it must still run."""
+        sweep_argv = docker_args.exec_argv(
+`````
+
+NEW:
+`````text
+        output, and it must still run."""
+        self._export_unfinished = True
+        sweep_argv = docker_args.exec_argv(
+`````
+
+## PAIR 4
+FILE: dirtywork/sandbox/docker.py
+KIND: edit_file
+old is lines 505-509 at the base; the nearest definition above the change is `finalize` (line 422).
+
+OLD:
+`````text
+            self._export_failed = True
+            if aside is not None:
+                self._restore_prior_worktree(aside)
+            return artifacts
+        if aside is not None:
+`````
+
+NEW:
+`````text
+            # (_export_unfinished stays True: stop() keeps the volume.)
+            if aside is not None:
+                self._restore_prior_worktree(aside)
+            return artifacts
+        self._export_unfinished = False
+        if aside is not None:
+`````
+
+## PAIR 5
+FILE: dirtywork/sandbox/export.py
+KIND: edit_file
+old is line 599 at the base; the nearest definition above the change is `_fail` (line 354).
+
+OLD:
+`````text
+        return _fail(f"docker step failed: {e}")
+`````
+
+NEW:
+`````text
+        return _fail(f"docker step failed: {e}")
+    except BaseException:
+        # Anything not handled above (a bug, Ctrl-C): do not strand the export
+        # container (`runs export` would then fail on the name), keep the
+        # volume, and let the original exception through unchanged.
+        try:
+            _cleanup(keep_volume=True)
+        except Exception:
+            pass
+        raise
+`````
+
+## PAIR 6
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is line 680 at the base; the nearest definition above the change is `cmd_export` (line 676).
+
+OLD:
+`````text
+    docker-sandbox run."""
+`````
+
+NEW:
+`````text
+    docker-sandbox run.
+
+    One exception to "never remove anything this invocation did not create"
+    (DockerSandbox.check_name_collision): a leftover `<container>-export` from an
+    interrupted export of this same run is removed first. It is the run's own
+    by-product and holds no data (export_create_argv mounts the volume and the
+    objects dir read-only; its tmpfs scratch is rebuilt by every export). The
+    removal goes through _clean_docker_resource, so it only touches that exact
+    name and only when its labels match this run and repo."""
+`````
+
+## PAIR 7
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 741-742 at the base; the nearest definition above the change is `cmd_export` (line 676).
+
+OLD:
+`````text
+                                   max_worktree_files=args.max_worktree_files)
+    uid, gid = _uid_gid()
+`````
+
+NEW:
+`````text
+                                   max_worktree_files=args.max_worktree_files)
+    leftover = f"{docker_args.container_name(args.slug)}-export"
+    clean_log: list = []
+    _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
+    if ("removed-container", leftover) in clean_log:
+        print(f"removed leftover export container {leftover} from an interrupted export",
+              file=sys.stderr)
+    uid, gid = _uid_gid()
+`````
+
+## PAIR 8
+FILE: tests/test_docker_sandbox.py
+KIND: edit_file
+old is line 1606 at the base; the nearest definition above the change is `test_finalize_sweep_docker_error_is_contained_export_still_runs` (line 1603).
+
+OLD:
+`````text
+    # so would leave _export_failed False while nothing was ever exported,
+`````
+
+NEW:
+`````text
+    # so would skip the export while nothing was ever exported,
+`````
+
+## PAIR 9
+FILE: tests/test_docker_sandbox.py
+KIND: edit_file
+old is line 1635 at the base; the nearest definition above the change is `fake_export_run` (line 1624).
+
+OLD:
+`````text
+    assert sb._export_failed is False
+`````
+
+NEW:
+`````text
+    assert sb._export_unfinished is False
+`````
+
+## PAIR 10
+FILE: tests/test_docker_sandbox.py
+KIND: edit_file
+old is line 1727 at the base; the nearest definition above the change is `track_host_read_tree` (line 1718).
+
+OLD:
+`````text
+    assert sb._export_failed is True
+`````
+
+NEW:
+`````text
+    assert sb._export_unfinished is True
+`````
+
+## PAIR 11
+FILE: tests/test_export_flow.py
+KIND: edit_file
+old is line 934 at the base; the nearest definition above the change is `test_export_run_nested_splice_rc128` (line 905).
+
+OLD:
+`````text
+    assert artifacts.export_status.startswith("export_failed: nested repository splice failed at a")
+`````
+
+NEW:
+`````text
+    assert artifacts.export_status.startswith("export_failed: nested repository splice failed at a")
+
+
+def _export_interrupted_mid_flow(tmp_path, empty_worktree, *, rm_raises=False):
+    fake = FakeDocker()
+    fake.script(["create"], _ok())
+    fake.script(["exec"], _ok())
+
+    def custom_run(argv, *, timeout, stdin=None):
+        if "add" in argv and "-A" in argv:
+            fake.calls.append((list(argv), timeout, stdin))
+            raise KeyboardInterrupt()
+        if rm_raises and argv[:2] == ["rm", "-f"]:
+            fake.calls.append((list(argv), timeout, stdin))
+            raise RuntimeError("cleanup broke")
+        return fake.run(argv, timeout=timeout, stdin=stdin)
+
+    run_dir = tmp_path / "rundir"
+    run_dir.mkdir()
+    with pytest.raises(KeyboardInterrupt):
+        export_run(
+            DockerConfig(), slug="abc123", base_commit="deadbeef" * 5, worktree=empty_worktree,
+            run_dir=run_dir, objects_dir=Path("/repo/.git/objects"),
+            image_ref="dirtywork/worker@sha256:" + "a" * 64, uid=501, gid=20,
+            repo_label="deadbeef", run=custom_run, popen=fake.popen,
+        )
+    return fake
+
+
+def test_export_run_interrupt_removes_export_container_keeps_volume(tmp_path, empty_worktree):
+    fake = _export_interrupted_mid_flow(tmp_path, empty_worktree)
+    assert any(c[0] == ["rm", "-f", "dw-abc123-export"] for c in fake.calls)
+    assert not any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
+
+
+def test_export_run_interrupt_survives_a_failing_cleanup(tmp_path, empty_worktree):
+    # the KeyboardInterrupt (checked by pytest.raises in the helper) must not
+    # be replaced by the cleanup's own RuntimeError
+    fake = _export_interrupted_mid_flow(tmp_path, empty_worktree, rm_raises=True)
+    assert any(c[0] == ["rm", "-f", "dw-abc123-export"] for c in fake.calls)
+`````
+
+## PAIR 12
+FILE: tests/test_runs.py
+KIND: edit_file
+old is line 1785 at the base; the nearest definition above the change is `concurrent_export` (line 1775).
+
+OLD:
+`````text
+    assert updated['review_started_at'] == 'earlier'
+`````
+
+NEW:
+`````text
+    assert updated['review_started_at'] == 'earlier'
+
+
+def _export_with_container_fake(monkeypatch, repo, *, leftover_present):
+    """docker_cli.run fake for cmd_export: records argvs; the `-export` container
+    exists (labelled for slug1 + repo) until it is `rm -f`ed."""
+    calls = []
+    state = {"present": leftover_present}
+    label = f"slug1\t{docker_args.repo_label(Path(repo))}".encode()
+
+    def fake_run(argv, timeout=None):
+        calls.append(list(argv))
+        if argv[:1] == ["inspect"]:
+            if state["present"]:
+                return FakeCaptured(0, label)
+            return FakeCaptured(1, b"Error: No such object: " + argv[-1].encode())
+        if argv[:2] == ["rm", "-f"]:
+            state["present"] = False
+        return FakeCaptured(0)
+
+    monkeypatch.setattr(runs.docker_cli, "run", fake_run)
+    monkeypatch.setattr(runs.docker_cli, "validate_objects_dir",
+                        lambda repo: Path(repo) / ".git" / "objects")
+    monkeypatch.setattr(runs.docker_cli, "resolve_image",
+                        lambda image, **kw: f"sha256:{'a' * 64}")
+    monkeypatch.setattr(runs.export, "export_run",
+                        lambda cfg, **kw: RunArtifacts(export_status="ok"))
+    return calls
+
+
+def test_cmd_export_removes_leftover_export_container_first(tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = _empty_worktree(repo, "slug1")
+    _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    calls = _export_with_container_fake(monkeypatch, repo, leftover_present=True)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert [c for c in calls if c[:2] == ["rm", "-f"]] == [["rm", "-f", "dw-slug1-export"]]
+    assert "removed leftover export container dw-slug1-export" in capsys.readouterr().err
+
+
+def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = _empty_worktree(repo, "slug1")
+    _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    calls = _export_with_container_fake(monkeypatch, repo, leftover_present=False)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert not [c for c in calls if c[:1] == ["rm"]]
+    assert "leftover" not in capsys.readouterr().err
+`````
+
+## PAIR 13
+FILE: tests/test_docker_finalize_keeps_volume.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""finalize() must keep the volume unless the export finished: until then it
+holds the only complete copy of the worker's output."""
+from __future__ import annotations
+
+import pytest
+
+from dirtywork.sandbox import docker as docker_mod
+from dirtywork.sandbox.export import RunArtifacts
+from tests.test_docker_sandbox import (  # noqa: F401  (fixtures)
+    docker, started, _fake_repo,
+)
+
+
+def _volume_rms(fake):
+    return [c[0] for c in fake.calls if c[0][:2] == ["volume", "rm"]]
+
+
+def _stub_export(monkeypatch, status="ok"):
+    monkeypatch.setattr(
+        docker_mod.export, "export_run",
+        lambda cfg, **kw: RunArtifacts(export_status=status))
+    monkeypatch.setattr(docker_mod, "host_read_tree", lambda wt: None)
+
+
+def _raise_once_on(sb, pred, exc):
+    real = sb._run
+    state = {"fired": False}
+
+    def run(argv, *, timeout, stdin=None):
+        if not state["fired"] and pred(argv):
+            state["fired"] = True
+            raise exc
+        return real(argv, timeout=timeout, stdin=stdin)
+
+    sb._run = run
+
+
+def _is_sweep(argv):
+    return "-regextype" in argv
+
+
+def _is_container_rm(argv):
+    return argv[:2] == ["rm", "-f"]
+
+
+@pytest.mark.parametrize("pred,exc", [
+    (_is_sweep, KeyboardInterrupt()),
+    (_is_container_rm, KeyboardInterrupt()),
+    (_is_sweep, RuntimeError("boom")),
+], ids=["interrupt-at-sweep", "interrupt-at-container-rm", "runtime-error-at-sweep"])
+def test_exception_before_export_keeps_volume(started, monkeypatch, pred, exc):
+    sb, fake, _ = started
+    _stub_export(monkeypatch)
+    _raise_once_on(sb, pred, exc)
+    with pytest.raises(type(exc)):
+        sb.finalize()
+    sb.stop()
+    assert _volume_rms(fake) == []
+
+
+def test_interrupt_inside_export_run_keeps_volume(started, monkeypatch):
+    sb, fake, _ = started
+
+    def ki(cfg, **kw):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(docker_mod.export, "export_run", ki)
+    with pytest.raises(KeyboardInterrupt):
+        sb.finalize()
+    sb.stop()
+    assert _volume_rms(fake) == []
+
+
+def test_kept_volume_hint_names_volume_and_command_once(started, monkeypatch, capsys):
+    sb, _, _ = started
+    _stub_export(monkeypatch)
+    _raise_once_on(sb, _is_sweep, KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        sb.finalize()
+    assert capsys.readouterr().err == ""
+    sb.stop()
+    sb.stop()  # stop() returns early on a second call
+    err = capsys.readouterr().err
+    assert err.count(sb.volume) == 1
+    assert f"dirtywork runs export {sb._slug}" in err
+
+
+def test_exception_after_finished_export_does_not_keep_volume_or_hint(started, monkeypatch, capsys):
+    sb, fake, _ = started
+    _stub_export(monkeypatch)
+
+    def boom(wt):
+        raise RuntimeError("read-tree failed")
+
+    monkeypatch.setattr(docker_mod, "host_read_tree", boom)
+    with pytest.raises(RuntimeError):
+        sb.finalize()
+    assert sb._export_unfinished is False
+    sb.stop()
+    assert len(_volume_rms(fake)) == 1
+    assert "kept" not in capsys.readouterr().err
+
+
+def test_successful_finalize_still_removes_volume(started, monkeypatch):
+    sb, fake, _ = started
+    _stub_export(monkeypatch)
+    sb.finalize()
+    sb.stop()
+    assert len(_volume_rms(fake)) == 1
+
+
+def test_export_failed_still_keeps_volume(started, monkeypatch, capsys):
+    sb, fake, _ = started
+    _stub_export(monkeypatch, status="export_failed: nope")
+    sb.finalize()
+    sb.stop()
+    assert _volume_rms(fake) == []
+    assert f"dirtywork runs export {sb._slug}" in capsys.readouterr().err
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_docker_finalize_keeps_volume.py tests/test_docker_sandbox.py tests/test_export_flow.py tests/test_runs.py` (expect `354 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
+Resume feedback, as sent with `dirtywork resume <first slug> --feedback-file` (1269 bytes, one edit pair). Save as `feedback-112-m1-w6-resume.txt`.
+
+<!-- feedback m1-w6-resume -->
+```````text
+Review feedback for brief M1-W6. One comment in `tests/test_docker_sandbox.py` (about line 1606, inside `test_finalize_sweep_docker_error_is_contained_export_still_runs`) is not the text the brief gave, and it is now false: after this change an exception that leaves `finalize()` keeps `_export_unfinished` True.
+
+Touch ONLY `tests/test_docker_sandbox.py`. Make exactly one edit_file call with the exact old/new text below. Do not change anything else in this file or in any other file.
+
+OLD (these three lines occur exactly once):
+`````text
+    # so would leave _export_unfinished False while nothing was ever exported,
+    # and stop() would then delete the volume out from under a transient
+    # docker hiccup, destroying the run's real output. The sweep is
+`````
+
+NEW:
+`````text
+    # so would end the run with nothing exported over a transient docker
+    # hiccup: the volume is kept (_export_unfinished stays True), but the
+    # run's real output never reaches the host. The sweep is
+`````
+
+## VERIFY
+1. `python3 -m pytest -q -p no:cacheprovider tests/test_docker_sandbox.py` (expect `186 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
 #### Run
 
 The six runs go in order. A run starts only after the previous result has been reviewed and its verdict recorded (see "Review"; ruled 2026-12-09). Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:

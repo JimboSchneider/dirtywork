@@ -1603,9 +1603,9 @@ def test_finalize_stops_container_calls_export_run_and_host_read_tree(started, m
 def test_finalize_sweep_docker_error_is_contained_export_still_runs(started, monkeypatch, capsys):
     # Fix wave: a DockerError out of the best-effort sweep exec (timeout,
     # daemon hiccup) must never escape finalize() and skip export -- doing
-    # so would leave _export_failed False while nothing was ever exported,
-    # and stop() would then delete the volume out from under a transient
-    # docker hiccup, destroying the run's real output. The sweep is
+    # so would end the run with nothing exported over a transient docker
+    # hiccup: the volume is kept (_export_unfinished stays True), but the
+    # run's real output never reaches the host. The sweep is
     # best-effort; the salvage path (export -> host_read_tree) is sacred.
     from dirtywork.sandbox import RunArtifacts
     sb, fake, run_dir = started
@@ -1632,7 +1632,7 @@ def test_finalize_sweep_docker_error_is_contained_export_still_runs(started, mon
 
     assert export_called == [True]
     assert artifacts.export_status == "ok"
-    assert sb._export_failed is False
+    assert sb._export_unfinished is False
     assert "sweep failed: docker exec ... timed out after 40s" in capsys.readouterr().err
 
     # Volume-preserving path intact: export succeeded, so stop() removes the
@@ -1724,7 +1724,7 @@ def test_finalize_skips_host_read_tree_when_export_failed(started, monkeypatch):
 
     assert artifacts.export_status == "export_failed: boom"
     assert not host_read_tree_called  # host_read_tree should NOT be called on export failure
-    assert sb._export_failed is True
+    assert sb._export_unfinished is True
 
 
 def test_finalize_consumes_watchdog_violation_and_still_exports(started, monkeypatch):

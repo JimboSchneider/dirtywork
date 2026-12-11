@@ -236,7 +236,10 @@ class DockerSandbox:
         self._stopped = False
         self.watchdog = None
         self._objects_dir = None
-        self._export_failed = False
+        # The export has not finished, so the volume may hold the only complete
+        # copy of the work and stop() keeps it. True from the start of
+        # finalize() until export_run has returned a finished export.
+        self._export_unfinished = False
         self._reset_this_call = False  # Track if reset happened in current bash call
         self._shutting_down = False
         # Lock order: _reap_lock -> _reset_lock -> _notices_lock
@@ -406,11 +409,18 @@ class DockerSandbox:
             lifecycle.close_tether(self._tether)
 
     def _stop_volume(self) -> None:
-        if self.volume is not None and not self.cfg.keep_volume and not self._export_failed:
-            try:
-                self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
-            except docker_cli.DockerError:
-                pass
+        if self.volume is None or self.cfg.keep_volume:
+            return
+        if self._export_unfinished:
+            print(f"docker volume {self.volume} kept: the export did not finish. "
+                  f"If the worktree is missing the work, run "
+                  f"`dirtywork runs export {self._slug}` to recover it.",
+                  file=sys.stderr)
+            return
+        try:
+            self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
+        except docker_cli.DockerError:
+            pass
 
     def stop(self) -> None:
         if self._stopped:
@@ -456,6 +466,7 @@ class DockerSandbox:
         and reported, never allowed to escape and skip export -- the salvage
         path (export -> host_read_tree) is what actually protects the run's
         output, and it must still run."""
+        self._export_unfinished = True
         sweep_argv = docker_args.exec_argv(
             self.container, ["/usr/bin/find", "/work", "-type", "f", "-regextype",
                              "posix-extended", "-regex", TMP_FIND_REGEX, "-print", "-delete"])
@@ -502,10 +513,11 @@ class DockerSandbox:
             # `git status` claim mass deletions that never happened); on a
             # resume it is the prior run's exported work, restored from the
             # stash — the export must never destroy work that was safe on disk.
-            self._export_failed = True
+            # (_export_unfinished stays True: stop() keeps the volume.)
             if aside is not None:
                 self._restore_prior_worktree(aside)
             return artifacts
+        self._export_unfinished = False
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
         host_read_tree(self._worktree)

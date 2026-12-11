@@ -677,7 +677,15 @@ def cmd_export(args) -> int:
     """Spec SP3 section 4: re-run the SP2 section 7 export for a run whose volume
     still exists (a crash, or `export_failed` after the operator raised a limit).
     Refuses a non-empty worktree, a still-running run, and anything that is not a
-    docker-sandbox run."""
+    docker-sandbox run.
+
+    One exception to "never remove anything this invocation did not create"
+    (DockerSandbox.check_name_collision): a leftover `<container>-export` from an
+    interrupted export of this same run is removed first. It is the run's own
+    by-product and holds no data (export_create_argv mounts the volume and the
+    objects dir read-only; its tmpfs scratch is rebuilt by every export). The
+    removal goes through _clean_docker_resource, so it only touches that exact
+    name and only when its labels match this run and repo."""
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
@@ -739,6 +747,12 @@ def cmd_export(args) -> int:
                                    keep_volume=args.keep_volume,
                                    max_worktree_mb=args.max_worktree_mb,
                                    max_worktree_files=args.max_worktree_files)
+    leftover = f"{docker_args.container_name(args.slug)}-export"
+    clean_log: list = []
+    _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
+    if ("removed-container", leftover) in clean_log:
+        print(f"removed leftover export container {leftover} from an interrupted export",
+              file=sys.stderr)
     uid, gid = _uid_gid()
     artifacts = export.export_run(
         cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
