@@ -346,6 +346,8 @@ scoreboard, and a release gate that runs on real Docker. The postmortems:
 [the tool renamed itself](https://dirtywork.run/the-tool-renamed-itself.html),
 and the process record for the sandbox work in
 [`docs/superpowers/bench/`](https://github.com/JimboSchneider/dirtywork/tree/main/docs/superpowers/bench/).
+The same record as pages you can open, failures included:
+[claude.ai/u/jimboschneider](https://claude.ai/u/jimboschneider).
 
 In August 2026 the project was renamed **dirtywork** — same tool, a name that says what it does.
 
