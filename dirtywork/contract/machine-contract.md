@@ -53,10 +53,29 @@ timers, running runs, existing verdicts and missing runs exit 2 without writes.
 `dirtywork runs verdict <slug> accept|reject|cleanup [--note TEXT]
 [--review-seconds N]` stops a started timer, saving elapsed wall seconds in
 `review_seconds` with `review_seconds_source: "timer"`. A finite non-negative
-`--review-seconds` overrides it (`"manual"`). Without a timer or explicit measure,
-review time remains unknown. Repeated verdicts preserve an existing duration.
-`time_to_verdict_s` remains worker-end-to-verdict delay, including time before
-review began; it is not substituted for review time.
+`--review-seconds` is used instead and recorded as `"manual"`. A verdict needs
+one of the two, and `cleanup` follows the same rule. With neither, the command
+exits 2 and writes nothing. The rules live in `record_verdict` in
+`dirtywork/review.py`, so they do not depend on what a caller allows. It
+refuses a value outside `accept`, `reject` and `cleanup` (a direct call raises
+`ValueError` and leaves its input unchanged), a run that already has a verdict
+of any kind, a run whose `activity_state` is `running`, `unconfirmed` or
+`unknown` (only `ended` and `inactive` runs can be judged), and a run
+superseded by a resume. Each refusal exits 2 and writes nothing. The dashboard
+applies the same checks and always needs its timer; a repeat of the saved
+decision is answered again without a write. `time_to_verdict_s` remains
+worker-end-to-verdict delay, including time before review began; it is not
+substituted for review time.
+
+`dirtywork runs list --json` prints a JSON array with one object per run. Each has a `status` and
+an `activity_state`: `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
+Both come from the reader the dashboard uses. A run whose `run.json` says
+`running` but whose host process is gone keeps `status: running` with
+`activity_state: inactive`. A run whose `run.json` says `running` (or has no
+status) but whose transcript holds a complete `run_end` record is listed with
+that end status. The command never rewrites `run.json`. An unreadable
+`run.json` gives `status: "?"` and `activity_state: "unknown"`. The human list
+shows the same value in an `ACTIVITY_STATE` column.
 
 `dashboard` runs until Ctrl-C (exit 0), prints its local URL and records directory
 as human-readable startup text, and exits 2 on invalid ports or binding errors.

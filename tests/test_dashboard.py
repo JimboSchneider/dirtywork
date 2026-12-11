@@ -783,3 +783,46 @@ def test_bundled_wopr_font_is_served(dashboard_http):
     assert status == 200
     assert headers['Content-Type'] == 'font/ttf'
     assert body[:4] == b'\x00\x01\x00\x00'
+
+
+def test_browser_verdict_refusals_come_from_the_shared_rule(tmp_path):
+    record(tmp_path, 'untimed', {'status': 'completed'})
+    record(tmp_path, 'judged', {'status': 'completed', 'verdict': 'accept',
+           'review_started_at': '2026-10-18T10:00:00Z'})
+    record(tmp_path, 'superseded', {'status': 'completed', 'verdict': 'accept', 'resumed_by': 'new'})
+    store = RunStore(tmp_path)
+    with pytest.raises(RuntimeError, match=r'^Start review before recording a verdict'):
+        store.review_action('untimed', 'accept')
+    with pytest.raises(RuntimeError, match=r'^Run already has a verdict\.$'):
+        store.review_action('judged', 'reject')
+    assert store.review_action('judged', 'accept')['verdict'] == 'accept'    # a retry is answered, not re-recorded
+    with pytest.raises(RuntimeError, match=r'^Run is superseded by a resumed run\.$'):
+        store.review_action('superseded', 'accept')                         # 409 even for a retry
+
+    def unreadable(slug, now):
+        raise ValueError('Invalid run slug.')
+
+    store._detail = unreadable
+    with pytest.raises(ValueError, match=r'^Invalid run slug\.$'):
+        store.review_action('judged', 'accept')                             # a retry's read error is a 400
+
+
+def test_browser_verdict_uses_the_terminal_record_like_review_start(tmp_path):
+    # stored `running`, host alive, but the transcript holds a complete run_end:
+    # start and accept must agree, which needs record_verdict to be given `end`.
+    path = record(tmp_path, 'ended', {'status': 'running', 'host_pid': os.getpid()},
+                  [{'event': 'run_end', 'status': 'completed'}])
+    store = RunStore(tmp_path)
+    assert store.review_action('ended', 'start')['review_in_progress']
+    assert store.review_action('ended', 'accept')['verdict'] == 'accept'
+    assert json.loads((path / 'run.json').read_text())['status'] == 'running'   # never rewritten
+
+
+@pytest.mark.parametrize("verdict, shown", [("accept", True), ("reject", True), ("cleanup", True), ("bogus", False)])
+def test_only_a_shared_verdict_reaches_the_row_and_the_timeline(tmp_path, verdict, shown):
+    record(tmp_path, "judged", {"status": "completed", "started": "2026-10-18T11:59:00Z",
+                                "verdict": verdict, "verdict_at": "2026-10-18T12:00:00Z"})
+    store = RunStore(tmp_path)
+    assert store.snapshot(now=NOW)["runs"][0]["verdict"] == (verdict if shown else None)
+    lanes = [p["lane"] for p in store.detail("judged", now=NOW)["timeline"]["points"]]
+    assert ("review" in lanes) == shown

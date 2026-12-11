@@ -14,7 +14,7 @@ from statistics import median
 
 from . import rundir
 from .osfs import open_nofollow
-from .review import start_review, record_verdict, effective_run_status, review_eligible
+from .review import VERDICTS, start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
 from .task_types import TASK_TYPE_OPTIONS, classify_task, offloading_summary
 
 MAX_LINE = 1024 * 1024
@@ -272,7 +272,7 @@ def _timeline(transcript, metadata, started, ended, now, activity_state):
     if metadata.get("review_started_at"):
         events.append({"sequence": "review-start", "ts": metadata["review_started_at"],
                        "lane": "review", "label": "Review started", "outcome": "recorded"})
-    if metadata.get("verdict") in ("accept", "reject", "cleanup"):
+    if metadata.get("verdict") in VERDICTS:
         events.append({"sequence": "review", "ts": metadata.get("verdict_at"),
                        "lane": "review", "label": "Review: " + metadata["verdict"],
                        "outcome": "failed" if metadata["verdict"] == "reject" else "recorded"})
@@ -359,26 +359,20 @@ class RunStore:
             except (OSError, ValueError, RecursionError) as e:
                 raise RuntimeError("Run metadata cannot be safely updated.") from e
             end = self._transcript(directory)["end"]
-            status, activity = effective_run_status(data, end)
-            if not review_eligible(status, activity) or data.get("resumed_by"):
-                raise RuntimeError("This run is still running, unknown, or superseded; refresh to see its state.")
             now = datetime.now(timezone.utc)
-            if action == "start":
-                try:
+            try:
+                require_reviewable(data, end=end)
+                if action == "start":
                     updated = start_review(data, now, end=end)
-                except ValueError as e:
-                    raise RuntimeError(str(e)) from e
-            else:
-                if data.get("verdict"):
-                    if data["verdict"] == action:
-                        return self._detail(slug, now)
-                    raise RuntimeError("This run already has a verdict; refresh to see it.")
-                if not data.get("review_started_at"):
-                    raise RuntimeError("Start review before accepting or rejecting the run.")
-                try:
-                    updated = record_verdict(data, action, note or None, None, now)
-                except ValueError as e:
-                    raise RuntimeError(str(e)) from e
+                elif data.get("verdict") == action:
+                    # The browser repeated a request that already succeeded:
+                    # answer it again without a second write. Every other
+                    # request on a judged run is refused by record_verdict.
+                    updated = data
+                else:
+                    updated = record_verdict(data, action, note or None, None, now, end=end)
+            except ValueError as e:
+                raise RuntimeError(str(e)) from e
             if updated != data:
                 try:
                     rundir.write_run_json(directory, updated, expected_signature=rundir.run_json_signature(data))
@@ -539,7 +533,7 @@ class RunStore:
                     "ended": ended.isoformat() if ended else None,
                     "duration_s": duration, "turns": turns,
                     "tool_calls": transcript["tool_calls"] if transcript["available"] else None,
-                    "usage": usage, "verdict": verdict if verdict in ("accept", "reject", "cleanup") else None,
+                    "usage": usage, "verdict": verdict if verdict in VERDICTS else None,
                     "review_seconds": number(metadata.get("review_seconds")),
                     "review_started_at": review_started.isoformat() if review_started else None,
                     "review_in_progress": reviewing,

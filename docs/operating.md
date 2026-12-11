@@ -92,7 +92,8 @@ medians include ended runs with recorded or derivable duration, including failed
 runs. Review-time medians use only accept/reject runs with `review_seconds`.
 Every median shows its sample count; missing evidence displays as a dash. Model
 comparisons describe different tasks, not a controlled benchmark. Record reviews
-with `dirtywork runs verdict <slug> accept --review-seconds 42` (or `reject`).
+with `dirtywork runs verdict <slug> accept --review-seconds 42` (or `reject`), or
+start the review timer first (see below). A verdict needs one of the two.
 
 **Offloading fit** groups task types by acceptance and median review time. High
 acceptance with short reviews is a useful signal when choosing work to delegate.
@@ -127,9 +128,12 @@ the result, then record the verdict when you finish:
 `review-start` does not reset a timer that is already running, and refuses runs
 still marked `running` or already carrying a verdict. The verdict saves elapsed
 wall-clock seconds since that explicit start, including time spent on checks and
-any pauses. `--review-seconds` can override the timer with a finite, non-negative
-duration. Re-recording a verdict without an override preserves its existing review
-duration. A malformed or future timer must be corrected with an explicit duration.
+any pauses. `--review-seconds` can be given instead of a timer, or to override
+it, with a finite, non-negative duration. With neither a started timer nor
+`--review-seconds`, `runs verdict` exits 2 and writes nothing, and `cleanup` is
+held to the same rule. A run that already has a verdict is refused, whatever the
+new verdict is. A malformed or future timer must be corrected with an explicit
+duration.
 
 The selected run's **Review time** field counts upward while review is in progress;
 the review timeline includes its start marker and the header counts reviewing runs.
@@ -141,14 +145,16 @@ You can also review entirely in the dashboard. Select a finished, unreviewed run
 click **Start Review**, inspect its evidence, optionally write a review note, then
 choose **Accept** or **Reject**. The timer stops and the verdict, note and duration
 are saved to that run's `run.json`. Decision buttons stay disabled until review
-starts; running and already-reviewed runs cannot be changed through these controls.
+starts (the dashboard always needs its timer); running and
+already-reviewed runs cannot be changed through these controls.
 Repeated requests for the same decision preserve the saved result. A different
 decision cannot overwrite it through the dashboard. Neither button merges changes,
 executes tests, cleans up worktrees or deletes files. Draft notes survive polling
 and run switches during the current page visit; they are saved only with a decision.
 The shipped orchestrator skill includes the timer workflow; refresh installed
 copies with `dirtywork init` after installing this version. Older tools can still
-use measured elapsed seconds with the existing `--review-seconds` flag.
+use measured elapsed seconds with the existing `--review-seconds` flag; with the
+timer not started, a verdict needs that flag.
 
 **Tokens offloaded** is the sum of recorded worker input and output tokens across
 runs in the repository scope with both usage values available, including rejected
@@ -353,8 +359,12 @@ work from that directory (plus best-effort docker/git lookups) independently
 of whether the run is still going:
 
 - `dirtywork runs list [--json]` — every run under `~/.dirtywork/runs`: slug,
-  status, when it started, its place in a resume chain, branch, whether the
-  worktree still exists, and container/volume state.
+  status, an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended` or
+  `unknown`), when it started, its place in a resume chain, branch, whether the
+  worktree still exists, and container/volume state. A run whose `run.json` says
+  `running` but whose host process is gone shows `running` with `inactive`. One
+  whose transcript holds a complete end shows that end status. `run.json` is
+  never rewritten.
 - `dirtywork runs show <slug> [--diff] [--markdown] [--out FILE]` — the run's
   summary fields, its full `run.json`, and a timeline reconstructed from the
   transcript; `--diff` also prints `diff.patch`. `--markdown` renders the same

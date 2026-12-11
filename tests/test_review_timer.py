@@ -44,15 +44,18 @@ def test_review_start_and_verdict_record_only_the_review_interval(review_run):
     assert data["time_to_verdict_s"] > 86400
 
 
-def test_repeated_start_does_not_reset_timer_and_repeated_verdict_preserves_duration(review_run):
+def test_repeated_start_does_not_reset_timer_and_second_verdict_is_refused(review_run):
     directory, clock = review_run
     assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
     clock["now"] += timedelta(seconds=20)
     assert runs.cmd_review_start(argparse.Namespace(slug="example")) == 0
     clock["now"] += timedelta(seconds=22)
     assert runs.cmd_verdict(verdict()) == 0
+    saved = (directory / "run.json").read_bytes()
     clock["now"] += timedelta(seconds=120)
-    assert runs.cmd_verdict(verdict()) == 0
+    assert runs.cmd_verdict(verdict()) == 2            # the same verdict again
+    assert runs.cmd_verdict(verdict(5)) == 2           # and with an explicit duration
+    assert (directory / "run.json").read_bytes() == saved
     assert rundir.read_run_json(directory)["review_seconds"] == 42
 
 
