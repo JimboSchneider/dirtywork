@@ -1783,3 +1783,50 @@ def test_export_preserves_review_recorded_while_exporting(tmp_path, repo, monkey
     assert updated['verdict'] == 'accept'
     assert updated['review_seconds'] == 12
     assert updated['review_started_at'] == 'earlier'
+
+
+def _export_with_container_fake(monkeypatch, repo, *, leftover_present):
+    """docker_cli.run fake for cmd_export: records argvs; the `-export` container
+    exists (labelled for slug1 + repo) until it is `rm -f`ed."""
+    calls = []
+    state = {"present": leftover_present}
+    label = f"slug1\t{docker_args.repo_label(Path(repo))}".encode()
+
+    def fake_run(argv, timeout=None):
+        calls.append(list(argv))
+        if argv[:1] == ["inspect"]:
+            if state["present"]:
+                return FakeCaptured(0, label)
+            return FakeCaptured(1, b"Error: No such object: " + argv[-1].encode())
+        if argv[:2] == ["rm", "-f"]:
+            state["present"] = False
+        return FakeCaptured(0)
+
+    monkeypatch.setattr(runs.docker_cli, "run", fake_run)
+    monkeypatch.setattr(runs.docker_cli, "validate_objects_dir",
+                        lambda repo: Path(repo) / ".git" / "objects")
+    monkeypatch.setattr(runs.docker_cli, "resolve_image",
+                        lambda image, **kw: f"sha256:{'a' * 64}")
+    monkeypatch.setattr(runs.export, "export_run",
+                        lambda cfg, **kw: RunArtifacts(export_status="ok"))
+    return calls
+
+
+def test_cmd_export_removes_leftover_export_container_first(tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = _empty_worktree(repo, "slug1")
+    _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    calls = _export_with_container_fake(monkeypatch, repo, leftover_present=True)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert [c for c in calls if c[:2] == ["rm", "-f"]] == [["rm", "-f", "dw-slug1-export"]]
+    assert "removed leftover export container dw-slug1-export" in capsys.readouterr().err
+
+
+def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = _empty_worktree(repo, "slug1")
+    _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    calls = _export_with_container_fake(monkeypatch, repo, leftover_present=False)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert not [c for c in calls if c[:1] == ["rm"]]
+    assert "leftover" not in capsys.readouterr().err

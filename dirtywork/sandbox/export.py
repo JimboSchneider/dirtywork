@@ -597,6 +597,15 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
         # for retry, worktree cleaned back to .git only) rather than
         # propagate and skip cleanup entirely.
         return _fail(f"docker step failed: {e}")
+    except BaseException:
+        # Anything not handled above (a bug, Ctrl-C): do not strand the export
+        # container (`runs export` would then fail on the name), keep the
+        # volume, and let the original exception through unchanged.
+        try:
+            _cleanup(keep_volume=True)
+        except Exception:
+            pass
+        raise
 
     return RunArtifacts(
         diff_stat=diff_stat, patch_path=patch_path,
