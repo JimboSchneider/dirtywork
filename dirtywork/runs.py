@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir
-from .review import effective_run_status, record_verdict, start_review
+from .review import effective_run_status, record_note, record_verdict, start_review
 from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
                       preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
@@ -804,6 +804,18 @@ def cmd_verdict(args) -> int:
     return 0
 
 
+def cmd_note(args) -> int:
+    """Record a note on its own; a later verdict keeps it unless it brings one."""
+    try:
+        run_dir, data = _open_run(args.slug)
+        rundir.update_run_json(run_dir, lambda current: record_note(current, args.text))
+    except (RunsError, OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"recorded note for '{args.slug}'")
+    return 0
+
+
 def cmd_snapshot(args) -> int:
     """Spec §6.1: commit the run worktree's current content onto the run's own
     branch, using plumbing that never runs a filter or a hook (the repo's
@@ -880,6 +892,7 @@ def dispatch(args) -> int:
         "export": cmd_export,
         "clean": cmd_clean,
         "verdict": cmd_verdict,
+        "note": cmd_note,
         "review-start": cmd_review_start,
         "snapshot": cmd_snapshot,
     }

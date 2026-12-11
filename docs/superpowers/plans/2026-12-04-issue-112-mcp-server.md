@@ -1000,11 +1000,11 @@ Adds `runs note <slug> <text>`: at most 2,000 characters, stored in the existing
 Files: `dirtywork/__main__.py`, `dirtywork/dashboard.py`, `dirtywork/review.py`, `dirtywork/runs.py`, `tests/test_dashboard.py`, `tests/test_review_status.py`, `tests/test_runs.py`.
 
 - [x] Dry run done: commit `04fb2c6` on `f8dcb4b` (re-applied on 2026-12-09; was `a1f2f51`).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W1.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract text by Claude in the same PR: a paragraph after the verdict paragraph. `runs note <slug> <text>` stores a note of at most 2,000 characters in `note` (exit 0); needs no timer; allowed on running, superseded and resumed runs; exits 2 without writing when the run has a verdict, the text is longer, or the run does not exist; a later verdict without `--note` keeps the note. Two sentences in it state dry-run choices that stand under issue #211 of 2026-12-09 ("the other documented implementation choices"), not rulings by name: a second note replaces the first (D35), and an empty text is accepted and stores an empty note (D36). Also stale after this brief: `docs/transcript-schema.md` 381 (the `note` row says it is written by a verdict), line number read at `6903a10` and to be re-read. Add the needle `runs note`.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W1.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract text by Claude in the same PR: a paragraph after the verdict paragraph. `runs note <slug> <text>` stores a note of at most 2,000 characters in `note` (exit 0); needs no timer; allowed on running, superseded and resumed runs; exits 2 without writing when the run has a verdict, the text is longer, or the run does not exist; a later verdict without `--note` keeps the note. Two sentences in it state dry-run choices that stand under issue #211 of 2026-12-09 ("the other documented implementation choices"), not rulings by name: a second note replaces the first (D35), and an empty text is accepted and stores an empty note (D36). Also stale after this brief: `docs/transcript-schema.md` 381 (the `note` row says it is written by a verdict), line number read at `6903a10` and to be re-read. Add the needle `runs note`.
 
 Save as `brief-112-m1-w2.txt` (12911 bytes, 10 pairs: 10 edits, 0 new files).
 

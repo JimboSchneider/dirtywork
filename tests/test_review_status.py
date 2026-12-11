@@ -137,3 +137,29 @@ def test_runs_verdict_parser_choices_are_the_shared_verdicts():
     sub = next(a for a in runs._actions if isinstance(a, argparse._SubParsersAction))
     verdict = next(a for a in sub.choices["verdict"]._actions if a.dest == "verdict")
     assert list(verdict.choices) == list(review.VERDICTS)
+
+
+def test_note_rule_is_pure_and_refuses_a_judged_run():
+    data = {"status": "running"}
+    assert review.record_note(data, "x") == {"status": "running", "note": "x"}
+    assert data == {"status": "running"}
+    with pytest.raises(ValueError, match="already has a verdict"):
+        review.record_note({"status": "completed", "verdict": "reject"}, "x")
+    for bad in ("x" * 2001, None, 5):
+        with pytest.raises(ValueError, match="2,000"):
+            review.record_note(data, bad)
+
+
+def test_note_limit_message_states_the_constant(monkeypatch):
+    # red if the message keeps its own copy of the limit
+    monkeypatch.setattr(review, "MAX_NOTE_CHARS", 1234)
+    assert review.checked_note("x" * 1234) == "x" * 1234
+    with pytest.raises(ValueError, match="at most 1,234 characters"):
+        review.checked_note("x" * 1235)
+
+
+def test_verdict_without_a_note_keeps_the_existing_note():
+    data = {"status": "completed", "note": "standalone"}
+    assert review.record_verdict(data, "accept", None, 1, NOW)["note"] == "standalone"
+    assert review.record_verdict(data, "accept", "new", 1, NOW)["note"] == "new"
+    assert review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)["note"] is None

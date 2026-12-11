@@ -1162,6 +1162,9 @@ def _add_runs_parsers(sub) -> None:
     verdict_p.add_argument("--note", default=None)
     verdict_p.add_argument("--review-seconds", type=float, default=None,
                            help="explicit review duration; overrides the review-start timer")
+    note_p = runs_sub.add_parser("note", help="record a note on a run without a verdict")
+    note_p.add_argument("slug")
+    note_p.add_argument("text", help="the note, at most 2,000 characters; replaces an earlier note")
 
     snapshot_p = runs_sub.add_parser(
         "snapshot", help="commit the run worktree's current content onto its branch")

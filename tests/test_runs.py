@@ -950,6 +950,79 @@ def test_cmd_verdict_accepts_a_dead_host_and_a_terminal_transcript(tmp_path, mon
     assert runs.cmd_verdict(_verdict_args(seconds=1, slug="slug2")) == 0
 
 
+def _note_args(text, slug="slug1"):
+    return argparse.Namespace(slug=slug, text=text)
+
+
+def test_cmd_note_records_a_note_without_timer_or_verdict(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("check the migration")) == 0
+    assert capsys.readouterr().out == "recorded note for 'slug1'\n"
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "completed", "note": "check the migration"}
+    assert sorted(p.name for p in run_dir.iterdir()) == [".run.json.lock", "run.json"]
+
+
+@pytest.mark.parametrize("data", [
+    {"status": "running", "host_pid": os.getpid()},
+    {"status": "completed", "resumed_by": "newer-run"},
+    {"status": "max_turns", "resumed_from": "older-run"},
+])
+def test_cmd_note_is_allowed_on_running_and_resumed_runs(tmp_path, monkeypatch, capsys, data):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", data)
+    assert runs.cmd_note(_note_args("n")) == 0
+    assert json.loads((run_dir / "run.json").read_text()) == {**data, "note": "n"}
+
+
+def test_cmd_note_refuses_a_run_with_a_verdict(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "verdict": "accept", "note": "first"})
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_note(_note_args("second")) == 2
+    assert "already has a verdict" in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+def test_cmd_note_length_limit_is_2000_characters(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("x" * 2000)) == 0
+    before = (run_dir / "run.json").read_bytes()
+    assert runs.cmd_note(_note_args("x" * 2001)) == 2
+    assert "2,000" in capsys.readouterr().err
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+def test_second_note_replaces_the_first(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("first")) == 0
+    assert runs.cmd_note(_note_args("second")) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == "second"
+
+
+@pytest.mark.parametrize("given,kept", [(None, "standalone"), ("with the verdict", "with the verdict")])
+def test_verdict_keeps_a_standalone_note_unless_it_brings_its_own(tmp_path, monkeypatch, capsys, given, kept):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    assert runs.cmd_note(_note_args("standalone")) == 0
+    assert runs.cmd_verdict(_verdict_args(seconds=1, note=given)) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == kept
+
+
+def test_runs_note_through_the_parser(tmp_path, monkeypatch, capsys):
+    from dirtywork.__main__ import main
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {"status": "running"})
+    assert main(["runs", "note", "slug1", "from the command line"]) == 0
+    assert json.loads((run_dir / "run.json").read_text())["note"] == "from the command line"
+    assert main(["runs", "note", "nope", "x"]) == 2
+    assert "no such run" in capsys.readouterr().err
+
+
 def _no_docker(monkeypatch):
     monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1))
 
