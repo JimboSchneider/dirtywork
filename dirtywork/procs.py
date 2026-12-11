@@ -5,7 +5,7 @@ import signal
 import subprocess
 import threading
 from dataclasses import dataclass
-from . import osfs
+from . import cancel, osfs
 from .osfs import (CREATE_SUSPENDED, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
                    JobObjectExtendedLimitInformation, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
                    TH32CS_SNAPTHREAD, THREAD_SUSPEND_RESUME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -186,51 +186,73 @@ def run_capped(argv: list[str], *, timeout: float, cwd=None, env=None,
     pipe from filling, even past the cap), and enforce `timeout` by killing
     the whole process group (POSIX) or job (Windows) so backgrounded children cannot outlive the call.
     """
-    spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    # Issue #211: from the fork inside Popen until the try below owns the
+    # child, a cancel must not raise -- the child would have no owner and,
+    # in its own session or job, would outlive the run. Hold it across the
+    # handoff; it is raised inside the try, where the tree is killed. A
+    # Ctrl-C does not go through the gate, so it is not held here.
+    reopen = cancel.hold()
+    try:
+        spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    except BaseException:
+        if reopen:
+            cancel.release()
+        raise
     if isinstance(spawned, Captured):
+        if reopen:
+            cancel.release()                # nothing was started: nothing to kill
         return spawned
     proc, tree = spawned
 
-    captured = bytearray()
-    truncated = False
-    lock = threading.Lock()
-
-    def _drain() -> None:
-        nonlocal truncated
-        with proc.stdout:  # type: ignore[union-attr]
-            for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
-                with lock:
-                    room = cap - len(captured)
-                    if room > 0:
-                        captured.extend(chunk[:room])
-                    if len(chunk) > room:
-                        truncated = True  # keep draining so the child never blocks
-
-    reader = threading.Thread(target=_drain, daemon=True)
-    reader.start()
-
-    if stdin is not None:
-        def _feed() -> None:
-            try:
-                proc.stdin.write(stdin)  # type: ignore[union-attr]
-            except (BrokenPipeError, OSError):
-                pass
-            finally:
-                try:
-                    proc.stdin.close()  # type: ignore[union-attr]
-                except OSError:
-                    pass
-
-        writer = threading.Thread(target=_feed, daemon=True)
-        writer.start()
-    else:
-        writer = None
-
-    timed_out = False
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        if reopen:
+            cancel.release()                # a cancel held during the spawn raises here
+        captured = bytearray()
+        truncated = False
+        lock = threading.Lock()
+
+        def _drain() -> None:
+            nonlocal truncated
+            with proc.stdout:  # type: ignore[union-attr]
+                for chunk in iter(lambda: proc.stdout.read(65536), b""):  # type: ignore[union-attr]
+                    with lock:
+                        room = cap - len(captured)
+                        if room > 0:
+                            captured.extend(chunk[:room])
+                        if len(chunk) > room:
+                            truncated = True  # keep draining so the child never blocks
+
+        reader = threading.Thread(target=_drain, daemon=True)
+        reader.start()
+
+        if stdin is not None:
+            def _feed() -> None:
+                try:
+                    proc.stdin.write(stdin)  # type: ignore[union-attr]
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()  # type: ignore[union-attr]
+                    except OSError:
+                        pass
+
+            writer = threading.Thread(target=_feed, daemon=True)
+            writer.start()
+        else:
+            writer = None
+
+        timed_out = False
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    except BaseException:
+        # Ctrl-C or a cancel signal (issue #211) after the child was started.
+        # It is in its own session or job, so nothing else will stop it: kill
+        # it, then let the interrupt go on.
+        _kill_tree(proc, tree, kill_group)
+        raise
 
     trailer = _kill_tree(proc, tree, kill_group)
     try:

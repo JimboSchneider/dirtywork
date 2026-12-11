@@ -2212,11 +2212,11 @@ Adds the cancel gate, `dirtywork/cancel.py`: an exception `RunCancelled` (a `Key
 Files: `dirtywork/cancel.py` (new), `dirtywork/procs.py`, `tests/test_cancel.py` (new), `tests/test_procs.py`.
 
 - [x] Dry run done: commit `6b38c25` on `c9f4477` (re-applied on 2026-12-09; was `f5d2c23`).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract and doc text by Claude in the same PR: none; the gate is not reachable from the CLI until M1-W5b.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W4.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract and doc text by Claude in the same PR: none; the gate is not reachable from the CLI until M1-W5b.
 
 Save as `brief-112-m1-w5a.txt` (22045 bytes, 4 pairs: 2 edits, 2 new files).
 
@@ -2817,6 +2817,225 @@ Then call finish.
 ```````
 
 Review notes for this brief. Edits no test can see, to be checked in the byte replay: the `if handler is not None:` guard when the old handlers are put back (`dirtywork/cancel.py`); the re-indented block of about 40 lines in `run_capped` (`dirtywork/procs.py`), where a slip of whitespace that still parses is invisible to every test (by reading, no mutant). The largest single block is 10,160 bytes. After the first signal is raised every later SIGTERM or SIGHUP is only remembered. `tests/test_cancel.py` defines the `sentinel` fixture that M1-W5b's tests import.
+
+#### Brief M1-W5a-fix
+
+A review fix for PR #233, stacked on M1-W5a (this brief was run after M1-W5a and before M1-W5b). An external review found (priority P2) that `run_capped` in `dirtywork/procs.py` starts its child-killing cleanup only after `_spawn()` has returned, so a SIGTERM or SIGHUP that lands while `subprocess.Popen` is starting the child escapes and the child keeps running. The brief makes `cancel.hold()` report whether the gate was open, and makes `run_capped` hold the gate across the spawn and release it inside the `try` that kills the child tree. It adds 3 tests. It does not cover Ctrl-C (SIGINT), which does not go through the gate.
+
+Files: `dirtywork/cancel.py`, `dirtywork/procs.py`, `tests/test_procs.py`.
+
+- [x] Dry run done: commit `fb848b5` on `ce2535a` (scratch clone, not in the repository).
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5a (`--branch-from @issue-211-brief-m1-w5a-a-1210081447-4bfafd96`).
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Red check: the new tests fail on the unfixed code (2 failed, 26 passed, 2 skipped).
+- [x] Ledger: `docs/superpowers/bench/2026-12-11-issue-112-m1-w5a-fix-ledger.md`.
+- [x] PR: committed on the PR #233 branch.
+- [x] Contract and doc text by Claude in the same PR: none.
+
+Save as `brief-112-m1-w5a-fix.txt` (7150 bytes, 5 edit pairs, 0 new files).
+
+<!-- brief m1-w5a-fix -->
+```````text
+Issue #211, brief M1-W5a-fix (a review fix for PR #233). `run_capped` in `dirtywork/procs.py` kills its child only when the interrupt arrives after `_spawn` has returned; a cancel signal that lands while `subprocess.Popen` is still starting the child escapes, and the child keeps running. This brief makes `cancel.hold()` report whether the gate was open, and makes `run_capped` hold the gate across the spawn so the signal is raised inside the `try` that kills the child tree.
+
+Touch ONLY these files: `dirtywork/cancel.py`, `dirtywork/procs.py`, `tests/test_procs.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/procs.py`, not `/work/dirtywork/procs.py`.
+All files already exist: NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/cancel.py
+KIND: edit_file
+old is lines 73-77 at the base; the nearest definition above the change is `hold` (line 73).
+
+OLD:
+`````text
+def hold() -> None:
+    """From now on a cancel signal is remembered, not raised."""
+    gate = _gate()
+    if gate is not None:
+        gate.held = True
+`````
+
+NEW:
+`````text
+def hold() -> bool:
+    """From now on a cancel signal is remembered, not raised. Return whether
+    the gate was open, so a caller that holds only for a short section knows
+    to release() after it (and not to open a gate someone else held)."""
+    gate = _gate()
+    if gate is None:
+        return False
+    was_open = not gate.held
+    gate.held = True
+    return was_open
+`````
+
+## PAIR 2
+FILE: dirtywork/procs.py
+KIND: edit_file
+old is line 8 at the base.
+
+OLD:
+`````text
+from . import osfs
+`````
+
+NEW:
+`````text
+from . import cancel, osfs
+`````
+
+## PAIR 3
+FILE: dirtywork/procs.py
+KIND: edit_file
+old is lines 189-194 at the base; the nearest definition above the change is `run_capped` (line 181).
+
+OLD:
+`````text
+    spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    if isinstance(spawned, Captured):
+        return spawned
+    proc, tree = spawned
+
+    try:
+`````
+
+NEW:
+`````text
+    # Issue #211: from the fork inside Popen until the try below owns the
+    # child, a cancel must not raise -- the child would have no owner and,
+    # in its own session or job, would outlive the run. Hold it across the
+    # handoff; it is raised inside the try, where the tree is killed. A
+    # Ctrl-C does not go through the gate, so it is not held here.
+    reopen = cancel.hold()
+    try:
+        spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    except BaseException:
+        if reopen:
+            cancel.release()
+        raise
+    if isinstance(spawned, Captured):
+        if reopen:
+            cancel.release()                # nothing was started: nothing to kill
+        return spawned
+    proc, tree = spawned
+
+    try:
+        if reopen:
+            cancel.release()                # a cancel held during the spawn raises here
+`````
+
+## PAIR 4
+FILE: tests/test_procs.py
+KIND: edit_file
+old is line 11 at the base.
+
+OLD:
+`````text
+from dirtywork.procs import Captured, MAX_CAPTURE_BYTES, run_capped, _spawn_windows, _kill_tree, _Tree, _fail
+`````
+
+NEW:
+`````text
+from dirtywork.procs import Captured, MAX_CAPTURE_BYTES, run_capped, _spawn_windows, _kill_tree, _Tree, _fail
+
+from .test_cancel import sentinel  # noqa: F401  (fixture)
+`````
+
+## PAIR 5
+FILE: tests/test_procs.py
+KIND: edit_file
+old is line 106 at the base; the nearest definition above the change is `start` (line 95), inside `test_run_capped_kills_the_child_when_interrupted_before_the_wait` (line 82).
+
+OLD:
+`````text
+    spawned[0].stdout.close()
+`````
+
+NEW:
+`````text
+    spawned[0].stdout.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fork and process groups")
+def test_a_cancel_during_the_spawn_handoff_still_kills_the_child(monkeypatch, sentinel):
+    # A real SIGTERM, sent by the forked child before it execs: it lands while
+    # Popen waits for the exec, before run_capped holds the child.
+    import signal
+    from dirtywork import cancel
+    parent = os.getpid()
+    spawned = []
+
+    def signal_the_parent_then_exec():
+        os.kill(parent, signal.SIGTERM)
+        time.sleep(0.2)
+
+    class SignalledDuringSpawn(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            kwargs["preexec_fn"] = signal_the_parent_then_exec
+            try:
+                super().__init__(*args, **kwargs)
+            finally:
+                spawned.append(self)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", SignalledDuringSpawn)
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+    assert sentinel.seen == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_a_cancel_right_after_popen_returns_still_kills_the_child(monkeypatch, sentinel):
+    import signal
+    from dirtywork import cancel
+    spawned = []
+
+    class SignalledAfterSpawn(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            spawned.append(self)
+            signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", SignalledAfterSpawn)
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+
+
+def test_run_capped_leaves_the_gate_as_it_found_it(sentinel):
+    import signal
+    from dirtywork import cancel
+    with cancel.signals_cancel_run():
+        cancel.release()
+        run_capped([sys.executable, "-c", "pass"], timeout=10)
+        with pytest.raises(cancel.RunCancelled):        # still open: a cancel raises
+            signal.raise_signal(signal.SIGTERM)
+    with cancel.signals_cancel_run():
+        cancel.hold()
+        run_capped([sys.executable, "-c", "pass"], timeout=10)
+        signal.raise_signal(signal.SIGTERM)             # still held: remembered, not raised
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_cancel.py tests/test_procs.py` (expect `45 passed, 2 skipped`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3151 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
 
 #### Brief M1-W5b
 
@@ -4609,7 +4828,7 @@ No worker brief. These are Claude-led steps, each needing Jim's explicit go-ahea
 
 ## Ledger
 
-One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, each with its sampler CSV beside it, following the issue #139 ledgers. The Verdict column carries the verdict recorded with `runs verdict`; M1-W5b's ledger also names the result of the real-Docker SIGHUP check. One row per attempt, columns as in the issue #139 W1 ledger:
+One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, plus `2026-12-11-issue-112-m1-w5a-fix-ledger.md` for the review fix to PR #233 (brief M1-W5a-fix), each with its sampler CSV beside it, following the issue #139 ledgers. The Verdict column carries the verdict recorded with `runs verdict`; M1-W5b's ledger also names the result of the real-Docker SIGHUP check. One row per attempt, columns as in the issue #139 W1 ledger:
 
 | Run suffix | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
