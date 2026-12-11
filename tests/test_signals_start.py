@@ -206,6 +206,35 @@ def test_ctrl_c_inside_sandbox_start_on_resume_leaves_the_prior_worktree(
     _assert_handlers_restored(sentinel)
 
 
+def test_ctrl_c_as_the_watchdog_starts_stops_the_sandbox(tmp_path, monkeypatch, capsys, sentinel):
+    # start() has returned, the sandbox is not yet the caller's: red when the
+    # teardown only owns the sandbox once _build_sandbox has returned.
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch, on_watchdog_start=_ctrl_c)
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_ended_interrupted(payload, rc)
+    assert len(made) == 1 and made[0].stopped                  # the container is torn down
+    assert finalized == []                                      # it never started: nothing to export
+    _assert_rolled_back(payload, repo)
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_as_the_watchdog_starts_on_resume_stops_the_sandbox(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    _docker_fakes(m, monkeypatch)
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 0
+    first = json.loads(capsys.readouterr().out)
+    made, finalized = _docker_fakes(m, monkeypatch, on_watchdog_start=_ctrl_c)
+    rc = no_escape(m.main)(["resume", Path(first["run_dir"]).name, "--feedback", "keep going"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)                            # the prior worktree is kept
+    assert len(made) == 1 and made[0].stopped
+    assert finalized == []
+    _assert_handlers_restored(sentinel)
+
+
 # ---- a dead stderr before run.json -----------------------------------------
 
 def _run_with_dead_stderr(m, monkeypatch, capsys, tmp_path, exc, held=None):

@@ -161,7 +161,7 @@ def _assert_handlers_restored(sentinel, seen=()):
     assert sentinel.seen == list(seen)
 
 
-def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None):
+def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None, on_watchdog_start=None):
     """A fake DockerSandbox whose instances and finalize calls are recorded."""
     monkeypatch.setattr(m.docker_cli, "run",
                         lambda argv, *, timeout, stdin=None: Captured(1, b"", False, False))
@@ -177,6 +177,8 @@ def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             made.append(self)
+            if on_watchdog_start is not None:
+                self.watchdog.start = on_watchdog_start
 
         def start(self, *args, **kwargs):
             if on_start is not None:

@@ -470,12 +470,12 @@ def _docker_preflight_or_fail(repo: Path, image: str):
             f"--sandbox none to run unsandboxed on the host.")
 
 
-def _build_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
-    """Construct and start the backend named by --sandbox, returning
-    (sandbox, sandbox_info) for Runner's run_info. A docker-mode failure
-    during start() is cleaned up here (best-effort stop(), so a half-created
-    container/volume is not left running) before the exception propagates —
-    callers only need to decide what to report, not what to tear down."""
+def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
+    """Construct, but do not start, the backend named by --sandbox; returns
+    (sandbox, DockerConfig or None). The constructor creates nothing outside
+    this process, so the caller binds the result before _build_sandbox starts
+    it: from then on the caller's teardown owns whatever the start creates
+    (issue #211)."""
     if ctx.sandbox_mode == "docker":
         cfg = DockerConfig(
             image=args.image,
@@ -491,17 +491,24 @@ def _build_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
             max_patch_mb=args.max_patch_mb,
             keep_volume=args.keep_volume,
         )
-        sandbox = DockerSandbox(cfg, run_dir=run_dir, transcript=transcript, image_ref=ctx.image_ref)
-        try:
-            sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
-        except BaseException:
-            try:
-                sandbox.stop()
-            except Exception:
-                pass
-            raise
+        return DockerSandbox(cfg, run_dir=run_dir, transcript=transcript, image_ref=ctx.image_ref), cfg
+    return HostSandbox(ctx.worktree, max_worktree_mb=args.max_worktree_mb,
+                       max_worktree_files=args.max_worktree_files), None
+
+
+def _build_sandbox(sandbox, cfg, args, ctx: RunContext):
+    """Start `sandbox` (from _make_sandbox), returning sandbox_info for
+    Runner's run_info. A failure or an interrupt anywhere in the setup
+    (start(), the watchdog thread, sandbox_info) is cleaned up here
+    (best-effort stop(), so a half-created container/volume is not left
+    running) before the exception propagates — callers only need to decide
+    what to report, not what to tear down."""
+    try:
+        sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        if ctx.sandbox_mode != "docker":
+            return "none"
         sandbox.watchdog.start()  # only place a real Watchdog thread is started
-        sandbox_info = {
+        return {
             "backend": "docker", "image": args.image, "image_digest": ctx.image_digest,
             "image_pinned": ctx.image_pinned,
             "network": cfg.network, "memory": cfg.memory, "cpus": cfg.cpus,
@@ -511,12 +518,12 @@ def _build_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
             "max_worktree_files": cfg.max_worktree_files,
             "user": f"{sandbox.uid}:{sandbox.gid}",
         }
-    else:
-        sandbox = HostSandbox(ctx.worktree, max_worktree_mb=args.max_worktree_mb,
-                               max_worktree_files=args.max_worktree_files)
-        sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
-        sandbox_info = "none"
-    return sandbox, sandbox_info
+    except BaseException:
+        try:
+            sandbox.stop()
+        except Exception:
+            pass
+        raise
 
 
 def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
@@ -972,9 +979,10 @@ def _execute(ctx: RunContext, args, client) -> int:
             _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
                             transcript_path=transcript_path)
         transcript = Transcript(transcript_path)  # constructed BEFORE the sandbox so sandbox_reset events reach it
-        sandbox, sandbox_info = _build_sandbox(
-            args, ctx=ctx, run_dir=run_dir, transcript=transcript
-        )
+        # Bound before it is started: the `finally` below then stops it on
+        # every way out, a Ctrl-C between start() and the binding included.
+        sandbox, cfg = _make_sandbox(args, ctx=ctx, run_dir=run_dir, transcript=transcript)
+        sandbox_info = _build_sandbox(sandbox, cfg, args, ctx)
         sandbox_started = True
         # Issue #211: a SIGTERM or SIGHUP held since the slug was made is
         # raised here. run.json exists and the sandbox is whole and bound, so
