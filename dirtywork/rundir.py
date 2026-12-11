@@ -151,6 +151,33 @@ def _run_json_lock(run_dir: Path):
         os.close(fd)
 
 
+def write_json_atomic(path: Path, data) -> None:
+    """Write `data` as JSON to `path` atomically: a private temporary file in
+    the same directory (exclusive create, mode 0600, never through a symlink),
+    then os.replace. A reader sees the old file or the whole new one, never a
+    part. The one writer for run.json, --run-info-file and --result-file."""
+    path = Path(path)
+    for _ in range(100):
+        tmp_path = path.parent / f".{path.name}.{secrets.token_hex(16)}.tmp"
+        try:
+            fd = open_nofollow(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, cloexec=True)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise OSError(f"cannot allocate a private temporary file beside {path}")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(str(tmp_path), str(path))
+    finally:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def write_run_json(run_dir: Path, data: dict, *, expected_signature=None) -> None:
     """Atomically replace metadata using an exclusive, private temporary file.
 
@@ -162,25 +189,7 @@ def write_run_json(run_dir: Path, data: dict, *, expected_signature=None) -> Non
         if expected_signature is not None:
             if run_json_signature(read_run_json(run_dir)) != expected_signature:
                 raise RunJsonConflict("run metadata changed; retry the operation")
-        for _ in range(100):
-            tmp_path = run_dir / f".run.json.{secrets.token_hex(16)}.tmp"
-            try:
-                fd = open_nofollow(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, cloexec=True)
-                break
-            except FileExistsError:
-                continue
-        else:
-            raise OSError("cannot allocate a private run metadata temporary file")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2, sort_keys=True)
-                fh.write("\n")
-            os.replace(str(tmp_path), str(run_dir / "run.json"))
-        finally:
-            try:
-                tmp_path.unlink()
-            except FileNotFoundError:
-                pass
+        write_json_atomic(run_dir / "run.json", data)
 
 
 def update_run_json(run_dir: Path, transform) -> dict:

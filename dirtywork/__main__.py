@@ -29,7 +29,7 @@ from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
-                     run_dir_for, write_run_json, update_run_json)
+                     run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
     CHARS_PER_TOKEN,
     DEFAULT_MAX_TOKENS,
@@ -553,6 +553,21 @@ def _update_run_json(run_dir: Path, *, mark_ended: bool = True, **fields) -> Non
         pass
 
 
+def _write_run_info(path: Path, ctx: RunContext, *, run_dir: Path, transcript_path: Path) -> None:
+    """--run-info-file (issue #211): how a launcher learns which run it
+    started. Written once run.json exists. The values are converted exactly as
+    `_emit_result` and `_write_run_json_start` convert them, so the stdout
+    JSON, run.json and this file always agree."""
+    write_json_atomic(path, {
+        "slug": ctx.slug,
+        "run_dir": str(run_dir),
+        "transcript": str(transcript_path),
+        "worktree": str(ctx.worktree),
+        "branch": ctx.branch,
+        "host_pid": os.getpid(),
+    })
+
+
 def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: Path,
                   run_dir: Path, turns, usage: dict, final_message: str, provider: str, **extra) -> dict:
     """The one place that shapes the stdout JSON contract — both the success
@@ -925,6 +940,9 @@ def _execute(ctx: RunContext, args, client) -> int:
     sandbox_started = False
     runner = None
     try:
+        if args.run_info_file is not None:
+            _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
+                            transcript_path=transcript_path)
         transcript = Transcript(transcript_path)  # constructed BEFORE the sandbox so sandbox_reset events reach it
         sandbox, sandbox_info = _build_sandbox(
             args, ctx=ctx, run_dir=run_dir, transcript=transcript
@@ -1121,6 +1139,10 @@ def _add_run_flags(p, *, resume: bool) -> None:
     p.add_argument("--allow-commit", action="store_true", default=None,
                    help="host mode only: tell the worker to commit its work as it goes "
                         "(resume inherits this from the run it continues)")
+    p.add_argument("--run-info-file", type=Path, default=None, metavar="PATH",
+                   help="write the run's identity (slug, run_dir, transcript, worktree, "
+                        "branch, host_pid) as JSON to PATH once run.json exists, before "
+                        "the first model turn; written atomically")
 
 
 def _add_runs_parsers(sub) -> None:

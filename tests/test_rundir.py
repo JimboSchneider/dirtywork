@@ -241,3 +241,60 @@ def test_metadata_lock_refuses_hardlink_without_touching_target(tmp_path):
     with pytest.raises(OSError, match='unsafe run metadata lock'):
         rundir.write_run_json(tmp_path, {'status': 'done'})
     assert victim.read_text() == 'untouched'
+
+
+def _spy_os_replace(monkeypatch):
+    """Record every os.replace(src, dst) made while a test runs; the real
+    rename still happens. Shared with the --run-info-file and --result-file
+    tests, which import it from here."""
+    from dirtywork import rundir
+    calls = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        calls.append((Path(src), Path(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(rundir.os, "replace", replace)
+    return calls
+
+
+def _assert_atomic_renames(calls, target, count=1):
+    """`count` renames onto `target`, each from a private temporary file
+    beside it. A direct open-and-write of `target` makes none."""
+    sources = [src for src, dst in calls if dst == Path(target)]
+    assert len(sources) == count, calls
+    for src in sources:
+        assert src.parent == Path(target).parent
+        assert src.name.startswith(f".{Path(target).name}.") and src.name.endswith(".tmp")
+
+
+def test_write_json_atomic_replaces_the_whole_file_through_a_private_temp(tmp_path: Path, monkeypatch):
+    from dirtywork import rundir
+    target = tmp_path / "result.json"
+    replaced = _spy_os_replace(monkeypatch)
+    rundir.write_json_atomic(target, {"a": 1})
+    rundir.write_json_atomic(target, {"b": "two"})
+    assert target.read_text() == '{\n  "b": "two"\n}\n'
+    assert [p.name for p in tmp_path.iterdir()] == ["result.json"]
+    _assert_atomic_renames(replaced, target, count=2)    # one rename per write
+    if os.name == "posix":
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+
+
+def test_write_run_json_goes_through_the_one_atomic_writer(tmp_path: Path, monkeypatch):
+    # red if write_run_json keeps its own copy of the loop
+    from dirtywork import rundir
+    calls = []
+    monkeypatch.setattr(rundir, "write_json_atomic", lambda path, data: calls.append((path, data)))
+    rundir.write_run_json(tmp_path, {"status": "running"})
+    assert calls == [(tmp_path / "run.json", {"status": "running"})]
+
+
+def test_write_json_atomic_leaves_no_temp_when_the_rename_fails(tmp_path: Path):
+    from dirtywork import rundir
+    target = tmp_path / "result.json"
+    target.mkdir()
+    with pytest.raises(OSError):
+        rundir.write_json_atomic(target, {"a": 1})
+    assert [p.name for p in tmp_path.iterdir()] == ["result.json"]

@@ -1374,11 +1374,11 @@ Adds `--run-info-file PATH` to `run` and `resume`. The file holds `{slug, run_di
 Files: `dirtywork/__main__.py`, `dirtywork/rundir.py`, `tests/test_run_info_file.py` (new), `tests/test_rundir.py`.
 
 - [x] Dry run done: commit `8ddcbb3` on `04fb2c6` (re-applied on 2026-12-09; was `c0bb7f2`).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W2.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract text by Claude in the same PR: one synopsis line after `--allow-commit` in the `run` block (`machine-contract.md` line 41 at `f272abe`) and a sentence below it: the file receives the six fields once `run.json` exists and before the first model turn, on `run` and `resume`, written atomically; if the path cannot be written the run ends `model_error`, exit 1 (in Docker mode the worktree is kept and was never checked out, a known gap). Add the needle `--run-info-file`. `dirtywork/contract/SKILL.md` gets the flag only after the parser has it, because `tests/test_contract.py` fails for a flag the parser lacks.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W2.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract text by Claude in the same PR: one synopsis line after `--allow-commit` in the `run` block (`machine-contract.md` line 41 at `f272abe`) and a sentence below it: the file receives the six fields once `run.json` exists and before the first model turn, on `run` and `resume`, written atomically; if the path cannot be written the run ends `model_error`, exit 1 (in Docker mode the worktree is kept and was never checked out, a known gap). Add the needle `--run-info-file`. `dirtywork/contract/SKILL.md` gets the flag only after the parser has it, because `tests/test_contract.py` fails for a flag the parser lacks.
 
 Save as `brief-112-m1-w3.txt` (14554 bytes, 8 pairs: 7 edits, 1 new file).
 

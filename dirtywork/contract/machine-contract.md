@@ -39,6 +39,7 @@ dirtywork run --repo <path> "<task>"
     [--keep-volume]                   # docker mode only; skip volume cleanup
     [--max-patch-mb 10]               # docker mode only; diff.patch cap
     [--allow-commit]                  # host mode only; worker commits its own work
+    [--run-info-file PATH]            # write the run's identity as JSON to PATH; see below
 dirtywork contract                          # print this document (the installed version's) to stdout; exit 0
 dirtywork init [--agent claude|codex|gemini|cursor|copilot] [--repo <path>] [--no-user] [--force] [--stdout]
                                             # install the orchestrator skill — see "init" below
@@ -46,6 +47,17 @@ dirtywork --version                         # prints `dirtywork X.Y.Z`
 dirtywork dashboard [--port 8765] [--runs-dir <path>] [--open]
                                             # local web UI with review controls; port 0 selects a free port
 ```
+
+`--run-info-file PATH` (on `run` and `resume`) tells a launcher which run it
+started. Once `run.json` exists, and before the first model turn, the file is
+written with six fields: `slug`, `run_dir`, `transcript`, `worktree`, `branch`
+and `host_pid`. The write is atomic, so a reader never sees part of the file.
+A file already at PATH is replaced whole. If the path cannot be written, the
+run ends `model_error` and exits 1, and no transcript file is written. The
+worktree and branch are kept; on a Docker-mode `run` the worktree was created
+without a checkout, so it holds no files yet (a known gap). A file left at
+PATH by an earlier launch stays as it was when the write fails, and also when
+the command exits before the write.
 
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
