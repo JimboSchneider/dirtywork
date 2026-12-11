@@ -290,7 +290,7 @@ run-level fields that are known even when the agent loop never started).
 | `timeout` | ✓ | ✓ | `--timeout` wall clock reached |
 | `context_exhausted` | ✓ | ✓ | history could not be trimmed under the char budget |
 | `model_error` | ✓ | ✓ | repeated malformed replies/tool calls, an unreadable response body, or any exception the CLI caught |
-| `interrupted` | ✓ | ✓ | Ctrl-C during the loop |
+| `interrupted` | ✓ | ✓ | an interrupt (Ctrl-C, SIGTERM or SIGHUP) during the sandbox start or the loop, once `run.json` exists; a SIGTERM or SIGHUP that arrives while the run is ending does not change its status |
 | `stalled` | | ✓ | `--stall-turns` consecutive turns with no progress (no new tool call, no successful write, no new command output) |
 | `stuck` | | ✓ | 0.8: the same **failing** bash command ran `--stuck-repeats` times in a row (fingerprint as the stall detector's: timings/shas stripped); edits in between do not reset the streak, a passing run does |
 | `verify_failed` | | ✓ | 0.8: the worker declared itself done, but the `--verify` command exited non-zero on its last allowed round |

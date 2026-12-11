@@ -3044,12 +3044,12 @@ Wires the gate into `dirtywork/__main__.py` by launch phase, as the rulings and 
 Files: `dirtywork/__main__.py`, `tests/test_signals.py` (new), `tests/test_signals_loop.py` (new), `tests/test_signals_start.py` (new), `tests/test_signals_stderr.py` (new).
 
 - [x] Dry run done: commit `51d586a` on `6b38c25` (rebuilt on 2026-12-10 for spec question 39; was `ec703f4` from 2026-12-09 and `c53a82d` before).
-- [ ] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5a.
-- [ ] Byte review against the dry-run commit and the full suite on the host.
-- [ ] Real-Docker SIGHUP check on the worker's result, before the result is accepted (Jim, 2026-12-09); this plan runs it before any verdict is recorded: `python3 /private/tmp/claude-501/s/578456875615/scratchpad/m1/sighup/sighup_check.py <tree>` on a tree that holds the result, with the image `dirtywork-worker-pytest:0.14` local (the script is in the scratchpad, not in the repository; copy it somewhere durable first, and read its options in "Dry run"). Cases A to F and X must pass. Case X failed on `ec703f4` and passes on the dry-run tree `51d586a` since 2026-12-10, after Jim ruled on spec question 39 (see "Dry run"), so a failing case on the worker's result is a finding; record the result as it is, and do not record `accept` for M1-W5b while a case fails. Check that nothing named for the check is left in Docker afterwards.
-- [ ] Ledger row.
-- [ ] PR.
-- [ ] Contract text by Claude in the same PR: replace the parenthesis at lines 507 to 509 of `machine-contract.md` (as read at `f272abe`) and qualify lines 461 to 467. Exit `1`: an interrupt, Ctrl-C or SIGTERM or SIGHUP, ends the run `interrupted` with the same JSON from the moment `run.json` exists (a Ctrl-C in the last moments, after the final `run.json` update, is still a traceback as at base), the container removed, and the worktree kept, except that Ctrl-C before the sandbox started removes a new run's own worktree and branch, and a sandbox that fails to start ends `sandbox_error` with them removed; any other error before the sandbox has started keeps its own status (`model_error`), and a preflight refusal while a signal is held still exits `2`. Exit `128 + N` (143 for SIGTERM, 129 for SIGHUP): the signal came before the run had a slug; nothing created, nothing on stdout; a `--branch-from @<slug>` snapshot that had started is completed first and its commit stays. Once a slug exists the signal is held until the sandbox has started. A signal that arrives while the run is already writing its result does not change the result. Handlers are installed only for signals the platform has, only for `run` and `resume` on the main thread, and a signal the process was started ignoring (as under `nohup`) stays ignored. A signal that arrives before the handlers are installed, early in process start, ends the process by the signal with no file; the length of that interval is not guaranteed. With `--result-file`, a cancel before a slug does write the file (`exit_code` 143 or 129, empty `stdout`); the last-resort exit path of `main` (a cancel that escapes every phase, exit 128 + N) writes none. A second signal after the first changes nothing. If stderr cannot be written (a hung-up terminal), `run` and `resume` carry on, because every stderr write goes to a stream that ignores a failed write: the run is still recorded and finished, the JSON goes to stdout, the result file holds the result and, in Docker mode, a hang-up in the runner loop still exports the worker's files (a stderr closed at start gets no text at all, so stdout is the one JSON object); after a failed write to a hung-up terminal the process exit status is 120 whatever the command returned (with a stderr closed at start it is the command's own code; a `resume` with a closed stderr is not verified), and the result file holds the real code (host mode measured on 2026-12-09; the tolerant stderr and the Docker export on a hang-up through a shell, including a hang-up that reaches the whole process group, checked on 2026-12-10; a `finalize()` that fails for another reason before the export can still lose the work, see "Still open", item 9). Also stale after this brief: `docs/transcript-schema.md` 293 (`interrupted` is described as "Ctrl-C during the loop"), line number read at `6903a10` and to be re-read. Add the needle `SIGTERM`.
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5a.
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Real-Docker SIGHUP check on the worker's result, before the result is accepted (Jim, 2026-12-09); this plan runs it before any verdict is recorded: `python3 /private/tmp/claude-501/s/578456875615/scratchpad/m1/sighup/sighup_check.py <tree>` on a tree that holds the result, with the image `dirtywork-worker-pytest:0.14` local (the script is in the scratchpad, not in the repository; copy it somewhere durable first, and read its options in "Dry run"). Cases A to F and X must pass. Case X failed on `ec703f4` and passes on the dry-run tree `51d586a` since 2026-12-10, after Jim ruled on spec question 39 (see "Dry run"), so a failing case on the worker's result is a finding; record the result as it is, and do not record `accept` for M1-W5b while a case fails. Check that nothing named for the check is left in Docker afterwards.
+- [x] Ledger row.
+- [x] PR.
+- [x] Contract text by Claude in the same PR: replace the parenthesis at lines 507 to 509 of `machine-contract.md` (as read at `f272abe`) and qualify lines 461 to 467. Exit `1`: an interrupt, Ctrl-C or SIGTERM or SIGHUP, ends the run `interrupted` with the same JSON from the moment `run.json` exists (a Ctrl-C in the last moments, after the final `run.json` update, is still a traceback as at base), the container removed, and the worktree kept, except that Ctrl-C before the sandbox started removes a new run's own worktree and branch, and a sandbox that fails to start ends `sandbox_error` with them removed; any other error before the sandbox has started keeps its own status (`model_error`), and a preflight refusal while a signal is held still exits `2`. Exit `128 + N` (143 for SIGTERM, 129 for SIGHUP): the signal came before the run had a slug; nothing created, nothing on stdout; a `--branch-from @<slug>` snapshot that had started is completed first and its commit stays. Once a slug exists the signal is held until the sandbox has started. A signal that arrives while the run is already writing its result does not change the result. Handlers are installed only for signals the platform has, only for `run` and `resume` on the main thread, and a signal the process was started ignoring (as under `nohup`) stays ignored. A signal that arrives before the handlers are installed, early in process start, ends the process by the signal with no file; the length of that interval is not guaranteed. With `--result-file`, a cancel before a slug does write the file (`exit_code` 143 or 129, empty `stdout`); the last-resort exit path of `main` (a cancel that escapes every phase, exit 128 + N) writes none. A second signal after the first changes nothing. If stderr cannot be written (a hung-up terminal), `run` and `resume` carry on, because every stderr write goes to a stream that ignores a failed write: the run is still recorded and finished, the JSON goes to stdout, the result file holds the result and, in Docker mode, a hang-up in the runner loop still exports the worker's files (a stderr closed at start gets no text at all, so stdout is the one JSON object); after a failed write to a hung-up terminal the process exit status is 120 whatever the command returned (with a stderr closed at start it is the command's own code; a `resume` with a closed stderr is not verified), and the result file holds the real code (host mode measured on 2026-12-09; the tolerant stderr and the Docker export on a hang-up through a shell, including a hang-up that reaches the whole process group, checked on 2026-12-10; a `finalize()` that fails for another reason before the export can still lose the work, see "Still open", item 9). Also stale after this brief: `docs/transcript-schema.md` 293 (`interrupted` is described as "Ctrl-C during the loop"), line number read at `6903a10` and to be re-read. Add the needle `SIGTERM`.
 
 Save as `brief-112-m1-w5b.txt` (67334 bytes, 20 pairs: 16 edits, 4 new files).
 
@@ -4690,6 +4690,236 @@ Then call finish.
 
 Review notes for this brief. It is the largest of the six briefs, 67,334 bytes, about 2.5 times the 26,726 bytes of the largest reproduced byte-identical so far (issue #139 W1); M1-W1 at 32,763 bytes is now above that figure too. M1-W5b is the one most likely to need a resume with feedback. The context window recorded for this model in the issue #225 run was 262144 tokens. The largest single block is 14,963 bytes (the content of `tests/test_signals_loop.py`). Edits no test can see, to be checked in the byte replay: the annotation `e: BaseException` on `_fail_run` in `dirtywork/__main__.py`. Behaviour no test pins, so the replay cannot check it either: a refusal while a signal is held still exits 2 on the Docker name check and the `git worktree add` paths (only the run-directory path has a test with a held signal); `model_error` with the worktree kept when a non-sandbox error ends the held window with a signal held; no result file on the last-resort path in `main`. D28 (ruled 2026-12-09) is met in this brief by the one tolerant stderr of D55 (ruled 2026-12-10). The review of the prototype left two minor findings, settled as dry-run choices and not by Jim: the wrapper's attribute pass-through is pinned by one added test, and the two `with` statements in `main()` stay as two statements (a review mutant that nests them the other way survived on the prototype, so no test pins their order). Compare `_TolerantStream` and its installation in `main()` byte for byte. A refusal before a slug with a dead stderr now returns 2 and writes the result file where `c53a82d` raised out of `main` (`ec703f4` already returned 2). Not run: the ENOSPC case (no `/dev/full` on macOS). Not covered by the tolerant stderr ("Still open", items 1, 3, 7, 9, 10 and 11): the process exit status 120 after a failed write, a `finalize()` that raises for another reason, a dead stdout without `--result-file`, an argparse refusal, the commands that return before the wrapper, and more than one run at a time in one process.
 
+#### Brief M1-W5b-fix
+
+A review fix for PR #234, stacked on M1-W5b. An external review found (priority P2) that a Ctrl-C during watchdog startup left the sandbox unstopped: `_build_sandbox` in `dirtywork/__main__.py` guarded only `sandbox.start()`, so a Ctrl-C while the watchdog thread started, or before `_execute` had bound the function's result, ended the run `interrupted` and rolled the new worktree back without calling `sandbox.stop()`. The brief splits the function: `_make_sandbox` only constructs the backend, `_execute` binds it, and `_build_sandbox` starts it and stops it again if anything in the setup fails, so the existing `finally` in `_execute` stops the sandbox on every way out. It adds 2 tests. It does not cover the other Ctrl-C windows found by the review sweep (spec question 44).
+
+Files: `dirtywork/__main__.py`, `tests/test_signals.py`, `tests/test_signals_start.py`.
+
+- [x] Dry run done: commit `daeae8c` on `bc1b817` (scratch clone, not in the repository; the base's tree is identical to `b75ff71`'s).
+- [x] Launch the brief below verbatim through the released dirtywork with the metrics sampler active, stacked on M1-W5b (`--branch-from @issue-211-brief-m1-w5b-wires-1210083215-1d16f041`).
+- [x] Byte review against the dry-run commit and the full suite on the host.
+- [x] Red check: the new tests fail on the unfixed code (2 failed, 38 passed).
+- [x] Ledger: `docs/superpowers/bench/2026-12-11-issue-112-m1-w5b-fix-ledger.md`.
+- [x] PR: committed on the PR #234 branch.
+- [x] Contract and doc text by Claude in the same PR: none.
+
+Save as `brief-112-m1-w5b-fix.txt` (8646 bytes, 7 edit pairs, 0 new files).
+
+<!-- brief m1-w5b-fix -->
+```````text
+Issue #211, brief M1-W5b-fix (a review fix for PR #234). `_build_sandbox` in `dirtywork/__main__.py` guards only `sandbox.start()`; a Ctrl-C while the watchdog thread starts, or before `_execute` has bound the result, ends the run `interrupted` without ever calling `sandbox.stop()`. This brief splits the function: `_make_sandbox` only constructs the backend, `_execute` binds it, and `_build_sandbox` starts it, so the existing `finally` in `_execute` stops the sandbox on every way out.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `tests/test_signals.py`, `tests/test_signals_start.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/__main__.py`, not `/work/dirtywork/__main__.py`.
+All three files exist: NEVER write_file or append_file; use edit_file with the exact old/new text below, one pair at a time, in the order given.
+Do not change anything else. Each "old" text occurs exactly once in its file at the base, and still exactly once when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 473-478 at the base; the nearest definition above the change is `_build_sandbox` (line 473).
+
+OLD:
+`````text
+def _build_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
+    """Construct and start the backend named by --sandbox, returning
+    (sandbox, sandbox_info) for Runner's run_info. A docker-mode failure
+    during start() is cleaned up here (best-effort stop(), so a half-created
+    container/volume is not left running) before the exception propagates —
+    callers only need to decide what to report, not what to tear down."""
+`````
+
+NEW:
+`````text
+def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
+    """Construct, but do not start, the backend named by --sandbox; returns
+    (sandbox, DockerConfig or None). The constructor creates nothing outside
+    this process, so the caller binds the result before _build_sandbox starts
+    it: from then on the caller's teardown owns whatever the start creates
+    (issue #211)."""
+`````
+
+## PAIR 2
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 494-504 at the base; the nearest definition above the change is `_build_sandbox` (line 473).
+
+OLD:
+`````text
+        sandbox = DockerSandbox(cfg, run_dir=run_dir, transcript=transcript, image_ref=ctx.image_ref)
+        try:
+            sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        except BaseException:
+            try:
+                sandbox.stop()
+            except Exception:
+                pass
+            raise
+        sandbox.watchdog.start()  # only place a real Watchdog thread is started
+        sandbox_info = {
+`````
+
+NEW:
+`````text
+        return DockerSandbox(cfg, run_dir=run_dir, transcript=transcript, image_ref=ctx.image_ref), cfg
+    return HostSandbox(ctx.worktree, max_worktree_mb=args.max_worktree_mb,
+                       max_worktree_files=args.max_worktree_files), None
+
+
+def _build_sandbox(sandbox, cfg, args, ctx: RunContext):
+    """Start `sandbox` (from _make_sandbox), returning sandbox_info for
+    Runner's run_info. A failure or an interrupt anywhere in the setup
+    (start(), the watchdog thread, sandbox_info) is cleaned up here
+    (best-effort stop(), so a half-created container/volume is not left
+    running) before the exception propagates — callers only need to decide
+    what to report, not what to tear down."""
+    try:
+        sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        if ctx.sandbox_mode != "docker":
+            return "none"
+        sandbox.watchdog.start()  # only place a real Watchdog thread is started
+        return {
+`````
+
+## PAIR 3
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 514-519 at the base; the nearest definition above the change is `_build_sandbox` (line 473).
+
+OLD:
+`````text
+    else:
+        sandbox = HostSandbox(ctx.worktree, max_worktree_mb=args.max_worktree_mb,
+                               max_worktree_files=args.max_worktree_files)
+        sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+        sandbox_info = "none"
+    return sandbox, sandbox_info
+`````
+
+NEW:
+`````text
+    except BaseException:
+        try:
+            sandbox.stop()
+        except Exception:
+            pass
+        raise
+`````
+
+## PAIR 4
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 975-977 at the base; the nearest definition above the change is `_execute` (line 944).
+
+OLD:
+`````text
+        sandbox, sandbox_info = _build_sandbox(
+            args, ctx=ctx, run_dir=run_dir, transcript=transcript
+        )
+`````
+
+NEW:
+`````text
+        # Bound before it is started: the `finally` below then stops it on
+        # every way out, a Ctrl-C between start() and the binding included.
+        sandbox, cfg = _make_sandbox(args, ctx=ctx, run_dir=run_dir, transcript=transcript)
+        sandbox_info = _build_sandbox(sandbox, cfg, args, ctx)
+`````
+
+## PAIR 5
+FILE: tests/test_signals.py
+KIND: edit_file
+old is line 164 at the base; the nearest definition above the change is `_docker_fakes` (line 164).
+
+OLD:
+`````text
+def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None):
+`````
+
+NEW:
+`````text
+def _docker_fakes(m, monkeypatch, *, on_start=None, on_stop=None, on_watchdog_start=None):
+`````
+
+## PAIR 6
+FILE: tests/test_signals.py
+KIND: edit_file
+old is line 179 at the base; the nearest definition above the change is `__init__` (line 177), inside `_docker_fakes` (line 164).
+
+OLD:
+`````text
+            made.append(self)
+`````
+
+NEW:
+`````text
+            made.append(self)
+            if on_watchdog_start is not None:
+                self.watchdog.start = on_watchdog_start
+`````
+
+## PAIR 7
+FILE: tests/test_signals_start.py
+KIND: edit_file
+old is lines 206-209 at the base; the nearest definition above the change is `test_ctrl_c_inside_sandbox_start_on_resume_leaves_the_prior_worktree` (line 186).
+
+OLD:
+`````text
+    _assert_handlers_restored(sentinel)
+
+
+# ---- a dead stderr before run.json -----------------------------------------
+`````
+
+NEW:
+`````text
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_as_the_watchdog_starts_stops_the_sandbox(tmp_path, monkeypatch, capsys, sentinel):
+    # start() has returned, the sandbox is not yet the caller's: red when the
+    # teardown only owns the sandbox once _build_sandbox has returned.
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, finalized = _docker_fakes(m, monkeypatch, on_watchdog_start=_ctrl_c)
+    rc = no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_ended_interrupted(payload, rc)
+    assert len(made) == 1 and made[0].stopped                  # the container is torn down
+    assert finalized == []                                      # it never started: nothing to export
+    _assert_rolled_back(payload, repo)
+    _assert_handlers_restored(sentinel)
+
+
+def test_ctrl_c_as_the_watchdog_starts_on_resume_stops_the_sandbox(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    _docker_fakes(m, monkeypatch)
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 0
+    first = json.loads(capsys.readouterr().out)
+    made, finalized = _docker_fakes(m, monkeypatch, on_watchdog_start=_ctrl_c)
+    rc = no_escape(m.main)(["resume", Path(first["run_dir"]).name, "--feedback", "keep going"])
+    payload = json.loads(capsys.readouterr().out)
+    _assert_interrupted(payload, rc)                            # the prior worktree is kept
+    assert len(made) == 1 and made[0].stopped
+    assert finalized == []
+    _assert_handlers_restored(sentinel)
+
+
+# ---- a dead stderr before run.json -----------------------------------------
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_signals.py tests/test_signals_start.py` (expect `40 passed`).
+2. Full suite (use timeout=300): `python3 -m pytest -q -p no:cacheprovider`
+   Expect inside the worker container: `3221 passed, 29 skipped, 38 deselected` (measured on the dry-run tree with the change applied).
+If a count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+```````
+
 #### Run
 
 The six runs go in order. A run starts only after the previous result has been reviewed and its verdict recorded (see "Review"; ruled 2026-12-09). Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:
@@ -4828,7 +5058,7 @@ No worker brief. These are Claude-led steps, each needing Jim's explicit go-ahea
 
 ## Ledger
 
-One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, plus `2026-12-11-issue-112-m1-w5a-fix-ledger.md` for the review fix to PR #233 (brief M1-W5a-fix), each with its sampler CSV beside it, following the issue #139 ledgers. The Verdict column carries the verdict recorded with `runs verdict`; M1-W5b's ledger also names the result of the real-Docker SIGHUP check. One row per attempt, columns as in the issue #139 W1 ledger:
+One file per run under `docs/superpowers/bench/`, named `<date>-issue-112-<brief id>-ledger.md`. M1 has six: `<date>-issue-112-m1-w1-ledger.md`, `<date>-issue-112-m1-w2-ledger.md`, `<date>-issue-112-m1-w3-ledger.md`, `<date>-issue-112-m1-w4-ledger.md`, `<date>-issue-112-m1-w5a-ledger.md` and `<date>-issue-112-m1-w5b-ledger.md`, plus `2026-12-11-issue-112-m1-w5a-fix-ledger.md` for the review fix to PR #233 (brief M1-W5a-fix) and `2026-12-11-issue-112-m1-w5b-fix-ledger.md` for the review fix to PR #234 (brief M1-W5b-fix), each with its sampler CSV beside it, following the issue #139 ledgers. The Verdict column carries the verdict recorded with `runs verdict`; M1-W5b's ledger also names the result of the real-Docker SIGHUP check. One row per attempt, columns as in the issue #139 W1 ledger:
 
 | Run suffix | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
