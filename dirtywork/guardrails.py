@@ -117,7 +117,7 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # these, so `git -C ../.. config ...` or `git -c core.hooksPath=x push` had the
 # exact same effect as the plain form but slipped past the denylist. Every
 # git-subcommand rule below is prefixed with this instead of a bare `\bgit\s+`.
-_GIT_OPTS = r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*"
+_GIT_OPTS = r"\bgit\s+(?:(?>-[Cc]\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*+"
 _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS THE CONTRACT
     ("always", "sudo is not allowed", r"\bsudo\b"),
     ("always", "git push is not allowed — leave changes uncommitted for review",
@@ -132,17 +132,18 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
      # else. Enumerating write flags is whack-a-mole (--local/--global/--system/
      # --file/--unset/… all write shared config from a linked worktree), so we
      # invert it: block `git config` unless a read flag precedes the next separator.
-     _GIT_OPTS + r"config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
-     r"|" + _GIT_OPTS + r"remote\s+(add|set-url|remove|rm|rename)\b"
-     r"|" + _GIT_OPTS + r"(update-ref|gc|filter-branch)\b"
-     r"|" + _GIT_OPTS + r"reflog\s+(expire|delete)\b"
-     r"|" + _GIT_OPTS + r"worktree\s+(add|remove|prune|move)\b"
-     r"|" + _GIT_OPTS + r"branch\s+(-[dDmM]\b|--(delete|move)\b)"
-     r"|" + _GIT_OPTS + r"tag\s+(-d\b|--delete\b)"),
+     _GIT_OPTS + r"(?:config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
+     r"|remote\s+(add|set-url|remove|rm|rename)\b"
+     r"|(update-ref|gc|filter-branch)\b"
+     r"|reflog\s+(expire|delete)\b"
+     r"|worktree\s+(add|remove|prune|move)\b"
+     r"|branch\s+(-[dDmM]\b|--(delete|move)\b)"
+     r"|tag\s+(-d\b|--delete\b))"),
     ("host", "destructive command targeting a path outside the worktree",
-     r"\b(rm|mv|chmod|chown)\b[^|;&]*\s['\"]?" + _HOME_ESCAPE_TARGET),
+     r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
+     + _HOME_ESCAPE_TARGET),
     ("always", "piping a download into an interpreter is not allowed",
-     r"\b(curl|wget)\b[^|;&]*\|\s*['\"]?\w*\s*"
+     r"\b(curl|wget)\b[^|;&]*\|\s*+['\"]?\w*\s*"
      r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b"),
     ("always", "system-control commands are not allowed",
      r"\b(osascript|launchctl|shutdown|reboot|killall)\b"),

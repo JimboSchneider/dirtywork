@@ -40,7 +40,7 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # git accepts global options (-C <path>, -c <key>=<value>, --<flag>[=value],
 # -<x>) before the subcommand; every git-subcommand rule below is prefixed
 # with this instead of a bare `\bgit\s+`.
-_GIT_OPTS = r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*"
+_GIT_OPTS = r"\bgit\s+(?:(?>-[Cc]\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*+"
 
 
 @dataclass(frozen=True)
@@ -69,21 +69,22 @@ SHELL_RULES: "tuple[ShellRule, ...]" = (
     # worktree. Read-only forms (config --get/--list, remote -v, worktree
     # list, bare reflog) are intentionally NOT matched.
     ShellRule(2, "host",
-              _GIT_OPTS + r"config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
-              r"|" + _GIT_OPTS + r"remote\s+(add|set-url|remove|rm|rename)\b"
-              r"|" + _GIT_OPTS + r"(update-ref|gc|filter-branch)\b"
-              r"|" + _GIT_OPTS + r"reflog\s+(expire|delete)\b"
-              r"|" + _GIT_OPTS + r"worktree\s+(add|remove|prune|move)\b"
-              r"|" + _GIT_OPTS + r"branch\s+(-[dDmM]\b|--(delete|move)\b)"
-              r"|" + _GIT_OPTS + r"tag\s+(-d\b|--delete\b)",
+              _GIT_OPTS + r"(?:config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
+              r"|remote\s+(add|set-url|remove|rm|rename)\b"
+              r"|(update-ref|gc|filter-branch)\b"
+              r"|reflog\s+(expire|delete)\b"
+              r"|worktree\s+(add|remove|prune|move)\b"
+              r"|branch\s+(-[dDmM]\b|--(delete|move)\b)"
+              r"|tag\s+(-d\b|--delete\b))",
               "git command that writes the parent repo's shared refs/config is not allowed",
               Capability.REPO_CONTROL, ReasonCode.REPO_CONTROL),
     ShellRule(3, "host",
-              r"\b(rm|mv|chmod|chown)\b[^|;&]*\s['\"]?" + _HOME_ESCAPE_TARGET,
+              r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
+              + _HOME_ESCAPE_TARGET,
               "destructive command targeting a path outside the worktree",
               Capability.HOST_FS, ReasonCode.HOST_FS_DESTRUCTIVE),
     ShellRule(4, "always",
-              r"\b(curl|wget)\b[^|;&]*\|\s*['\"]?\w*\s*"
+              r"\b(curl|wget)\b[^|;&]*\|\s*+['\"]?\w*\s*"
               r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b",
               "piping a download into an interpreter is not allowed",
               Capability.REMOTE_CODE_EXEC, ReasonCode.REMOTE_CODE_EXEC),
