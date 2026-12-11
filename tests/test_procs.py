@@ -10,6 +10,8 @@ import pytest
 from dirtywork import procs
 from dirtywork.procs import Captured, MAX_CAPTURE_BYTES, run_capped, _spawn_windows, _kill_tree, _Tree, _fail
 
+from .test_cancel import sentinel  # noqa: F401  (fixture)
+
 
 def test_run_capped_returns_output_and_returncode():
     result = run_capped(["bash", "-c", "echo hi; exit 3"], timeout=5)
@@ -104,6 +106,74 @@ def test_run_capped_kills_the_child_when_interrupted_before_the_wait(monkeypatch
         run_capped(["sleep", "30"], timeout=30)
     assert spawned[0].wait(timeout=5) == -signal.SIGKILL
     spawned[0].stdout.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fork and process groups")
+def test_a_cancel_during_the_spawn_handoff_still_kills_the_child(monkeypatch, sentinel):
+    # A real SIGTERM, sent by the forked child before it execs: it lands while
+    # Popen waits for the exec, before run_capped holds the child.
+    import signal
+    from dirtywork import cancel
+    parent = os.getpid()
+    spawned = []
+
+    def signal_the_parent_then_exec():
+        os.kill(parent, signal.SIGTERM)
+        time.sleep(0.2)
+
+    class SignalledDuringSpawn(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            kwargs["preexec_fn"] = signal_the_parent_then_exec
+            try:
+                super().__init__(*args, **kwargs)
+            finally:
+                spawned.append(self)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", SignalledDuringSpawn)
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+    assert sentinel.seen == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_a_cancel_right_after_popen_returns_still_kills_the_child(monkeypatch, sentinel):
+    import signal
+    from dirtywork import cancel
+    spawned = []
+
+    class SignalledAfterSpawn(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            spawned.append(self)
+            signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(procs.subprocess, "Popen", SignalledAfterSpawn)
+    with cancel.signals_cancel_run():
+        cancel.release()
+        with pytest.raises(cancel.RunCancelled):
+            run_capped(["sleep", "30"], timeout=30)
+    assert spawned[0].wait(timeout=5) == -signal.SIGKILL
+    spawned[0].stdout.close()
+
+
+def test_run_capped_leaves_the_gate_as_it_found_it(sentinel):
+    import signal
+    from dirtywork import cancel
+    with cancel.signals_cancel_run():
+        cancel.release()
+        run_capped([sys.executable, "-c", "pass"], timeout=10)
+        with pytest.raises(cancel.RunCancelled):        # still open: a cancel raises
+            signal.raise_signal(signal.SIGTERM)
+    with cancel.signals_cancel_run():
+        cancel.hold()
+        run_capped([sys.executable, "-c", "pass"], timeout=10)
+        signal.raise_signal(signal.SIGTERM)             # still held: remembered, not raised
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release()
 
 
 # Windows-only tests below -----------------------------------------------------

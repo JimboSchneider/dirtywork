@@ -70,11 +70,16 @@ def _gate():
     return None
 
 
-def hold() -> None:
-    """From now on a cancel signal is remembered, not raised."""
+def hold() -> bool:
+    """From now on a cancel signal is remembered, not raised. Return whether
+    the gate was open, so a caller that holds only for a short section knows
+    to release() after it (and not to open a gate someone else held)."""
     gate = _gate()
-    if gate is not None:
-        gate.held = True
+    if gate is None:
+        return False
+    was_open = not gate.held
+    gate.held = True
+    return was_open
 
 
 def release() -> None:

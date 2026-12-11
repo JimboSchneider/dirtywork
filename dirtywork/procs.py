@@ -5,7 +5,7 @@ import signal
 import subprocess
 import threading
 from dataclasses import dataclass
-from . import osfs
+from . import cancel, osfs
 from .osfs import (CREATE_SUSPENDED, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
                    JobObjectExtendedLimitInformation, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
                    TH32CS_SNAPTHREAD, THREAD_SUSPEND_RESUME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -186,12 +186,27 @@ def run_capped(argv: list[str], *, timeout: float, cwd=None, env=None,
     pipe from filling, even past the cap), and enforce `timeout` by killing
     the whole process group (POSIX) or job (Windows) so backgrounded children cannot outlive the call.
     """
-    spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    # Issue #211: from the fork inside Popen until the try below owns the
+    # child, a cancel must not raise -- the child would have no owner and,
+    # in its own session or job, would outlive the run. Hold it across the
+    # handoff; it is raised inside the try, where the tree is killed. A
+    # Ctrl-C does not go through the gate, so it is not held here.
+    reopen = cancel.hold()
+    try:
+        spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)
+    except BaseException:
+        if reopen:
+            cancel.release()
+        raise
     if isinstance(spawned, Captured):
+        if reopen:
+            cancel.release()                # nothing was started: nothing to kill
         return spawned
     proc, tree = spawned
 
     try:
+        if reopen:
+            cancel.release()                # a cancel held during the spawn raises here
         captured = bytearray()
         truncated = False
         lock = threading.Lock()
