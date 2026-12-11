@@ -5,6 +5,7 @@ import json
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # urllib's timeout is per-socket-op, not a whole-transfer deadline, and resp.read()
@@ -37,6 +38,38 @@ class MalformedResponse(LLMError):
     to __main__._fail_run, which keeps a docker volume for recovery."""
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """A model endpoint never needs a redirect, and following one would re-send
+    the API key header to whatever host the Location names."""
+
+    def _refuse(self, req, code, target):
+        raise LLMError(f"HTTP {code} redirect from {req.full_url} to "
+                       f"{target} refused; set --base-url to the final address")
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        try:
+            return super().http_error_302(req, fp, code, msg, headers)
+        except ValueError:
+            # urllib parses the raw Location itself and raises on a bad host
+            self._refuse(req, code, "a target that could not be parsed")
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            u = urllib.parse.urlsplit(newurl)
+            host, port = u.hostname, u.port
+            if not (u.scheme.isprintable() and host and host.isprintable()):
+                raise ValueError(newurl)
+            target = f"{u.scheme}://{host}" + (f":{port}" if port else "")
+        except ValueError:
+            target = "a target that could not be parsed"
+        self._refuse(req, code, target)
+
+
+_OPENER = urllib.request.build_opener(_RefuseRedirect)
+
+
 def http_json(url: str, payload, headers: dict, timeout: float, *, method: str = "POST") -> dict:
     """Bounded stdlib HTTP JSON request shared by every Provider adapter:
     a whole-transfer wall-clock deadline (not urllib's per-socket-op timeout),
@@ -51,7 +84,7 @@ def http_json(url: str, payload, headers: dict, timeout: float, *, method: str =
     deadline = time.monotonic() + timeout
     resp = None
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = _OPENER.open(req, timeout=timeout)
         # urllib's timeout is per-socket-op and resp.read() refills across many
         # recvs, so a drip-fed body could outlast the deadline. Read one recv at
         # a time (read1 returns available bytes) with the socket timeout tightened
