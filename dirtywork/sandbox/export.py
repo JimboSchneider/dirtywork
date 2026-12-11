@@ -153,6 +153,7 @@ class ExportReport:
     files: int
     bytes: int
     escaping_symlinks: list
+    blobs: int = 0  # regular files and symlinks, i.e. not directories
 
 
 class _CountingReader:
@@ -235,6 +236,7 @@ def extract_validated(stream, dest: Path, *, max_files: int, max_bytes: int) -> 
     dest_real = os.path.realpath(str(dest))
     counting = _CountingReader(stream, max_bytes)
     files = 0
+    blobs = 0
     total_bytes = 0
     escaping_symlinks = []
 
@@ -258,6 +260,7 @@ def extract_validated(stream, dest: Path, *, max_files: int, max_bytes: int) -> 
                         f"symlinks are allowed)"
                     )
 
+                blobs += not member.isdir()
                 name = member.name
                 if posixpath.isabs(name):
                     raise ExportError(f"export archive contains an absolute path '{name}'")
@@ -321,7 +324,7 @@ def extract_validated(stream, dest: Path, *, max_files: int, max_bytes: int) -> 
         _cleanup_to_dot_git_only(dest)
         raise ExportError(f"export extraction failed: {e}")
 
-    return ExportReport(files=files, bytes=total_bytes, escaping_symlinks=escaping_symlinks)
+    return ExportReport(files=files, bytes=total_bytes, escaping_symlinks=escaping_symlinks, blobs=blobs)
 
 
 def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects_dir: Path,
@@ -430,6 +433,14 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
             init_captured = run(init_argv, timeout=docker_cli.T_EXPORT_STEP)
             if init_captured.returncode != 0:
                 return _fail(f"nested repository splice failed at {root}: {init_captured.output.decode('utf-8', 'replace')[:500]}")
+
+            # a2. the same attribute override as the main export git directory
+            attrs_argv = docker_args.exec_argv(
+                name, ["/bin/sh", "-c", f"mkdir -p $GIT_DIR/info && echo '{lifecycle.EXPORT_ATTRIBUTES}' > $GIT_DIR/info/attributes"],
+                workdir="/work/" + root, env=env)
+            attrs_captured = run(attrs_argv, timeout=docker_cli.T_EXPORT_STEP)
+            if attrs_captured.returncode != 0:
+                return _fail(f"nested repository splice failed at {root}: {attrs_captured.output.decode('utf-8', 'replace')[:500]}")
 
             # b. read-tree --empty
             empty_argv = docker_args.exec_argv(name, ["/usr/bin/git", "read-tree", "--empty"],
@@ -617,6 +628,11 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
             # the stream ended cleanly from tarfile's point of view but git archive
             # itself failed or was killed by the timer: the tree may be incomplete
             return _fail(f"git archive failed or timed out (rc {archive_proc.returncode})")
+        # Defence in depth: the archive must hold every blob of the tree (a gitlink
+        # is not a blob), whatever the attributes did. The index is that tree.
+        expected_blobs = sum(1 for mode, _ in index_entries if mode != "160000")
+        if report.blobs != expected_blobs:
+            return _fail(f"export archive holds {report.blobs} files but the tree has {expected_blobs}")
         worktree_bytes = report.bytes
         worktree_files = report.files
         escaping_symlinks = report.escaping_symlinks

@@ -9,11 +9,17 @@ from . import docker_args
 from . import docker_cli
 
 
+# info/attributes line of every git directory the export builds a tree with
+EXPORT_ATTRIBUTES = "* -export-ignore -export-subst diff=dw-none -text -eol -filter -ident -working-tree-encoding"
+
 # Template for the init script used by the export container (env layout)
 ENV_INIT_SCRIPT = (
     "set -e; "
     "/usr/bin/git init -q --template= ; "
     "echo /repo.git/objects > /gitdir/objects/info/alternates; "
+    # info/attributes outranks every .gitattributes in the tree and in /work
+    "mkdir -p /gitdir/info; "
+    "echo '" + EXPORT_ATTRIBUTES + "' > /gitdir/info/attributes; "
     "/usr/bin/git symbolic-ref HEAD refs/heads/{branch}; "
     "/usr/bin/git update-ref refs/heads/{branch} {base_commit}; "
     "{populate}"
