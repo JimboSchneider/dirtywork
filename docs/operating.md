@@ -709,6 +709,22 @@ are not part of the installed package.
   tree by hand instead, inspect the volume directly (`docker run --rm -v
   dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
   dw-<slug>-work` once you're done.
+- **A run interrupted while it was finishing** (for example a second
+  Ctrl-C after the first) — the Docker volume `dw-<slug>-work` is kept from
+  the start of finalization until the export has finished, so an interrupt
+  in that window no longer deletes the worker's only copy of its work.
+  `dirtywork` prints one line on stderr:
+
+  ```text
+  docker volume dw-<slug>-work kept: the export did not finish. If the worktree is missing the work, run `dirtywork runs export <slug>` to recover it.
+  ```
+
+  If the worktree is missing the work, `dirtywork runs export <slug>` copies
+  it out of the volume. If the worktree already has the work (the interrupt
+  came after the export had copied it), the command refuses because the
+  worktree is not empty, and you can remove the volume with `docker volume
+  rm dw-<slug>-work`. With `--keep-volume` the volume is kept as before and
+  no line is printed.
 
 
 ### Inspecting file changes in the dashboard
