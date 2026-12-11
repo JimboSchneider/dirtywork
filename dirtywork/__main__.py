@@ -1143,6 +1143,10 @@ def _add_run_flags(p, *, resume: bool) -> None:
                    help="write the run's identity (slug, run_dir, transcript, worktree, "
                         "branch, host_pid) as JSON to PATH once run.json exists, before "
                         "the first model turn; written atomically")
+    p.add_argument("--result-file", type=Path, default=None, metavar="PATH",
+                   help="when the command ends, write {\"exit_code\": N, \"stdout\": TEXT} "
+                        "to PATH: the exit code and exactly the text printed to stdout "
+                        "(empty on exit 2); written atomically")
 
 
 def _add_runs_parsers(sub) -> None:
@@ -1273,6 +1277,59 @@ def _parse_args(argv):
     return _build_parser().parse_args(argv)
 
 
+class _StdoutTee:
+    """A pass-through for sys.stdout that also keeps what was written, so
+    --result-file can hold exactly the text this invocation printed. If stdout
+    itself can no longer be written (the launcher closed its pipe, the terminal
+    hung up, the stream is closed) or is absent (sys.stdout is None when fd 1
+    was closed at start), the text is still kept and the run goes on: that is
+    the case the file exists for."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._parts = []
+
+    def write(self, text):
+        self._parts.append(text)
+        if self._inner is not None:
+            try:
+                self._inner.write(text)
+            except (OSError, ValueError):
+                pass
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
+def _write_result_file(path: Path, exit_code: int, stdout_text: str) -> None:
+    """--result-file (issue #211). Best effort: by now the run has ended and
+    printed its JSON, so a file that cannot be written must not change the
+    exit code. The launcher then falls back to the process's own exit status."""
+    try:
+        write_json_atomic(path, {"exit_code": exit_code, "stdout": stdout_text})
+    except OSError as e:
+        _err(f"cannot write --result-file {path}: {e}")
+
+
+def _with_result_file(args) -> int:
+    """Run `run`/`resume`; with --result-file, tee stdout and write the file
+    when the command returns. The ONE place the result file is written: every
+    return of _run_or_resume (exit 0, 1 and the preflight 2) passes through
+    here, and no emit site knows the file exists. sys.stdout is looked up at
+    call time, so this works under run_once's redirect too."""
+    if args.result_file is None:
+        return _run_or_resume(args)
+    tee = _StdoutTee(sys.stdout)
+    with contextlib.redirect_stdout(tee):
+        code = _run_or_resume(args)
+    _write_result_file(args.result_file, code, tee.text())
+    return code
+
+
 def run_once(argv: list) -> dict:
     """Run one dirtywork invocation in-process and return its stdout JSON.
     Relies on the machine contract -- exactly one JSON object on stdout after
@@ -1311,6 +1368,11 @@ def main(argv: list | None = None) -> int:
     if args.cmd == "bench":
         from . import bench as bench_mod
         return bench_mod.dispatch(args)
+    return _with_result_file(args)
+
+
+def _run_or_resume(args) -> int:
+    """The body of `run` and `resume`: preflight (exit 2), then _execute."""
     try:
         prior = _load_resume_target(args) if args.cmd == "resume" else None
         repo = Path(prior["repo"]) if prior else args.repo

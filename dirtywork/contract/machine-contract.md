@@ -40,6 +40,7 @@ dirtywork run --repo <path> "<task>"
     [--max-patch-mb 10]               # docker mode only; diff.patch cap
     [--allow-commit]                  # host mode only; worker commits its own work
     [--run-info-file PATH]            # write the run's identity as JSON to PATH; see below
+    [--result-file PATH]              # write the exit code and stdout as JSON to PATH; see below
 dirtywork contract                          # print this document (the installed version's) to stdout; exit 0
 dirtywork init [--agent claude|codex|gemini|cursor|copilot] [--repo <path>] [--no-user] [--force] [--stdout]
                                             # install the orchestrator skill — see "init" below
@@ -58,6 +59,19 @@ worktree and branch are kept; on a Docker-mode `run` the worktree was created
 without a checkout, so it holds no files yet (a known gap). A file left at
 PATH by an earlier launch stays as it was when the write fails, and also when
 the command exits before the write.
+
+`--result-file PATH` (on `run` and `resume`) gives a launcher the result without
+reading the child's pipe. When the command ends, the file is written once with
+one JSON object: `exit_code`, the code the command returned, and `stdout`,
+exactly the text it printed (the result JSON object and its final newline, or
+the empty string on exit 2). The write is atomic. The file is not written when
+argument parsing fails, when a signal kills the process, when an exception
+escapes `main`, or on a Ctrl-C before `run.json` exists. If stdout can no
+longer be written, the run still ends and the file holds its result; the
+process exit status may then differ from `exit_code` (a status of 120 after a
+failed stderr write was measured on 2026-12-09 and is recorded in the design
+spec). If the file cannot be written, one `error:` line goes to stderr and
+stdout and the exit code stay as they were.
 
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
@@ -548,7 +562,8 @@ never got far enough to know.
   here — but the run loop itself already converts in-loop Ctrl-C to status
   `interrupted` before it would reach this point.)
 - `2` — preflight or environment error (LM Studio unreachable, model not
-  loaded, `--repo` not a git repo, etc.); nothing is created.
+  loaded, `--repo` not a git repo, etc.); nothing is created, except the
+  `--result-file` when one was asked for.
 
 All progress (transcript path, worktree path, `error:`-prefixed messages) is
 written to stderr; watch a live run with `tail -f` on the transcript path (events land one turn at a time since 1.0).
