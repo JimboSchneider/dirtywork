@@ -42,6 +42,14 @@ SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
+_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+
+
+def _safe_text(text: str) -> str:
+    """Worker-authored text made safe to show: every control character except
+    newline, tab and CR before LF (C0, DEL, C1 -- ESC, CR, OSC and CSI starters) is spelled
+    out as \\xNN instead of reaching the terminal."""
+    return _CONTROL_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
 
 
 class RunsError(Exception):
@@ -190,7 +198,7 @@ def cmd_list(args) -> int:
     if not rows:
         print("no runs found")
         return 0
-    print(format_table(LIST_COLUMNS, rows))
+    print(_safe_text(format_table(LIST_COLUMNS, rows)))
     return 0
 
 
@@ -606,7 +614,7 @@ def render_markdown(slug: str, data: dict, events: list, *, diff=None, error=Non
         # not be wrapped in a ```diff fence like a real patch would be.
         lines += ["## Diff", ""]
         lines += [diff, ""] if diff == NO_PATCH_NOTE else _md_block(diff, "diff")
-    return "\n".join(lines).rstrip() + "\n"
+    return _safe_text("\n".join(lines).rstrip() + "\n")
 
 
 NO_PATCH_NOTE = "no diff.patch for this run (host mode, or the export never ran)"
@@ -650,22 +658,22 @@ def cmd_show(args) -> int:
         return 0
 
     for key in SHOW_FIELDS:
-        print(f"{key}: {_summary_value(key, data)}")
+        print(_safe_text(f"{key}: {_summary_value(key, data)}"))
     print()
-    print(json.dumps(data, indent=2, sort_keys=True))
+    print(_safe_text(json.dumps(data, indent=2, sort_keys=True)))
 
     if transcript_path.is_file():
         print("\ntimeline:")
         events, read_error = read_transcript_events(transcript_path)
         if read_error:
-            print(f"  (cannot read transcript: {read_error})")
+            print(_safe_text(f"  (cannot read transcript: {read_error})"))
         for event in events:
-            print(_timeline_line(event))
+            print(_safe_text(_timeline_line(event)))
 
     if want_diff:
         if patch_path.is_file():
             print("\ndiff:")
-            print(patch_path.read_text(encoding="utf-8", errors="replace"))
+            print(_safe_text(patch_path.read_text(encoding="utf-8", errors="replace")))
         else:
             print(f"\n{NO_PATCH_NOTE}")
     return 0
