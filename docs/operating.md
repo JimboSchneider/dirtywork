@@ -385,6 +385,21 @@ of whether the run is still going:
   `--max-worktree-mb`/`--max-worktree-files` default to the same limits as
   `dirtywork run` — raise them here to retry an export that failed because
   the tree was too big.
+  Only one `runs export` of a run works at a time. A second one started
+  while the first is still going exits 2 with `error: another 'runs export'
+  of '<slug>' is in progress; wait for it to finish` and touches nothing.
+  After a successful export the command reads the worktree's git index, so
+  `git status` there shows the work as changes against the base commit,
+  and only then removes the Docker volume (`--keep-volume` keeps it). An
+  export that fails or is interrupted keeps the volume and leaves the
+  worktree as it was, so the command can be run again.
+  One non-empty worktree is accepted: that of a resumed run whose export
+  never finished. That worktree still holds the content the resume started
+  from. The command moves it into `<worktree>.pre-resume-<slug>`, exports,
+  and prints where the earlier content is kept; if the export fails, the
+  content is moved back. Delete that folder once you have checked the
+  export: `resume` and `runs snapshot` refuse while it is there. If the
+  folder already exists, the command refuses and moves nothing.
 - `dirtywork runs clean <slug>|--all [--force] [--keep-transcript]` —
   remove a run's container, volume, worktree, branch, and run directory.
   Every refusal is printed and makes the command exit 1:
@@ -710,21 +725,44 @@ are not part of the installed package.
   dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
   dw-<slug>-work` once you're done.
 - **A run interrupted while it was finishing** (for example a second
-  Ctrl-C after the first) — the Docker volume `dw-<slug>-work` is kept from
-  the start of finalization until the export has finished, so an interrupt
-  in that window no longer deletes the worker's only copy of its work.
-  `dirtywork` prints one line on stderr:
+  Ctrl-C after the first) — the Docker volume `dw-<slug>-work` is the last
+  thing dirtywork removes. The export itself never removes it: `dirtywork
+  run`, `resume` and `runs export` do, and only after the work is on the
+  host. An interrupt before that keeps the volume and leaves the worktree
+  as it was before the export began: only the `.git` file on a first run,
+  the earlier content on a resumed run. `dirtywork` prints one line on
+  stderr:
 
   ```text
   docker volume dw-<slug>-work kept: the export did not finish. If the worktree is missing the work, run `dirtywork runs export <slug>` to recover it.
   ```
 
-  If the worktree is missing the work, `dirtywork runs export <slug>` copies
-  it out of the volume. If the worktree already has the work (the interrupt
-  came after the export had copied it), the command refuses because the
-  worktree is not empty, and you can remove the volume with `docker volume
-  rm dw-<slug>-work`. With `--keep-volume` the volume is kept as before and
-  no line is printed.
+  `dirtywork runs export <slug>` then copies the work out of the volume. It
+  works for a first run and for a resumed run (for a resumed run it keeps
+  the worktree's earlier content in `<worktree>.pre-resume-<slug>`, see
+  `runs export` above), and if it is interrupted itself it can be run
+  again. With `--keep-volume` the volume is kept as before and no line is
+  printed.
+
+  What is left over in rare cases, none of which deletes work:
+  - The interrupt came in the few steps after the export had already
+    copied the work. The worktree has the work and the volume is still
+    there. On a first run `runs export` refuses because the worktree is not
+    empty; remove the volume with `docker volume rm dw-<slug>-work`. On a
+    resumed run `runs export` exports again and keeps what was in the
+    worktree in `<worktree>.pre-resume-<slug>`; if that folder is still
+    there from the run, it refuses and names both places. If `git status`
+    in the worktree then lists files as both deleted and untracked, the
+    git index was not read: run `git -C <worktree> read-tree HEAD`.
+  - The interrupt came while a resumed run's earlier content was being
+    moved aside or back. That content can then be split between the
+    worktree and `<worktree>.pre-resume-<slug>`. `runs export` refuses and
+    names both places; put the content where you want it, leave only the
+    `.git` file in the worktree, and run the command again.
+- **One command per run at a time** — `runs export` refuses a second
+  `runs export` of the same run. The other pairs are not guarded yet: do
+  not run `resume`, `runs export`, `runs snapshot` or `runs clean` on the
+  same run, or on a run and a resume of it, at the same time.
 
 
 ### Inspecting file changes in the dashboard
