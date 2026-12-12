@@ -718,11 +718,32 @@ def cmd_export(args) -> int:
         except RunsError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
-        return _export_locked(args, run_dir, data)
+        progress: dict = {}
+        try:
+            return _export_locked(args, run_dir, data, progress)
+        except KeyboardInterrupt:
+            # The volume is removed only after the work is in the worktree (see _export_locked),
+            # so nothing is lost whatever was interrupted: say where things stand, not a traceback.
+            if "exported" in progress:
+                worktree, volume = progress["exported"]
+                kept = stash_dir_for(worktree, args.slug)
+                print(f"interrupted: the work of '{args.slug}' is exported into {worktree}, but the last "
+                      f"steps did not finish. If git status there looks wrong, run: "
+                      f"git -C {worktree} read-tree HEAD."
+                      + ("" if args.keep_volume else f" If docker volume {volume} still exists, remove it "
+                                                     f"with: docker volume rm {volume}.")
+                      + (f" The worktree's earlier content is kept at {kept}." if kept.exists() else ""),
+                      file=sys.stderr)
+            else:
+                print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
+                      f"missing the work, run this command again; the docker volume is kept until an "
+                      f"export has finished", file=sys.stderr)
+            return 130
 
 
-def _export_locked(args, run_dir, data) -> int:
-    """The body of cmd_export, run while the export lock is held."""
+def _export_locked(args, run_dir, data, progress) -> int:
+    """The body of cmd_export, run while the export lock is held. Sets progress["exported"]
+    once the work is in the worktree, for cmd_export's interrupt message."""
     volume = data.get("volume") or ""
     if not volume:
         print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
@@ -810,6 +831,8 @@ def _export_locked(args, run_dir, data) -> int:
         raise
     if aside is not None and artifacts.export_status != "ok":
         _move_back()
+    if artifacts.export_status == "ok":
+        progress["exported"] = (worktree, volume)
 
     def merge_export(data):
         data["status"] = _export_status_update(data.get("status"), artifacts.export_status)
@@ -847,8 +870,9 @@ def _export_locked(args, run_dir, data) -> int:
         if any(kind == "skip-volume" for kind, _ in volume_log):
             print(f"warning: the work is exported, but docker volume {volume} could not be "
                   f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
-    if aside is not None:
-        print(f"the worktree's earlier content is kept at {aside}; delete it once you have checked "
+    kept = stash_dir_for(worktree, args.slug)
+    if kept.exists():
+        print(f"the worktree's earlier content is kept at {kept}; delete it once you have checked "
               f"the export (resume and snapshot refuse while it is there)")
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:

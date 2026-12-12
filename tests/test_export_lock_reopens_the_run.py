@@ -21,7 +21,7 @@ def test_export_locked_gets_the_run_json_read_after_the_lock_was_taken(tmp_path,
     _, run_dir, _ = _env(tmp_path, repo, monkeypatch)
     _rewriting_lock(monkeypatch, lambda d: rundir.update_run_json(d, lambda data: {**data, "export_status": "ok", "marker": 1}))
     seen = []
-    monkeypatch.setattr(runs, "_export_locked", lambda args, d, data: (seen.append((d, data)), 0)[1])
+    monkeypatch.setattr(runs, "_export_locked", lambda args, d, data, progress: (seen.append((d, data)), 0)[1])
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert len(seen) == 1
     assert seen[0][0] == run_dir

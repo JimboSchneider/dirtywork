@@ -68,8 +68,7 @@ def test_interrupt_in_stash_mode_puts_the_prior_content_back(tmp_path, repo, mon
 
     wt, _, _ = _env(tmp_path, repo, monkeypatch, interrupted, resumed_from="prev")
     _prior(wt)
-    with pytest.raises(KeyboardInterrupt):
-        runs.cmd_export(_export_args("slug1"))
+    assert runs.cmd_export(_export_args("slug1")) == 130
     assert _prior_is_back(wt) and not (wt / "partial.txt").exists()
 
 
@@ -118,7 +117,7 @@ def test_failed_export_warns_when_the_prior_content_cannot_be_moved_back(tmp_pat
     assert json.loads((run_dir / "run.json").read_text())["export_status"] == "export_failed: too many files"
 
 
-def test_interrupt_with_a_move_back_that_fails_still_propagates_and_warns(tmp_path, repo, monkeypatch, capsys):
+def test_interrupt_with_a_move_back_that_fails_warns_and_returns_130(tmp_path, repo, monkeypatch, capsys):
     def interrupted(cfg, *, worktree, **kw):
         raise KeyboardInterrupt
 
@@ -128,7 +127,8 @@ def test_interrupt_with_a_move_back_that_fails_still_propagates_and_warns(tmp_pa
     wt, _, _ = _env(tmp_path, repo, monkeypatch, interrupted, resumed_from="prev")
     _prior(wt)
     monkeypatch.setattr(runs.export, "restore_worktree_content", cannot_restore)
-    with pytest.raises(KeyboardInterrupt):
-        runs.cmd_export(_export_args("slug1"))
+    assert runs.cmd_export(_export_args("slug1")) == 130
     aside = stash_dir_for(wt, "slug1")
-    assert f"warning: the worktree's earlier content could not be moved back from {aside}: disk on fire\n" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"warning: the worktree's earlier content could not be moved back from {aside}: disk on fire\n" in err
+    assert err.splitlines()[-1].startswith("interrupted: 'runs export' of 'slug1' did not finish.")
