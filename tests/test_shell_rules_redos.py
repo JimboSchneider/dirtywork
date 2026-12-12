@@ -1,12 +1,16 @@
 """Every shell rule, in both rule tables, must evaluate in bounded time on
 adversarial commands of the maximum length the firewall admits."""
+import itertools
 import json
+import re
 import subprocess
 import sys
 
+from dirtywork import guardrails
+from dirtywork.firewall import shell
 from dirtywork.firewall.shell import analyze_command
 
-BUDGET_S = 5.0  # generous: the slowest fixed rule is ~1 s on a 32 KiB input
+BUDGET_S = 5.0  # generous: the slowest rule takes about 2.4 s on a 32 KiB input (worst of three runs)
 
 _CHILD = r"""
 import json, signal, sys, time
@@ -27,6 +31,12 @@ inputs = {
     "pipe_spaces": "curl |" + " " * n,
     "redirect_spaces": ">" + " " * n,
     "separators": "&|;" * (n // 3),
+    "late_flag_c_config": ("git " + "-git -c config " * (n // 15 + 1))[:n - 7] + " --list",
+    "late_flag_a_git": ("git " + "--a.git -c config " * (n // 18 + 1))[:n - 7] + " --list",
+    "late_flag_global": ("git " + "-git -c config --global --global --global " * (n // 43 + 1))[:n - 7] + " --list",
+    "git_c_newlines": "git -c\n" * (n // 7 + 1),
+    "dash_git_newlines": "-git\n" * (n // 5 + 1),
+    "git_c_spaces": "git -c " * (n // 7 + 1),
 }
 for word in ("rm", "mv", "curl", "cd", "sudo"):
     inputs["rep_" + word] = (word + " ") * (n // (len(word) + 1))
@@ -82,8 +92,69 @@ def test_many_git_options_still_reach_the_subcommand():
     assert _denied("git -C a -c b --no-pager -p push origin")
 
 
-def test_value_of_dash_c_is_not_a_subcommand():
-    # git takes the argument after -c / -C as that option's value, so the
-    # subcommand here is `origin`, not `push`.
-    assert not _denied("git -c push origin")
-    assert not _denied("git -C push origin")
+def test_a_word_that_may_be_a_value_or_the_subcommand_is_denied():
+    # The word after -c / -C is that option's value, unless an earlier option
+    # took the -c itself as ITS value: then the word is the subcommand. A text
+    # rule cannot tell the two apart, so it denies both readings.
+    assert _denied("git -c push origin")
+    assert _denied("git -C push origin")
+    assert _denied("git --namespace -c push origin")
+    assert _denied("git -c user.name=a\\ -c push")
+
+
+# The option prefix as it was before it was made fast (it took exponential time).
+_ORIGINAL_GIT_OPTS = r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*"
+_WORDS = ("-c", "-C", "--x", "--", "-x", "-", "-1", "x", "push", "config",
+          "a\\", "--list", "-cx", "push.default=1", "tag", "-d")
+_TAILS = (r"push\b",
+          r"(?:config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)|tag\s+(-d\b|--delete\b))")
+
+
+def test_the_fast_option_prefix_denies_exactly_what_the_original_did():
+    # Every command of up to three words from _WORDS, with one or two spaces
+    # between the words, with and without a trailing space.
+    assert guardrails._GIT_OPTS == shell._GIT_OPTS
+    for tail in _TAILS:
+        old = re.compile(_ORIGINAL_GIT_OPTS + tail)
+        new = re.compile(shell._GIT_OPTS + tail)
+        for count in range(4):
+            for words in itertools.product(_WORDS, repeat=count):
+                for sep in (" ", "  "):
+                    for end in ("", " "):
+                        command = "git" + "".join(sep + word for word in words) + end
+                        assert bool(new.search(command)) == bool(old.search(command)), command
+
+
+# The push rule and the host git rule as they were at 60289a8, printed from that
+# commit's guardrails._RULES (both are compiled with IGNORECASE).
+_ORIGINAL_PUSH = r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*push\b"
+_ORIGINAL_HOST = (
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*remote\s+(add|set-url|remove|rm|rename)\b|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*(update-ref|gc|filter-branch)\b|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*reflog\s+(expire|delete)\b|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*worktree\s+(add|remove|prune|move)\b|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*branch\s+(-[dDmM]\b|--(delete|move)\b)|"
+    r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*tag\s+(-d\b|--delete\b)"
+)
+_ORIGINAL_WORDS = ("-c", "-C", "--x", "--", "-x", "x", "push", "config", "--list",
+                   "--get", "-l", "--global", "--file", "f", "remote", "add",
+                   "reflog", "expire", "worktree", "branch", "-D", "tag", "-d",
+                   "update-ref", ";", "#")
+
+
+def test_rules_only_deny_more_than_the_originals():
+    # Nothing the original rules denied may be allowed by the compiled rules of
+    # either table (denying more is fine). Every command of up to three words.
+    originals = {1: re.compile(_ORIGINAL_PUSH, re.IGNORECASE),
+                 2: re.compile(_ORIGINAL_HOST, re.IGNORECASE)}
+    tables = {"guardrails": {i: guardrails._COMPILED[i][2] for i in originals},
+              "shell": {i: shell._COMPILED[i] for i in originals}}
+    for count in range(4):
+        for words in itertools.product(_ORIGINAL_WORDS, repeat=count):
+            for sep in (" ", "  "):
+                command = "git" + "".join(sep + word for word in words)
+                for index, old in originals.items():
+                    if old.search(command):
+                        for table, rules in tables.items():
+                            assert rules[index].search(command), (table, index, command)

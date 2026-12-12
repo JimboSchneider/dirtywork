@@ -117,7 +117,19 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # these, so `git -C ../.. config ...` or `git -c core.hooksPath=x push` had the
 # exact same effect as the plain form but slipped past the denylist. Every
 # git-subcommand rule below is prefixed with this instead of a bare `\bgit\s+`.
-_GIT_OPTS = r"\bgit\s+(?:(?>-[Cc]\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*+"
+# The loop steps over whole words (each step is atomic) but may give steps
+# back, so a rule's subcommand is tried at every place an option could end:
+# when a word may be an option's value or the subcommand, both readings are
+# checked and the command is denied if either matches. There is no exponential
+# blow-up: the work is bounded by the number of `git` words times the length of
+# the option run.
+_GIT_OPTS = (r"\bgit\s+(?:(?>-[Cc]\s+)(?>(?!--\S|-[A-Za-z])\S+\s+)"
+             r"|(?>(?:--\S+|-[A-Za-z]\S*)\s+))*")
+_CONFIG_FILE_VALUE = r"[^\s;|&'\"$`()\\]+"
+_CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|null"
+                r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
+                r"|--file=" + _CONFIG_FILE_VALUE + r"|(?:--file|-f)[ \t]+" + _CONFIG_FILE_VALUE + r")[ \t]+)*"
+                r"(?:--get[\w-]*|--list|-l)(?![^\s;|&)`]))")
 _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS THE CONTRACT
     ("always", "sudo is not allowed", r"\bsudo\b"),
     ("always", "git push is not allowed — leave changes uncommitted for review",
@@ -131,9 +143,10 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
      # config: allowlist the read forms (--get*/--list/-l) and block everything
      # else. Enumerating write flags is whack-a-mole (--local/--global/--system/
      # --file/--unset/… all write shared config from a linked worktree), so we
-     # invert it: block `git config` unless a read flag precedes the next separator.
-     _GIT_OPTS + r"(?:config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
-     r"|remote\s+(add|set-url|remove|rm|rename)\b"
+     # invert it: block `git config` unless a read flag comes right after
+     # `config` and its scope or format options (--global, --type=..., -f <file>).
+     _GIT_OPTS + r"(?:config\b" + _CONFIG_READ
+     + r"|remote\s+(add|set-url|remove|rm|rename)\b"
      r"|(update-ref|gc|filter-branch)\b"
      r"|reflog\s+(expire|delete)\b"
      r"|worktree\s+(add|remove|prune|move)\b"

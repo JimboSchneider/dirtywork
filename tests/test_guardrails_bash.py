@@ -43,6 +43,12 @@ BLOCKED = [
     "git config --global user.name evil",
     "git config --system x y",
     "git config --file cfg core.hooksPath /x",
+    "git config core.hooksPath /tmp/x # --list",   # a later comment is not the action
+    "git config a.b c --list",
+    "git config --file=a;b --list",
+    "git config --file='a --list ' a.b c",
+    "git config -f \"x --get \" a.b c",
+    "git config --unset a.b --list",
     "git branch -D main",
     "git branch --delete main",          # long-flag delete
     "git tag -d v1.0",
@@ -96,6 +102,18 @@ ALLOWED = [
     "git config --get user.name",     # read-only git config (allowlisted)
     "git config --list",
     "git config --local --get core.editor",  # read even with --local
+    "git config --global --get user.name",
+    "git config -l",
+    "git config --show-origin --list",
+    "git config -z --list",
+    "git config --get-regexp ^user",
+    "git config --type=bool --get core.bare",
+    "git config --bool --get core.bare",
+    "git config -f .gitmodules --list",
+    "git config --file=.gitmodules --get-regexp path",
+    "x=$(git config --get user.name)",
+    "git config --list | grep user",
+    "git config --local --list",
     "git remote -v",                  # read-only remote
     "git worktree list",
     "git reflog",                     # viewing history is fine; expire/delete blocked
