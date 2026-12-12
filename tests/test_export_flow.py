@@ -88,7 +88,8 @@ def test_export_run_happy_path(tmp_path, empty_worktree):
     assert (empty_worktree / "hello.txt").read_bytes() == b"hi there"
     assert artifacts.patch_path == str(run_dir / "diff.patch")
     assert (run_dir / "diff.patch").read_bytes() == b"diff --git a/x b/x\n+hi\n"
-    assert any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
+    # the volume is the caller's to remove, after the export is safe on the host
+    assert not any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
 
     create_argv = next(c[0] for c in fake.calls if c[0][0] == "create")
     assert create_argv[create_argv.index("--network") + 1] == "none"

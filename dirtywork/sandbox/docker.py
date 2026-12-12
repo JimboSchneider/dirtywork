@@ -238,8 +238,12 @@ class DockerSandbox:
         self._objects_dir = None
         # The export has not finished, so the volume may hold the only complete
         # copy of the work and stop() keeps it. True from the start of
-        # finalize() until export_run has returned a finished export.
+        # finalize() until export_run has returned a finished export. stop()
+        # (via _stop_volume) is the only place a run's volume is removed;
+        # export_run never removes it.
         self._export_unfinished = False
+        self._finalized = None  # the RunArtifacts of a fully successful finalize()
+        self._exported = None  # (artifacts, aside) of an export that came back ok
         self._reset_this_call = False  # Track if reset happened in current bash call
         self._shutting_down = False
         # Lock order: _reap_lock -> _reset_lock -> _notices_lock
@@ -433,7 +437,10 @@ class DockerSandbox:
         """Spec §2 steps 10-11: stop the worker container (but NOT the
         volume — export needs it), export into the still-empty host
         worktree, then host_read_tree — the one host git command allowed to
-        touch anything the worker produced. `RunArtifacts.untracked` stays ""
+        touch anything the worker produced. The volume stays: export_run
+        never removes it, stop() does, once the export has finished. A second
+        call after a fully successful finalize returns the first result and
+        does nothing else. `RunArtifacts.untracked` stays ""
         in docker mode: the export's `git add -A` before `write-tree` already
         folds new files into `diff_stat`/`diff.patch`, so there is nothing
         separate to report.
@@ -466,6 +473,10 @@ class DockerSandbox:
         and reported, never allowed to escape and skip export -- the salvage
         path (export -> host_read_tree) is what actually protects the run's
         output, and it must still run."""
+        if self._finalized is not None:
+            return self._finalized
+        if self._exported is not None:
+            return self._finish_export(*self._exported)
         self._export_unfinished = True
         sweep_argv = docker_args.exec_argv(
             self.container, ["/usr/bin/find", "/work", "-type", "f", "-regextype",
@@ -498,15 +509,18 @@ class DockerSandbox:
                 image_ref=self.image_ref, uid=self.uid, gid=self.gid, repo_label=label,
                 run=self._run, popen=self._popen,
             )
+            artifacts.watchdog_violation = watchdog_violation
+            artifacts.watchdog_violation_kind = watchdog_violation_kind
+            if not artifacts.export_status.startswith("export_failed"):
+                self._exported = (artifacts, aside)
         except BaseException:
             # export_run converts its own failures to export_failed; anything
             # that still escapes (a bug, Ctrl-C) must not leave the prior work
-            # stranded in the stash.
-            if aside is not None:
+            # stranded in the stash. Once the export is remembered as finished
+            # the new files stay and a second finalize() ends the bookkeeping.
+            if aside is not None and self._exported is None:
                 self._restore_prior_worktree(aside)
             raise
-        artifacts.watchdog_violation = watchdog_violation
-        artifacts.watchdog_violation_kind = watchdog_violation_kind
         if artifacts.export_status.startswith("export_failed"):
             # Leave the host worktree as it was: on a fresh run that is the
             # .git file only (read-tree after a failed export would make host
@@ -517,10 +531,17 @@ class DockerSandbox:
             if aside is not None:
                 self._restore_prior_worktree(aside)
             return artifacts
+        return self._finish_export(artifacts, aside)
+
+    def _finish_export(self, artifacts, aside):
+        """The bookkeeping after a finished export; safe to repeat. A second
+        finalize() after an interrupt here ends up in it again instead of
+        exporting twice."""
         self._export_unfinished = False
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
         host_read_tree(self._worktree)
+        self._finalized = artifacts
         return artifacts
 
     def _stash_prior_worktree(self) -> Path:

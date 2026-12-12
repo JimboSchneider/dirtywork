@@ -783,6 +783,14 @@ def cmd_export(args) -> int:
               f"the volume was kept, so this command can be retried after raising a limit",
               file=sys.stderr)
         return 1
+    if not args.keep_volume:
+        # export_run never removes the volume; the work is on the host and run.json
+        # says so, so the volume goes last (labels are checked, as in `runs clean`).
+        volume_log: list = []
+        _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
+        if any(kind == "skip-volume" for kind, _ in volume_log):
+            print(f"warning: the work is exported, but docker volume {volume} could not be "
+                  f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:
         print(artifacts.diff_stat)

@@ -298,7 +298,12 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
     """Spec §7: the whole export flow, run against a FRESH container (never
     the worker's own). Any ExportError leaves the worktree cleaned back to
     just the .git file and the volume intact (`runs export <slug>` can
-    retry after the operator raises a limit)."""
+    retry after the operator raises a limit).
+
+    The Docker volume is the last thing to go: this function never removes
+    it. Whoever called it removes the volume, and only after the exported
+    work is safe on the host. An interrupted export leaves the worktree as it
+    was before the export began and keeps the volume."""
     diff_stat = ""
     patch_path = None
     dropped_git_entries: list = []
@@ -339,20 +344,15 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
             pass
         return RunArtifacts(export_status=f"export_failed: cannot start export tether: {e}")
 
-    def _cleanup(keep_volume: bool) -> None:
+    def _cleanup() -> None:
         try:
             run(["rm", "-f", name], timeout=docker_cli.T_LIFECYCLE)
         except docker_cli.DockerError:
             pass
         lifecycle.close_tether(tether)
-        if not keep_volume:
-            try:
-                run(["volume", "rm", docker_args.volume_name(slug)], timeout=docker_cli.T_QUERY)
-            except docker_cli.DockerError:
-                pass
 
     def _fail(reason: str) -> RunArtifacts:
-        _cleanup(keep_volume=True)  # export_failed always keeps the volume for retry
+        _cleanup()  # the volume is never removed here; export_failed keeps it for retry
         _cleanup_to_dot_git_only(worktree)
         return RunArtifacts(
             diff_stat=diff_stat, patch_path=patch_path,
@@ -587,7 +587,7 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
         worktree_files = report.files
         escaping_symlinks = report.escaping_symlinks
 
-        _cleanup(keep_volume=cfg.keep_volume)
+        _cleanup()
 
     except (SandboxError, OSError) as e:
         # OSError alongside SandboxError: popen()/os.open()/file writes in
@@ -601,8 +601,16 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
         # Anything not handled above (a bug, Ctrl-C): do not strand the export
         # container (`runs export` would then fail on the name), keep the
         # volume, and let the original exception through unchanged.
+        # The worktree held only the .git file when this export began (checked at
+        # the top of the function), so everything else in it is this export's own
+        # partial write; the volume still holds the complete copy. The wipe is local
+        # and fast, so it goes first: a second Ctrl-C in the docker call must not skip it.
         try:
-            _cleanup(keep_volume=True)
+            _cleanup_to_dot_git_only(worktree)
+        except Exception:
+            pass
+        try:
+            _cleanup()
         except Exception:
             pass
         raise
