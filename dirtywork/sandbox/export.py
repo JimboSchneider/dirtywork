@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..firewall.paths import is_git_component
 from ..osfs import open_nofollow
+from ..termtext import safe_line
 from ..workspace import MAX_FILES_CHANGED
 from . import RunArtifacts, SandboxError, docker_args, docker_cli, lifecycle
 
@@ -491,7 +492,7 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
 
         # Print notification for each top-level root
         for R in top_level_roots(roots):
-            print(f"nested repository exported as plain files: {R}", file=sys.stderr)
+            print(f"nested repository exported as plain files: {safe_line(R)}", file=sys.stderr)
 
         # Build add argv - if no roots, use the original form
         if roots:

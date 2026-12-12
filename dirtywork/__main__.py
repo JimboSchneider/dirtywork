@@ -30,6 +30,7 @@ from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
 from .review import final_status
+from .termtext import safe_line, safe_text
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
                      run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
@@ -108,7 +109,7 @@ Rules:
 
 
 def _err(msg: str) -> None:
-    print(f"error: {msg}", file=sys.stderr)
+    print(f"error: {safe_text(msg)}", file=sys.stderr)
 
 
 def _warn_task_size(ctx) -> None:
@@ -251,13 +252,13 @@ def _preflight_llm(args):
     try:
         models = provider.list_models()
     except LLMError as e:
-        raise PreflightFailure(f"{e}\n{_ENDPOINT_HINTS.get(args.provider, '')}")
+        raise PreflightFailure(f"{safe_line(str(e))}\n{_ENDPOINT_HINTS.get(args.provider, '')}")
     if args.model not in models:
         hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
             "{model}", args.model)
         absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
         raise PreflightFailure(
-            f"model '{args.model}' {absent} (loaded: {', '.join(models) or 'none'}). {hint}")
+            f"model '{args.model}' {absent} (loaded: {safe_line(', '.join(models)) or 'none'}). {hint}")
     return provider
 
 
@@ -1058,7 +1059,7 @@ def _execute(ctx: RunContext, args, client) -> int:
         result = runner.run(system_prompt, ctx.task)
         cancel.hold()
         if result.extra.get("changed_reason"):
-            print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
+            print(f"dirtywork: change guard off: {safe_line(str(result.extra['changed_reason']))}", file=sys.stderr)
         end = _end_with_result(result, ctx, run_dir=run_dir, transcript_path=transcript_path)
     except Exception as e:
         cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing

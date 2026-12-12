@@ -1,18 +1,251 @@
 from __future__ import annotations
 
+import argparse
 import json
 import random
+import re
+import subprocess
+import sys
+from pathlib import Path
 
-from dirtywork import runs, termtext
+import pytest
+
+import dirtywork.__main__ as m
+from dirtywork import rundir, runs, termtext
+from dirtywork.llm import LLMError
+from dirtywork.procs import Captured
+from dirtywork.sandbox import RunArtifacts, SandboxError, export
+from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
+from dirtywork.workspace import WorkspaceError
+
+from .provider_doubles import DictProvider, patch_provider, text_body
 
 # U+009B, U+007F, U+061C, U+200E, U+2028, U+202E, U+2066.
 DANGEROUS = "\u009b\u007f\u061c\u200e\u2028\u202e\u2066"
+
+# ESC [ 31 m, OSC 52 (clipboard), a bare CR, U+202E (right-to-left override).
+EVIL = "a\x1b[31mb\x1b]52;c;ZXZpbA==\x07c\rd\u202ee"
+RAW = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202e]|\r(?!\n)")
+SPELLED = ("\\x1b[31m", "\\x1b]52;c;ZXZpbA==\\x07", "\\x0d", "\\u202e")
+WITH_NEWLINE = "x\n" + EVIL + "\ny"
+
+
+def _assert_spelled(text):
+    assert not RAW.search(text), repr(text)
+    for part in SPELLED:
+        assert part in text, (part, text)
 
 
 def test_helpers_are_one_object():
     assert runs._safe_text is termtext.safe_text
     assert runs._safe_line is termtext.safe_line
     assert runs._CONTROL_CHARS is termtext.CONTROL_CHARS
+
+
+def test_ordinary_messages_print_unchanged(capsys):
+    m._err("cannot reach http://localhost:1234/v1: refused\nstart the server\n")
+    assert capsys.readouterr().err == "error: cannot reach http://localhost:1234/v1: refused\nstart the server\n\n"
+    assert termtext.safe_line("loaded: a, b \u00e9\u4e2d") == "loaded: a, b \u00e9\u4e2d"
+    assert termtext.safe_text("+a\r\n b\tc\n") == "+a\r\n b\tc\n"
+
+
+def test_err_spells_out_every_message(capsys):
+    m._err(EVIL)
+    _assert_spelled(capsys.readouterr().err)
+
+
+def test_preflight_model_ids_are_spelled_out_on_one_line(monkeypatch, capsys):
+    class P(DictProvider):
+        def list_models(self):
+            return [WITH_NEWLINE, "ok"]
+    patch_provider(monkeypatch, m, lambda base_url=None: P(base_url))
+    args = argparse.Namespace(base_url="http://x/v1", provider="openai", model="missing")
+    with pytest.raises(m.PreflightFailure) as exc:
+        m._preflight_llm(args)
+    assert "\n" not in str(exc.value).split(". ", 1)[0]
+    m._err(str(exc.value))
+    err = capsys.readouterr().err
+    assert not RAW.search(err)
+    assert "(loaded: x\\n" in err and "\\u202e" in err and "\\x1b[31m" in err
+
+
+def test_preflight_endpoint_error_is_spelled_out_on_one_line(monkeypatch, capsys):
+    class P(DictProvider):
+        def list_models(self):
+            raise LLMError("cannot reach http://x: HTTP/" + WITH_NEWLINE)
+    patch_provider(monkeypatch, m, lambda base_url=None: P(base_url))
+    args = argparse.Namespace(base_url="http://x/v1", provider="openai", model="missing")
+    with pytest.raises(m.PreflightFailure) as exc:
+        m._preflight_llm(args)
+    first = str(exc.value).split("\n")[0]
+    assert first.startswith("cannot reach http://x: HTTP/x\\n")
+    m._err(str(exc.value))
+    assert not RAW.search(capsys.readouterr().err)
+
+
+def _repo(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init"], capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+                    "commit", "--allow-empty", "-m", "i"], capture_output=True)
+    return repo
+
+
+def _docker_run(tmp_path, monkeypatch, *, bash_result="", start_error=None):
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(m, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(m, "docker_version", lambda *a, **k: "29.7.2")
+    monkeypatch.setattr(m, "resolve_image", lambda *a, **k: "dirtywork/worker@sha256:" + "a" * 64)
+    monkeypatch.setattr(m, "validate_objects_dir", lambda repo: repo / ".git" / "objects")
+    monkeypatch.setattr(m.docker_cli, "run",
+                        lambda argv, *, timeout, stdin=None: Captured(1, b"", False, False))
+
+    class Watchdog:
+        def start(self):
+            pass
+
+    class FakeDockerSandbox:
+        check_name_collision = staticmethod(RealDockerSandbox.check_name_collision)
+
+        def __init__(self, cfg, *, run_dir, transcript=None, image_ref=None):
+            self.cfg, self.run_dir, self.uid, self.gid = cfg, run_dir, 501, 20
+            self.image_ref = image_ref
+            self.watchdog = Watchdog()
+
+        def start(self, worktree, repo, slug, base_commit, **kwargs):
+            if start_error is not None:
+                raise start_error
+
+        def stop(self):
+            pass
+
+        def bash(self, command, timeout=120):
+            return bash_result
+
+        def finalize(self):
+            return RunArtifacts(export_status="ok", diff_stat="")
+
+    monkeypatch.setattr(m, "DockerSandbox", FakeDockerSandbox)
+
+    class P(DictProvider):
+        def reply(self, model, history, tools):
+            return text_body("done")
+    patch_provider(monkeypatch, m, lambda base_url=None: P(base_url))
+    return repo
+
+
+def test_change_guard_reason_is_spelled_out_on_one_line(tmp_path, monkeypatch, capsys):
+    repo = _docker_run(tmp_path, monkeypatch, bash_result="ERROR: bash failed " + EVIL + "\nsecond")
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 0
+    err = capsys.readouterr().err
+    lines = [ln for ln in err.split("\n") if "change guard off" in ln]
+    assert len(lines) == 1, err
+    assert not RAW.search(err)
+    assert "\\x1b[31m" in lines[0]
+
+
+def test_sandbox_setup_failure_is_spelled_out(tmp_path, monkeypatch, capsys):
+    repo = _docker_run(tmp_path, monkeypatch, start_error=SandboxError(EVIL))
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 1
+    captured = capsys.readouterr()
+    _assert_spelled(captured.err)
+    assert json.loads(captured.out)["status"] == "sandbox_error"
+
+
+def test_workspace_failure_before_the_run_is_spelled_out(tmp_path, monkeypatch, capsys):
+    repo = _docker_run(tmp_path, monkeypatch)
+    def boom(*a, **k):
+        raise WorkspaceError("git worktree add failed: " + EVIL)
+    monkeypatch.setattr(m, "_workspace_new", boom)
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 2
+    _assert_spelled(capsys.readouterr().err)
+
+
+def _export_setup(tmp_path, monkeypatch, artifacts):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = tmp_path / "runs" / "s1"
+    run_dir.mkdir(parents=True)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (run_dir / "run.json").write_text(json.dumps({
+        "status": "completed", "sandbox": "docker", "volume": "v", "worktree": str(wt),
+        "repo": str(tmp_path), "base_commit": "abc", "image": "img"}))
+    monkeypatch.setattr(runs.export, "worktree_is_pristine", lambda p: True)
+    monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: Captured(0, b"", False, False))
+    monkeypatch.setattr(runs.docker_cli, "validate_objects_dir", lambda r: r)
+    monkeypatch.setattr(runs.docker_cli, "resolve_image", lambda *a, **k: "img@sha256:x")
+    monkeypatch.setattr(runs, "_clean_docker_resource", lambda *a, **k: None)
+    monkeypatch.setattr(runs.export, "export_run", lambda *a, **k: artifacts)
+    return argparse.Namespace(slug="s1", max_patch_mb=1, keep_volume=False,
+                              max_worktree_mb=1, max_worktree_files=1)
+
+
+def test_runs_export_failure_reason_is_spelled_out_on_one_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch,
+                         RunArtifacts(export_status="export_failed: absolute path " + WITH_NEWLINE))
+    assert runs.cmd_export(args) == 1
+    err = capsys.readouterr().err
+    assert not RAW.search(err)
+    assert err.count("\n") == 2          # the two fixed lines, no forged third
+    assert "absolute path x\\n" in err and "\\u202e" in err
+
+
+def test_runs_export_diff_stat_is_spelled_out(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch,
+                         RunArtifacts(export_status="ok", diff_stat=" " + EVIL + " | 1 +\n"))
+    assert runs.cmd_export(args) == 0
+    _assert_spelled(capsys.readouterr().out)
+
+
+def test_runs_snapshot_error_is_spelled_out(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    (tmp_path / "runs" / "s1").mkdir(parents=True)
+    monkeypatch.setattr(runs, "load_prior_run", lambda d: {"branch": "b", "worktree": str(tmp_path)})
+    monkeypatch.setattr(runs, "preflight_run_worktree", lambda *a, **k: None)
+    def boom(*a, **k):
+        raise WorkspaceError("worktree has " + EVIL + " checked out")
+    monkeypatch.setattr(runs, "snapshot_worktree", boom)
+    assert runs.cmd_snapshot(argparse.Namespace(slug="s1")) == 2
+    _assert_spelled(capsys.readouterr().err)
+
+
+def test_runs_clean_detail_is_spelled_out(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runs, "_clean_one", lambda slug, **k: [("skip-worktree", "was " + EVIL)])
+    args = argparse.Namespace(all=False, slug="s1", keep_transcript=False, force=False)
+    assert runs.cmd_clean(args) == 1
+    _assert_spelled(capsys.readouterr().out)
+
+
+def test_nested_repository_notice_is_spelled_out_on_one_line(capsys):
+    # export_run needs a whole container flow to reach this print, so run the print statement
+    # itself from the module source with the hostile root bound to R.
+    src = Path(export.__file__).read_text(encoding="utf-8")
+    print_line = [ln for ln in src.split("\n") if "exported as plain files" in ln][0]
+    exec(print_line.strip(), {"safe_line": export.safe_line, "R": WITH_NEWLINE, "sys": sys})
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and not RAW.search(err) and "\\u202e" in err
+
+def test_runs_export_docker_query_error_is_spelled_out(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"))
+    def boom(*a, **k):
+        raise RuntimeError("docker said " + EVIL)
+    monkeypatch.setattr(runs.docker_cli, "run", boom)
+    assert runs.cmd_export(args) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: cannot query docker: docker said ")
+    _assert_spelled(err)
+
+
+def test_runs_export_image_resolve_error_is_spelled_out(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"))
+    def boom(*a, **k):
+        raise RuntimeError("no such image " + EVIL)
+    monkeypatch.setattr(runs.docker_cli, "resolve_image", boom)
+    assert runs.cmd_export(args) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: cannot resolve image 'img': no such image ")
+    _assert_spelled(err)
 
 
 def test_transcript_file_holds_no_raw_reordering_characters(tmp_path):

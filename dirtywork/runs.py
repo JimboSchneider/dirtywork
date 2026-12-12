@@ -798,7 +798,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
     refusal = _export_refusal(data, args.slug, state, later)
     if refusal:
-        print(f"error: {refusal}", file=sys.stderr)
+        print(f"error: {_safe_text(refusal)}", file=sys.stderr)
         return 2
     aside = None
     if state == "prior":
@@ -817,7 +817,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
     try:
         image_ref = docker_cli.resolve_image(image, pinned_digest=docker_args.pin_for(image))
     except Exception as e:
-        print(f"error: cannot resolve image '{image}': {e}", file=sys.stderr)
+        print(f"error: cannot resolve image '{image}': {_safe_text(str(e))}", file=sys.stderr)
         return 2
 
     cfg = docker_args.DockerConfig(image=image, max_patch_mb=args.max_patch_mb,
@@ -842,7 +842,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
             export.stash_worktree_content(worktree, aside)
         except OSError as e:
             left = f". Part of that content is still in {aside}" if aside.exists() else ""
-            print(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
+            print(f"error: the worktree's earlier content could not be moved aside: {_safe_line(str(e))}. Nothing was "
                   f"exported and docker volume {volume} is kept{left}", file=sys.stderr)
             return 2
     try:
@@ -882,7 +882,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
 
     if artifacts.export_status != "ok":
-        print(f"error: export failed: {artifacts.export_status}\n"
+        print(f"error: export failed: {_safe_line(artifacts.export_status)}\n"
               f"the volume was kept, so this command can be retried after raising a limit"
               f"{_and_earlier(worktree, args.slug)}",
               file=sys.stderr)
@@ -908,7 +908,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
               f"it is there, and `runs clean` can delete it")
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:
-        print(artifacts.diff_stat)
+        print(_safe_text(artifacts.diff_stat))
     return 0
 
 
@@ -1002,7 +1002,7 @@ def cmd_snapshot(args) -> int:
         sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {args.slug}",
                                 report=report)
     except WorkspaceError as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {_safe_text(str(e))}", file=sys.stderr)
         return 2
     line = f"snapshot {sha} on {branch}" if sha else "nothing to snapshot"
     skipped = report.get("skipped", 0)
@@ -1632,7 +1632,7 @@ def cmd_clean(args) -> int:
     for slug in _chosen_slugs(args):
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
                                          force=args.force):
-            print(f"{action}: {detail}")
+            print(f"{action}: {_safe_text(detail)}")
             if action.startswith("skip"):
                 any_skipped = True
     return 1 if any_skipped else 0
