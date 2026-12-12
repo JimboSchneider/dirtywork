@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -112,3 +114,26 @@ def test_bash_popen_failure_returns_error_prefix(wt: Path, monkeypatch):
     out = bash(wt, "true")
     assert out.startswith("ERROR: bash failed:")
     assert "boom" in out
+
+
+def test_bash_git_ignores_worktree_gitconfig(wt: Path):
+    # HOME is the worktree, so a committed .gitconfig must not run code via git.
+    marker = wt.parent / (wt.name + "-marker")
+    (wt / ".gitconfig").write_text(
+        f"[alias]\n\tst = !touch {marker}\n[core]\n\tpager = touch {marker}\n")
+    out = bash(wt, "git init -q . ; git st; git -p status")
+    assert "exit code" in out
+    assert not marker.exists()
+
+
+def test_bash_python_ignores_worktree_user_site(wt: Path):
+    # HOME is the worktree, so a committed usercustomize.py in the user site must not run.
+    marker = wt.parent / (wt.name + "-pymarker")
+    site = subprocess.run(
+        ["python3", "-c", "import site; print(site.getusersitepackages())"],
+        env={**os.environ, "HOME": str(wt)}, capture_output=True, text=True).stdout.strip()
+    Path(site).mkdir(parents=True)
+    (Path(site) / "usercustomize.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+    out = bash(wt, "python3 -c pass")
+    assert "exit code: 0" in out
+    assert not marker.exists()

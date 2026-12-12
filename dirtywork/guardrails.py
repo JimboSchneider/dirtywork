@@ -255,6 +255,9 @@ def build_env(home: str | Path) -> dict:
     keep = ("PATH", "TERM", "LANG", "TMPDIR")
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env["HOME"] = str(home)
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"  # a committed ~/.gitconfig must not become trusted git config
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["PYTHONNOUSERSITE"] = "1"  # no usercustomize.py or .pth from the user site under the redirected HOME
     user_site = _operator_user_site(env.get("PATH"))
     if user_site is not None:
         env["PYTHONPATH"] = user_site
