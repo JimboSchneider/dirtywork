@@ -11,6 +11,15 @@ not when it was flushed) and `event`
 version and appears once, on `run_start`, and again in the CLI's stdout JSON
 and in `run.json` — not on every line.
 
+**Control and reordering characters.** The writer has always escaped the C0
+control characters (JSON requires it). As of 0.15 it also writes DEL
+(U+007F), the C1 controls (U+0080 to U+009F) and the characters that
+reorder or hide text (U+061C, U+200E, U+200F, U+2028 to U+202E, U+2066 to
+U+2069) as `\uNNNN` escapes in every string. Each line is still one valid
+JSON object and a parser returns the same strings as before; only the bytes
+on disk differ, so `tail -f` does not send those characters to your
+terminal. All other text, non-ASCII included, is written as it was.
+
 **v1** is the pre-hardening shape (dirtywork ≤ 0.2.0, host-only execution, no
 `schema_version` field at all — its absence *is* the v1 marker). **v2** (0.3.0
 and later, including the 0.4.x Docker sandbox, the 0.5.x harness-robustness
@@ -417,7 +426,8 @@ its `nudge`/`guardrail_block`/`sandbox_reset`/`stray_kill` events as blockquote 
 (`stray_kill` and a `sandbox_reset` with `strays` list the killed commands as code spans).
 Token counts in the header come from
 `run_end.usage`, and the final message from the `finish` call's `summary`,
-because `run.json` records neither.
+because `run.json` records neither. As of 0.15 these views print control and
+reordering characters from any field as visible `\xNN` or `\uNNNN` escapes.
 
 ### Live file-change previews
 
