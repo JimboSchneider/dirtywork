@@ -736,10 +736,22 @@ def _export_locked(args, run_dir, data) -> int:
     except OSError as e:
         print(f"error: cannot read worktree {worktree}: {e}", file=sys.stderr)
         return 2
+    aside = None
     if not pristine:
-        print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
-              f"the export refuses to overwrite work already on disk", file=sys.stderr)
-        return 2
+        if data.get("resumed_from") and data.get("export_status") != "ok":
+            # A resume whose export never finished: the worktree still holds the prior
+            # export the resume started from. It is moved aside just before the export.
+            aside = stash_dir_for(worktree, args.slug)
+            if aside.exists():
+                print(f"error: worktree {worktree} is not empty and a stash from the interrupted run "
+                      f"is still at {aside}; dirtywork will not guess which one is newer. Check both, "
+                      f"leave only the .git file in the worktree, then run this command again",
+                      file=sys.stderr)
+                return 2
+        else:
+            print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
+                  f"the export refuses to overwrite work already on disk", file=sys.stderr)
+            return 2
 
     try:
         cp = docker_cli.run(["volume", "inspect", volume], timeout=docker_cli.T_QUERY)
@@ -776,11 +788,28 @@ def _export_locked(args, run_dir, data) -> int:
         print(f"removed leftover export container {leftover} from an interrupted export",
               file=sys.stderr)
     uid, gid = _uid_gid()
-    artifacts = export.export_run(
-        cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
-        run_dir=run_dir, objects_dir=objects_dir, image_ref=image_ref, uid=uid, gid=gid,
-        repo_label=docker_args.repo_label(repo),
-    )
+
+    def _move_back() -> None:
+        try:
+            export.restore_worktree_content(worktree, aside)
+        except OSError as e:
+            print(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}",
+                  file=sys.stderr)
+
+    if aside is not None:
+        export.stash_worktree_content(worktree, aside)
+    try:
+        artifacts = export.export_run(
+            cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
+            run_dir=run_dir, objects_dir=objects_dir, image_ref=image_ref, uid=uid, gid=gid,
+            repo_label=docker_args.repo_label(repo),
+        )
+    except BaseException:
+        if aside is not None:
+            _move_back()
+        raise
+    if aside is not None and artifacts.export_status != "ok":
+        _move_back()
 
     def merge_export(data):
         data["status"] = _export_status_update(data.get("status"), artifacts.export_status)
@@ -818,6 +847,9 @@ def _export_locked(args, run_dir, data) -> int:
         if any(kind == "skip-volume" for kind, _ in volume_log):
             print(f"warning: the work is exported, but docker volume {volume} could not be "
                   f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
+    if aside is not None:
+        print(f"the worktree's earlier content is kept at {aside}; delete it once you have checked "
+              f"the export (resume and snapshot refuse while it is there)")
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:
         print(artifacts.diff_stat)

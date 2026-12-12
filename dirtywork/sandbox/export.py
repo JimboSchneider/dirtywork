@@ -187,6 +187,24 @@ def _cleanup_to_dot_git_only(dest: Path) -> None:
                 pass
 
 
+def stash_worktree_content(worktree: Path, aside: Path) -> None:
+    """Move everything in `worktree` except the .git file into the new folder `aside`.
+    `aside` must not exist yet (mkdir fails: a stash is never reused or cleared)."""
+    aside.mkdir()
+    for entry in worktree.iterdir():
+        if entry.name == ".git" and entry.is_file() and not entry.is_symlink():
+            continue
+        os.rename(str(entry), str(aside / entry.name))
+
+
+def restore_worktree_content(worktree: Path, aside: Path) -> None:
+    """Undo stash_worktree_content: clear what is in the worktree, move the stash back, remove it."""
+    _cleanup_to_dot_git_only(worktree)
+    for entry in aside.iterdir():
+        os.rename(str(entry), str(worktree / entry.name))
+    aside.rmdir()
+
+
 def worktree_is_pristine(path: Path) -> bool:
     """True when `path` holds exactly one entry, the linked-worktree `.git` FILE —
     the only state the export may extract into (anything else is work on disk we

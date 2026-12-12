@@ -555,20 +555,13 @@ class DockerSandbox:
         someone's only copy of their work, and check_resumable refuses to
         start a resume while one exists."""
         aside = stash_dir_for(self._worktree, self._slug)
-        aside.mkdir()  # exists → FileExistsError: never reuse or clear a stash
-        for entry in self._worktree.iterdir():
-            if entry.name == ".git" and entry.is_file() and not entry.is_symlink():
-                continue
-            os.rename(str(entry), str(aside / entry.name))
+        export.stash_worktree_content(self._worktree, aside)
         return aside
 
     def _restore_prior_worktree(self, aside: Path) -> None:
         """Undo _stash_prior_worktree after a failed export: the worktree is
         back to exactly the state the resume started from."""
-        export._cleanup_to_dot_git_only(self._worktree)
-        for entry in aside.iterdir():
-            os.rename(str(entry), str(self._worktree / entry.name))
-        aside.rmdir()
+        export.restore_worktree_content(self._worktree, aside)
 
     def _seed_from_worktree(self) -> None:
         """Resume: mirror the host worktree into /work (deletions included —
