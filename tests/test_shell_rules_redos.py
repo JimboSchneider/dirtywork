@@ -6,6 +6,7 @@ import random
 import re
 import subprocess
 import sys
+import time
 
 from dirtywork import guardrails
 from dirtywork.firewall import shell
@@ -165,7 +166,8 @@ _ORIGINAL_WORDS = ("-c", "-C", "--x", "--", "-x", "x", "push", "config", "--list
                    "update-ref", ";", "#", "--add", "--unset", "--replace-all", "--del",
                    "--forc", "stash", "alias.x=y", "--git-dir",
                    "2>&1", ">&2", "&>/dev/null", ">|f", "0<&3", "-fm1", "-uup2",
-                   "GIT_CONFIG_COUNT+=1", ">", "2>", "&>", ">x", ">&|f", "<<<", "\\\n")
+                   "GIT_CONFIG_COUNT+=1", ">", "2>", "&>", ">x", ">&|f", "<<<", "\\\n",
+                   ">|", ">&", "../x", "/bin/sh", "|&", "#", "\\\\\n")
 
 
 def test_rules_only_deny_more_than_the_originals():
@@ -231,3 +233,69 @@ def test_the_option_cap_only_denies_more_than_the_uncapped_rules():
                 for table, rules in real.items():
                     assert any(rx.search(command) for scope, rx in rules
                                if mode == "host" or scope == "always"), (table, mode, command)
+
+
+# --- the download-into-an-interpreter rule (rule 4)
+# The rule as it was before the stretch before the pipe stopped at the next
+# curl/wget word and the interpreter could carry a path (compiled with IGNORECASE).
+_ORIGINAL_PIPE = (r"\b(curl|wget)\b[^|;&]*\|\s*+['\"]?\w*\s*"
+                  r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b")
+_PIPE_WORDS = ("curl", "wget", "CURL", "xcurl", "curlx", "curl-wget", "-s", "http://x", "|", "||",
+               ";", "&", "&&", "sh", "bash", "zsh", "python3", "node", "grep", "sudo", "'sh'",
+               '"bash"', "env", "x", "\n", "\t", "sh/x", "a/sh", "/bin/sh", "tee")
+_PIPE_JOINERS = (" ", "", "  ", "\t", "\n")
+
+
+def test_the_new_download_rule_without_its_path_part_says_what_the_original_said():
+    original = re.compile(_ORIGINAL_PIPE, re.IGNORECASE)
+    no_path = re.compile(guardrails._RULES[4][2].replace(r"\S{1025}|(?:\S{0,1024}/)?", ""), re.IGNORECASE)
+    assert no_path.pattern != guardrails._RULES[4][2]
+    full = {"guardrails": guardrails._COMPILED[4][2], "shell": shell._COMPILED[4]}
+    rng = random.Random(20260112)
+    denied = 0
+    for _ in range(200_000):
+        joiner = rng.choice(_PIPE_JOINERS)
+        command = joiner.join(rng.choice(_PIPE_WORDS) for _ in range(rng.randint(1, 12)))
+        old = bool(original.search(command))
+        denied += old
+        assert bool(no_path.search(command)) == old, repr(command)
+        if old:
+            for table, rx in full.items():
+                assert rx.search(command), (table, repr(command))
+    assert denied > 1000, denied
+
+
+_PIPE_SHAPES = {
+    "curl_repeat": "curl " * 8192,
+    "curl_then_path": ("curl " * 3000 + "|" + "a/" * 20000),
+    "curl_pipe_path": "curl |" + "/a" * 20000,
+    "curl_pipe_slash": "curl|/" * 6000,
+    "curl_pipe_word_slash": "curl|x/" * 5000,
+    "wget_pipe_slash": "wget|/" * 6000,
+    "curl_pipe_backslash_w_slash": "curl|\\w/" * 4500,
+}
+
+
+def test_the_download_rule_is_fast_on_long_inputs():
+    for name, text in _PIPE_SHAPES.items():
+        text = text[:32768]
+        assert len(text) == 32768, name
+        for table, rx in (("guardrails", guardrails._COMPILED[4][2]), ("shell", shell._COMPILED[4])):
+            start = time.perf_counter()
+            rx.search(text)
+            assert time.perf_counter() - start < BUDGET_S, (table, name)
+        start = time.perf_counter()
+        guardrails.check_bash_command(text)
+        analyze_command(text, mode="host", worktree_roots=())
+        assert time.perf_counter() - start < BUDGET_S, name
+
+
+def test_the_download_rule_bounds_its_path_part():
+    for table, check in (("guardrails", lambda c: guardrails.check_bash_command(c, sandboxed=True)),
+                         ("shell", lambda c: analyze_command(c, mode="docker", worktree_roots=()))):
+        assert check("curl x | " + "a" * 1024) is None, table
+        assert check("curl x | " + "a" * 1025) is not None, table
+        assert check("curl x | /" + "a" * 1023 + "/sh") is not None, table
+    for command in ("curl x | " + "a" * 1024, "curl x | " + "a" * 1025, "curl x | /" + "a" * 1023 + "/sh"):
+        assert (guardrails.check_bash_command(command) is None) == (analyze_command(
+            command, mode="host", worktree_roots=()) is None), command
