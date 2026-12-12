@@ -135,6 +135,18 @@ _CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|s
                 r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
                 r"|--file=" + _CONFIG_FILE_VALUE + r"|(?:--file|-f)[ \t]+" + _CONFIG_FILE_VALUE + r")[ \t]+)*"
                 r"(?:--get[\w-]*|--list|-l)(?![^\s;|&)`]))")
+# After `git branch` or `git tag` the rule reads argument words until the
+# command ends (at ; | & or a newline). The & or | of a redirection (2>&1,
+# >&2, &>file, >|file) is part of a word, not an end. At most _REF_MAX_ARGS
+# words are read; a branch or tag command with more is denied, so the rule
+# stays linear in the length of the command.
+_REF_MAX_ARGS = 64
+_REF_CHAR = r"(?:[^\s;|&]|&(?=>)|(?<=[<>])&|(?<=>)\|)"
+_REF_WORD = r"(?>" + _REF_CHAR + r"+)"
+_REF_SEP = r"(?>[^\S\n]+)"
+_REF_HEAD = r"\b(?>" + _REF_CHAR + r"*)"
+_REF_ARGS = _REF_HEAD + r"(?:" + _REF_SEP + _REF_WORD + r"){0,%d}?" % _REF_MAX_ARGS + r"\s+"
+_REF_TOO_MANY = _REF_HEAD + r"(?:" + _REF_SEP + _REF_WORD + r"){%d}" % (_REF_MAX_ARGS + 1)
 _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS THE CONTRACT
     ("always", "sudo is not allowed", r"\bsudo\b"),
     ("always", "git push is not allowed — leave changes uncommitted for review",
@@ -149,9 +161,13 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
     # add/remove/prune/move, branch and tag flags that delete, move, copy,
     # force or change the upstream, every stash form except a plain list or
     # show, and any GIT_CONFIG* assignment except GIT_CONFIG_GLOBAL=/dev/null
-    # and GIT_CONFIG_NOSYSTEM=1. Creating a branch or tag is allowed. These
-    # rules read plainly written commands only; they are not a complete list
-    # of what git can write.
+    # and GIT_CONFIG_NOSYSTEM=1. Branch and tag flags are found anywhere
+    # among the first _REF_MAX_ARGS argument words, also after a redirection;
+    # a branch or tag command with more argument words is denied. A
+    # GIT_CONFIG assignment written with = or += is denied; a bare mention of
+    # the name is allowed. Creating a branch or tag is allowed. These rules
+    # read plainly written commands only; they are not a complete list of
+    # what git can write.
     ("host", "git command that writes the parent repo's shared refs/config is not allowed",
      r"(?:" + _GIT_OPTS + r"(?:\S*(?:alias|include|includeif)\."
      r"|config\b" + _CONFIG_READ
@@ -159,10 +175,11 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
      r"|(update-ref|gc|filter-branch)\b"
      r"|reflog\s+(expire|delete)\b"
      r"|worktree\s+(add|remove|prune|move)\b"
-     r"|branch\b(?:[^;|&\n]*?\s|\s+)(?:-(?=[A-Za-z]*[dmcfu])(?>[A-Za-z]+)\b|--(?:d|mo|cop|forc|se|u|e)[\w-]*\b)"
-     r"|tag\b(?:[^;|&\n]*?\s|\s+)(?:-(?=[A-Za-z]*[df])(?>[A-Za-z]+)\b|--(?:d|forc)[\w-]*\b)"
-     r"|stash\b(?![ \t]+(?:list|show)(?:[ \t]+(?:-p|--patch|--stat|--oneline|--name-only|--name-status|-\d+|stash@\{\d+\}))*(?:[ \t]*(?:2>&1|[12]?>>?[ \t]*/dev/null(?![^\s;|)])))*[ \t]*(?:$|[;|\n)]|&&))"
-     r")|\bGIT_CONFIG(?!_GLOBAL=/dev/null(?![^\s;|&)])|_NOSYSTEM=1(?![^\s;|&)]))\w*=)"),
+     r"|branch" + _REF_ARGS + r"(?:-[A-Za-z]*[dmcfu]|--(?:d|mo|cop|forc|se|u|e)[\w-]*\b)"
+     r"|tag" + _REF_ARGS + r"(?:-[A-Za-z]*[df]|--(?:d|forc)[\w-]*\b)"
+     r"|(?:branch|tag)" + _REF_TOO_MANY
+     + r"|stash\b(?![ \t]+(?:list|show)(?:[ \t]+(?:-p|--patch|--stat|--oneline|--name-only|--name-status|-\d+|stash@\{\d+\}))*(?:[ \t]*(?:2>&1|[12]?>>?[ \t]*/dev/null(?![^\s;|)])))*[ \t]*(?:$|[;|\n)]|&&))"
+     r")|\bGIT_CONFIG(?!_GLOBAL=/dev/null(?![^\s;|&)])|_NOSYSTEM=1(?![^\s;|&)]))\w*\+?=)"),
     ("host", "destructive command targeting a path outside the worktree",
      r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
      + _HOME_ESCAPE_TARGET),

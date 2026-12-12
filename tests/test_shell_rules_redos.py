@@ -50,6 +50,15 @@ inputs = {
     "git_tag_ff_repeat": "git tag -ff_ " * (n // 12 + 1),
     "git_long_word": "git " + "x" * (n - 4),
     "git_branch_format": "git branch " + "--format=x " * (n // 10 + 1),
+    "git_tag_dash": "git tag - " * (n // 9 + 1),
+    "dash_git_tag": "-git tag " * (n // 9 + 1),
+    "git_tag_tab_dash": "git tag\t- " * (n // 9 + 1),
+    "tag_git_c_tag": "tag git -c tag " * (n // 14 + 1),
+    "git_c_git_tag": "git -c git tag " * (n // 14 + 1),
+    "ref_under_words": ("git tag " + "w " * 60 + "; ") * (n // 130 + 1),
+    "ref_under_nested": ("git tag " * 32 + "; ") * (n // 258 + 1),
+    "ref_under_c": ("git " + "-c tag " * 21 + "; ") * (n // 152 + 1),
+    "ref_under_redirect": ("git branch " + ">&2 " * 62 + "\n") * (n // 260 + 1),
 }
 for word in ("rm", "mv", "curl", "cd", "sudo"):
     inputs["rep_" + word] = (word + " ") * (n // (len(word) + 1))
@@ -154,7 +163,9 @@ _ORIGINAL_WORDS = ("-c", "-C", "--x", "--", "-x", "x", "push", "config", "--list
                    "--get", "-l", "--global", "--file", "f", "remote", "add",
                    "reflog", "expire", "worktree", "branch", "-D", "tag", "-d",
                    "update-ref", ";", "#", "--add", "--unset", "--replace-all", "--del",
-                   "--forc", "stash", "alias.x=y", "--git-dir")
+                   "--forc", "stash", "alias.x=y", "--git-dir",
+                   "2>&1", ">&2", "&>/dev/null", ">|f", "0<&3", "-fm1", "-uup2",
+                   "GIT_CONFIG_COUNT+=1")
 
 
 def test_rules_only_deny_more_than_the_originals():
