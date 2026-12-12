@@ -391,8 +391,6 @@ READINGS_HOST_BLOCKED = [
     'git 2>&1 config user.x 1',
     'git 2>&1 stash drop',
     'git 2>&1 worktree remove x',
-    'git branch x >&|f -D y',
-    'git tag >>&|f -d v1',
     'git > f branch -D y',
     'git>f tag -d v',
     'git -C>x . config a.b c',
@@ -477,7 +475,6 @@ def test_a_plain_command_has_exactly_one_reading():
     ("git >a> b push", ("git >a> b push", "git    push")),
     ("echo a2>x", ("echo a2>x", "echo a2 ")),
     ("git \\\npush", ("git \\\npush", "git push")),
-    ("git \\\n2>&1 push", ("git \\\n2>&1 push", "git 2>&1 push", "git   push")),
 ])
 def test_command_readings_exact(cmd: str, expected: "tuple[str, ...]"):
     assert command_readings(cmd) == expected

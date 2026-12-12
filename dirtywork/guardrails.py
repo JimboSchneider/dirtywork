@@ -96,15 +96,45 @@ def resolve_in_worktree(path_str: str, worktree: Path, writing: bool = False) ->
 #     this same original order) and skips the worktree-rewrite step (there
 #     is no worktree path for the container's commands to be rewritten against).
 #
-# The patterns read WORDS. The evaluators run them on three readings of the
-# command (command_readings, imported from firewall/shell.py): as written,
-# with continuation lines joined, and with every redirection taken out. A
-# command is denied if any reading is denied; the first reading is tried
-# against all rules before the second, so the rule that answers for a command
-# denied as written does not change. What is read: words, git's global
-# options, redirections and continuation lines. What is not read: quoting,
-# other backslash escapes and every shell expansion (variables, braces, globs,
-# tilde, command or process substitution, here-document bodies).
+# The patterns read WORDS. The evaluators run them on several readings of the
+# command (command_readings, imported from firewall/shell.py):
+# the command as written and, when it holds white space that bash does not
+# split words at, a copy with that white space replaced by _; for each, six
+# line forms (as written, with continuation lines joined, the word reading
+# _as_bash_words, that reading with an open quote ended at a newline or at
+# one of ; & |, and two word readings that leave nothing out: a here-document
+# body and a comment are read like any other text, the second also ending an
+# open quote at a newline), each also with its redirections
+# taken out in two ways. A command is denied if any reading is denied; the
+# first reading is tried against all rules before the next, so the rule that
+# answers for a command denied as written does not change.
+# The path part of the download rule is bounded, so that the rule stays linear.
+# The line the rules stand on, between reading a command into words and
+# expanding them. Read, the way bash reads them: words (split at space, tab and
+# newline only), single quotes, double quotes, $'...' and $"..." (delimited;
+# what an escape sequence stands for is not decoded), backslash escapes,
+# comments, continuation lines, here-document delimiters and where a body ends,
+# git's global options, redirections in bash's spellings, a pipe written |&.
+# Not read: expansions of every kind (variables, command and process
+# substitution, arithmetic, braces, globs, tilde), wherever they stand; the
+# text of a here-document body (left out of the word reading, which skips it up
+# to its delimiter line; the readings of the command as written still see it as
+# plain text); indirect execution; zsh-only spellings. A quote mark or a
+# here-document inside a substitution ("$(cat <<'EOF' ... EOF)", the usual way
+# to write a commit message) can make the first word reading lose its place for
+# the rest of the command; the second word reading then reads what follows each
+# ; & | and newline afresh, which is wrong only when the protected command itself
+# has one of those characters inside quotes, and the two that leave nothing out
+# read the text the first two skip. The one thing done
+# beyond that line: a redirection is also removed with a substitution that has
+# no parentheses inside it taken as part of the target (git >$(mktemp) push).
+# The spellings are bash's because the worker shell is bash.
+# For a git config read whose file value is outside the allowlist, the
+# shared-config rule now answers (before, a later rule answered or the
+# command was allowed); this is deliberate.
+# Because rules 4 and 6 and the config file value read more than they did, an
+# earlier rule can now answer for a command that a later rule answered before;
+# the command was denied before and is denied now.
 _ESCAPE_TARGET = r"(?:\./)*(?:/|~|\.\.)"
 # Toolchain managers that key their install root on $HOME unless told otherwise
 # (see build_env() / _toolchain_homes() below for why these are passed through
@@ -197,12 +227,12 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
      r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
      + _HOME_ESCAPE_TARGET),
     ("always", "piping a download into an interpreter is not allowed",
-     r"\b(curl|wget)\b[^|;&]*\|\s*+['\"]?\w*\s*"
-     r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b"),
+     r"\b(curl|wget)\b(?:(?!\b(?:curl|wget)\b)[^|;&])*+\|\s*+['\"]?(?:\S{1025}|(?:\S{0,1024}/)?\w*\s*"
+     r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b)"),
     ("always", "system-control commands are not allowed",
      r"\b(osascript|launchctl|shutdown|reboot|killall)\b"),
     ("host", "redirecting output outside the worktree is not allowed",
-     r">>?\s*['\"]?(?!/dev/null)" + _HOME_ESCAPE_TARGET),
+     r">>?[|&]?\s*['\"]?(?!/dev/null)" + _HOME_ESCAPE_TARGET),
     ("host", "changing directory out of the worktree is not allowed",
      r"\b(cd|pushd)\s+['\"]?" + _HOME_ESCAPE_TARGET),
     ("always", f"more than {_GIT_MAX_OPTS} options before a git subcommand is not allowed",

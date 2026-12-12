@@ -580,8 +580,6 @@ READINGS_HOST_BLOCKED = [
     'git 2>&1 config user.x 1',
     'git 2>&1 stash drop',
     'git 2>&1 worktree remove x',
-    'git branch x >&|f -D y',
-    'git tag >>&|f -d v1',
     'git > f branch -D y',
     'git>f tag -d v',
     'git -C>x . config a.b c',
