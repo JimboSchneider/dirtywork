@@ -7042,6 +7042,357 @@ If a file you edited does not parse or import, do not experiment and do not writ
 Then call finish.
 ```````
 
+#### Brief M1-W6R4
+
+The fourth review-fix brief of 2026-12-12 (see M1-W6R1 for the review). It did not come from the external review: the real-Docker check of fixes 1 to 3 showed that `dirtywork runs export` interrupted with Ctrl-C ended with a Python traceback. The work was safe, but the output said nothing useful. The command now prints one line on stderr and exits with code 130. The line differs depending on whether the work had already reached the worktree. The notice about a resumed run's earlier content is now printed whenever its stash folder is there after an export. A first build with a single message was rejected in review, because that message was untrue when the interrupt came after the export had finished; this brief is the second design.
+
+Files: `dirtywork/runs.py`, `tests/test_export_finishes_interrupted_resume.py`, `tests/test_export_lock_reopens_the_run.py`, `tests/test_export_interrupt_message.py` (new).
+
+Save as `brief-m1-w6r4.txt` (15215 bytes, 8 edit pairs, 4 files).
+
+<!-- brief m1-w6r4 -->
+```````text
+Issue #211, brief M1-W6R4 (a line, not a traceback). Review fix 4 of 4. "dirtywork runs export" interrupted with Ctrl-C ended with a Python traceback. The work was safe, but the output said nothing useful. It now prints one line that says where things stand and what to do, and exits with code 130. The line differs depending on whether the work had already reached the worktree. The notice about a resumed run's earlier content is now printed whenever its stash folder is there.
+
+Touch ONLY these files: `dirtywork/runs.py`, `tests/test_export_finishes_interrupted_resume.py`, `tests/test_export_lock_reopens_the_run.py`, `tests/test_export_interrupt_message.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/runs.py`, not `/work/dirtywork/runs.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are Python source and a backslash or quote must arrive as shown. Do not "fix" or reword any comment or docstring.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Three files exist: NEVER write_file or append_file on them; use edit_file with the exact old/new text below. One file is new (`tests/test_export_interrupt_message.py`): write it with ONE write_file call holding the whole CONTENT below, never in pieces and never with append_file, and one newline after its last line.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end). Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 711-721 at the base; the nearest definition above the change is `cmd_export` (line 677).
+
+OLD:
+`````text
+            return 2
+        except OSError as e:
+            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            return 2
+        # run.json may have changed while another export held the lock
+        try:
+            run_dir, data = _open_run(args.slug)
+        except RunsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        return _export_locked(args, run_dir, data)
+`````
+
+NEW:
+`````text
+            return 2
+        except OSError as e:
+            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            return 2
+        # run.json may have changed while another export held the lock
+        try:
+            run_dir, data = _open_run(args.slug)
+        except RunsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        progress: dict = {}
+        try:
+            return _export_locked(args, run_dir, data, progress)
+        except KeyboardInterrupt:
+            # The volume is removed only after the work is in the worktree (see _export_locked),
+            # so nothing is lost whatever was interrupted: say where things stand, not a traceback.
+            if "exported" in progress:
+                worktree, volume = progress["exported"]
+                kept = stash_dir_for(worktree, args.slug)
+                print(f"interrupted: the work of '{args.slug}' is exported into {worktree}, but the last "
+                      f"steps did not finish. If git status there looks wrong, run: "
+                      f"git -C {worktree} read-tree HEAD."
+                      + ("" if args.keep_volume else f" If docker volume {volume} still exists, remove it "
+                                                     f"with: docker volume rm {volume}.")
+                      + (f" The worktree's earlier content is kept at {kept}." if kept.exists() else ""),
+                      file=sys.stderr)
+            else:
+                print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
+                      f"missing the work, run this command again; the docker volume is kept until an "
+                      f"export has finished", file=sys.stderr)
+            return 130
+`````
+
+## PAIR 2
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 724-726 at the base; the nearest definition above the change is `_export_locked` (line 724).
+
+OLD:
+`````text
+def _export_locked(args, run_dir, data) -> int:
+    """The body of cmd_export, run while the export lock is held."""
+    volume = data.get("volume") or ""
+`````
+
+NEW:
+`````text
+def _export_locked(args, run_dir, data, progress) -> int:
+    """The body of cmd_export, run while the export lock is held. Sets progress["exported"]
+    once the work is in the worktree, for cmd_export's interrupt message."""
+    volume = data.get("volume") or ""
+`````
+
+## PAIR 3
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 811-812 at the base; the nearest definition above the change is `_move_back` (line 792).
+
+OLD:
+`````text
+    if aside is not None and artifacts.export_status != "ok":
+        _move_back()
+`````
+
+NEW:
+`````text
+    if aside is not None and artifacts.export_status != "ok":
+        _move_back()
+    if artifacts.export_status == "ok":
+        progress["exported"] = (worktree, volume)
+`````
+
+## PAIR 4
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 850-852 at the base; the nearest definition above the change is `merge_export` (line 814).
+
+OLD:
+`````text
+    if aside is not None:
+        print(f"the worktree's earlier content is kept at {aside}; delete it once you have checked "
+              f"the export (resume and snapshot refuse while it is there)")
+`````
+
+NEW:
+`````text
+    kept = stash_dir_for(worktree, args.slug)
+    if kept.exists():
+        print(f"the worktree's earlier content is kept at {kept}; delete it once you have checked "
+              f"the export (resume and snapshot refuse while it is there)")
+`````
+
+## PAIR 5
+FILE: tests/test_export_finishes_interrupted_resume.py
+KIND: edit_file
+old is lines 70-73 at the base; the nearest definition above the change is `interrupted` (line 65).
+
+OLD:
+`````text
+    _prior(wt)
+    with pytest.raises(KeyboardInterrupt):
+        runs.cmd_export(_export_args("slug1"))
+    assert _prior_is_back(wt) and not (wt / "partial.txt").exists()
+`````
+
+NEW:
+`````text
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    assert _prior_is_back(wt) and not (wt / "partial.txt").exists()
+`````
+
+## PAIR 6
+FILE: tests/test_export_finishes_interrupted_resume.py
+KIND: edit_file
+old is lines 121-123 at the base; the nearest definition above the change is `test_interrupt_with_a_move_back_that_fails_still_propagates_and_warns` (line 121).
+
+OLD:
+`````text
+def test_interrupt_with_a_move_back_that_fails_still_propagates_and_warns(tmp_path, repo, monkeypatch, capsys):
+    def interrupted(cfg, *, worktree, **kw):
+        raise KeyboardInterrupt
+`````
+
+NEW:
+`````text
+def test_interrupt_with_a_move_back_that_fails_warns_and_returns_130(tmp_path, repo, monkeypatch, capsys):
+    def interrupted(cfg, *, worktree, **kw):
+        raise KeyboardInterrupt
+`````
+
+## PAIR 7
+FILE: tests/test_export_finishes_interrupted_resume.py
+KIND: edit_file
+old is lines 130-134 at the base; the nearest definition above the change is `cannot_restore` (line 125).
+
+OLD:
+`````text
+    monkeypatch.setattr(runs.export, "restore_worktree_content", cannot_restore)
+    with pytest.raises(KeyboardInterrupt):
+        runs.cmd_export(_export_args("slug1"))
+    aside = stash_dir_for(wt, "slug1")
+    assert f"warning: the worktree's earlier content could not be moved back from {aside}: disk on fire\n" in capsys.readouterr().err
+`````
+
+NEW:
+`````text
+    monkeypatch.setattr(runs.export, "restore_worktree_content", cannot_restore)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    aside = stash_dir_for(wt, "slug1")
+    err = capsys.readouterr().err
+    assert f"warning: the worktree's earlier content could not be moved back from {aside}: disk on fire\n" in err
+    assert err.splitlines()[-1].startswith("interrupted: 'runs export' of 'slug1' did not finish.")
+`````
+
+## PAIR 8
+FILE: tests/test_export_lock_reopens_the_run.py
+KIND: edit_file
+old is lines 23-25 at the base; the nearest definition above the change is `test_export_locked_gets_the_run_json_read_after_the_lock_was_taken` (line 20).
+
+OLD:
+`````text
+    seen = []
+    monkeypatch.setattr(runs, "_export_locked", lambda args, d, data: (seen.append((d, data)), 0)[1])
+    assert runs.cmd_export(_export_args("slug1")) == 0
+`````
+
+NEW:
+`````text
+    seen = []
+    monkeypatch.setattr(runs, "_export_locked", lambda args, d, data, progress: (seen.append((d, data)), 0)[1])
+    assert runs.cmd_export(_export_args("slug1")) == 0
+`````
+
+## PAIR 9
+FILE: tests/test_export_interrupt_message.py
+KIND: write_file (NEW file; it does not exist at the base)
+
+CONTENT:
+`````text
+"""M1-W6 step 4: Ctrl-C on `runs export` ends with one message on stderr and exit 130, not a traceback."""
+from __future__ import annotations
+
+from dirtywork import rundir, runs
+from dirtywork.resume import stash_dir_for
+from dirtywork.sandbox import RunArtifacts
+from tests.test_export_finishes_interrupted_resume import _exporting, _prior, _prior_is_back
+from tests.test_export_lock_and_index import _env
+from tests.test_runs import _export_args, repo  # noqa: F401
+
+MESSAGE = ("interrupted: 'runs export' of 'slug1' did not finish. If the worktree is missing the work, "
+           "run this command again; the docker volume is kept until an export has finished\n")
+
+
+def _after(wt, *, volume=True, kept=None):
+    text = (f"interrupted: the work of 'slug1' is exported into {wt}, but the last steps did not finish. "
+            f"If git status there looks wrong, run: git -C {wt} read-tree HEAD.")
+    if volume:
+        text += " If docker volume dw-slug1-work still exists, remove it with: docker volume rm dw-slug1-work."
+    if kept:
+        text += f" The worktree's earlier content is kept at {kept}."
+    return text + "\n"
+
+
+def _interrupted(*a, **kw):
+    raise KeyboardInterrupt
+
+
+def _volume_rms(calls):
+    return [c for c in calls if c[:2] == ["volume", "rm"]]
+
+
+def _check(capsys, expected):
+    captured = capsys.readouterr()
+    assert captured.err == expected and captured.out == ""
+
+
+def test_interrupt_inside_the_export_gives_the_before_message_and_130_and_frees_the_lock(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, _interrupted)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    _check(capsys, MESSAGE)
+    assert _volume_rms(calls) == []
+    monkeypatch.setattr(runs.export, "export_run", lambda cfg, **kw: RunArtifacts(export_status="ok"))
+    assert runs.cmd_export(_export_args("slug1")) == 0
+
+
+def test_interrupt_after_the_export_returned_ok_keeps_the_work_and_the_volume(tmp_path, repo, monkeypatch, capsys):
+    def exporting(cfg, *, worktree, **kw):
+        (worktree / "new.txt").write_text("exported")
+        return RunArtifacts(export_status="ok")
+
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, exporting, fake_read_tree=False)
+    monkeypatch.setattr(runs.workspace, "host_read_tree", _interrupted)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    _check(capsys, _after(wt))
+    assert (wt / "new.txt").read_text() == "exported"
+    assert _volume_rms(calls) == []
+
+
+def test_interrupt_in_stash_mode_gives_the_message_and_puts_the_prior_content_back(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, _interrupted, resumed_from="prev", export_status="export_failed: x")
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    _check(capsys, MESSAGE)
+    assert _prior_is_back(wt) and not stash_dir_for(wt, "slug1").exists()
+    assert _volume_rms(calls) == []
+
+
+def test_interrupt_in_update_run_json_after_a_good_export_names_the_volume(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch)
+    monkeypatch.setattr(rundir, "update_run_json", _interrupted)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    _check(capsys, _after(wt))
+    assert _volume_rms(calls) == []
+
+
+def test_the_after_message_has_no_volume_sentence_with_keep_volume(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch)
+    monkeypatch.setattr(rundir, "update_run_json", _interrupted)
+    assert runs.cmd_export(_export_args("slug1", keep_volume=True)) == 130
+    _check(capsys, _after(wt, volume=False))
+
+
+def test_the_after_message_names_the_stash_folder_in_stash_mode(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, _exporting(), resumed_from="prev", export_status="export_failed: x")
+    _prior(wt)
+    monkeypatch.setattr(rundir, "update_run_json", _interrupted)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    kept = stash_dir_for(wt, "slug1")
+    _check(capsys, _after(wt, kept=kept))
+    assert (kept / "old.txt").read_text() == "prior"
+
+
+def test_interrupt_after_a_failed_export_gives_the_before_message(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, lambda cfg, **kw: RunArtifacts(export_status="export_failed: x"))
+    monkeypatch.setattr(rundir, "update_run_json", _interrupted)
+    assert runs.cmd_export(_export_args("slug1")) == 130
+    _check(capsys, MESSAGE)
+
+
+def test_a_leftover_stash_folder_is_named_in_the_notice_and_left_alone(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, _exporting(), resumed_from="prev", export_status="export_failed: x")
+    kept = stash_dir_for(wt, "slug1")
+    kept.mkdir()
+    (kept / "old.txt").write_text("prior")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    out = capsys.readouterr().out
+    assert (f"the worktree's earlier content is kept at {kept}; delete it once you have checked the export "
+            f"(resume and snapshot refuse while it is there)") in out.splitlines()
+    assert (kept / "old.txt").read_text() == "prior" and (wt / "new.txt").read_text() == "exported"
+`````
+
+## VERIFY
+1. Run exactly this command with the bash tool. It makes the new file end with exactly one newline character and changes nothing else:
+
+`````text
+python3 -c "import pathlib; [p.write_bytes(p.read_bytes().rstrip() + bytes([10])) for p in map(pathlib.Path, ['tests/test_export_interrupt_message.py'])]"
+`````
+
+2. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_export_finishes_interrupted_resume.py tests/test_export_lock_reopens_the_run.py tests/test_export_interrupt_message.py` (expect `18 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote dropped or added on the block's last line.
+
+Then call finish.
+```````
+
 #### Run
 
 The six runs go in order. A run starts only after the previous result has been reviewed and its verdict recorded (see "Review"; ruled 2026-12-09). Start the sampler first, in the background (it blocks in the foreground), before each of the six runs and stop it after each (`<brief id>` is `m1-w1`, `m1-w2`, `m1-w3`, `m1-w4`, `m1-w5a`, `m1-w5b`). It appends `ts,free_gb,inactive_gb,lms_models_loaded,lms_status` every 5 seconds to the CSV and writes `<csv>.pid`:
