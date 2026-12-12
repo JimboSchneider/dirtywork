@@ -110,11 +110,14 @@ def run_json_signature(data: dict) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
+class ExportInProgress(OSError):
+    """Another `runs export` of this run holds the export lock."""
+
+
 @contextmanager
-def _run_json_lock(run_dir: Path):
+def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
     # Keep the inode in place: unlinking a lock lets a second writer lock a
     # different inode. OS locks are released even if the process is killed.
-    lock = run_dir / ".run.json.lock"
     fd = open_nofollow(lock, os.O_RDWR | os.O_CREAT, 0o600, cloexec=True)
     try:
         info = os.fstat(fd)
@@ -134,14 +137,14 @@ def _run_json_lock(run_dir: Path):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             def release():
                 fcntl.flock(fd, fcntl.LOCK_UN)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + wait
         while True:
             try:
                 acquire()
                 break
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise OSError(f"run metadata is busy: {lock}")
+                    raise busy_exc(f"{busy_msg}: {lock}")
                 time.sleep(0.01)
         try:
             yield
@@ -149,6 +152,17 @@ def _run_json_lock(run_dir: Path):
             release()
     finally:
         os.close(fd)
+
+
+def _run_json_lock(run_dir: Path):
+    return _file_lock(run_dir / ".run.json.lock", 5, OSError, "run metadata is busy")
+
+
+def export_lock(run_dir: Path):
+    """Exclusive, non-waiting lock for one `runs export` of a run at a time.
+    A different file from the run.json lock, which update_run_json takes while
+    this one is held."""
+    return _file_lock(run_dir / ".export.lock", 0, ExportInProgress, "export is in progress")
 
 
 def write_json_atomic(path: Path, data) -> None:
