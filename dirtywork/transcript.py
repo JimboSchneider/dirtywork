@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .osfs import open_nofollow
+from .termtext import safe_json
 
 
 class Transcript:
@@ -60,13 +61,13 @@ class Transcript:
         # reached here (e.g. from a hostile server response) is re-dumped with
         # those constants coerced to null rather than emitting invalid JSON.
         try:
-            line = json.dumps(record, ensure_ascii=False, allow_nan=False)
+            line = safe_json(json.dumps(record, ensure_ascii=False, allow_nan=False))
         except ValueError:
             scrubbed = json.loads(
                 json.dumps(record, ensure_ascii=False),
                 parse_constant=lambda _c: None,  # NaN/Infinity -> null
             )
-            line = json.dumps(scrubbed, ensure_ascii=False, allow_nan=False)
+            line = safe_json(json.dumps(scrubbed, ensure_ascii=False, allow_nan=False))
         self._fh.write(line + "\n")
         self._fh.flush()
 

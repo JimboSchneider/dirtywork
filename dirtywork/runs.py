@@ -42,25 +42,7 @@ SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
-# Also the bidirectional controls and the line and paragraph separators (they reorder or
-# hide text). Not U+200B to U+200D (zero-width space, non-joiner, joiner): they are part of
-# ordinary text in several scripts and in emoji sequences.
-_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]|\r(?!\n)")
-
-
-def _safe_text(text: str) -> str:
-    """Worker-authored text made safe to show: every control character except
-    newline, tab and CR before LF (C0, DEL, C1 -- ESC, CR, OSC and CSI starters) and every
-    bidirectional control or line/paragraph separator is spelled out as \\xNN (code points
-    up to 0xFF) or \\uNNNN instead of reaching the terminal."""
-    return _CONTROL_CHARS.sub(
-        lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) <= 0xFF else f"\\u{ord(m.group()):04x}", text)
-
-
-def _safe_line(text: str) -> str:
-    """_safe_text with every line break spelled out as backslash and n, for values that
-    must stay on one line."""
-    return _safe_text(text).replace("\r\n", "\\n").replace("\n", "\\n")
+from .termtext import CONTROL_CHARS as _CONTROL_CHARS, safe_line as _safe_line, safe_text as _safe_text
 
 
 class RunsError(Exception):
