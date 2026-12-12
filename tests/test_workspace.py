@@ -105,6 +105,22 @@ def test_create_worktree_bad_ref(repo: Path):
         create_worktree(repo, "x-08141109", "no-such-branch")
 
 
+def test_create_worktree_puts_terminator_before_the_ref(repo: Path, monkeypatch):
+    import dirtywork.workspace as ws
+    seen = []
+    real = ws._git
+    monkeypatch.setattr(ws, "_git", lambda r, *a, **k: seen.append(a) or real(r, *a, **k))
+    create_worktree(repo, "term-08141109", "main")
+    add = next(a for a in seen if a[:2] == ("worktree", "add"))
+    assert add[-3:] == ("--", ".worktrees/dw-term-08141109", "main")
+
+
+def test_create_worktree_dash_ref_is_a_ref_not_an_option(repo: Path):
+    with pytest.raises(WorkspaceError):
+        create_worktree(repo, "dash-08141109", "--orphan")
+    assert "dirtywork/dash-08141109" not in _git(repo, "branch", "--list")
+
+
 def test_create_worktree_preexisting_branch_not_deleted(repo: Path):
     # Pre-create the branch create_worktree would try to create-with `-b`, with a
     # distinct commit on it (simulating saved work from a prior run). git refuses

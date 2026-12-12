@@ -321,6 +321,8 @@ def _resolve_branch_from(args) -> tuple:
     (e.g. `runs clean` already removed it), branching from the recorded
     branch head is a legitimate use of `@<slug>` and nothing is snapshotted."""
     value = getattr(args, "branch_from", None)
+    if isinstance(value, str) and value.startswith("-"):
+        raise PreflightFailure(f"--branch-from must not start with '-': {value!r}")
     if not isinstance(value, str) or not value.startswith("@"):
         return value, None
     slug = value[1:]

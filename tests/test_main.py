@@ -2236,6 +2236,22 @@ def test_branch_from_a_plain_ref_is_unchanged(tmp_path, monkeypatch, capsys):
     assert data["branch_from_run"] is None
 
 
+def test_branch_from_dash_value_is_refused_before_git_starts(
+        tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+    repo = _host_repo(tmp_path)
+    import subprocess
+    calls = []
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run",
+                        lambda *a, **k: calls.append(a) or real(*a, **k))
+    rc = m.main(["run", "--repo", str(repo), "--sandbox", "none",
+                 "--branch-from=--orphan", "t"])
+    assert rc == 2
+    assert "must not start with '-'" in capsys.readouterr().err
+    assert not any("worktree" in str(c) for c in calls)
+
+
 def test_branch_from_refuses_a_still_running_prior_run_and_snapshots_nothing(
         tmp_path, monkeypatch, capsys):
     # Controller ruling: `_resolve_branch_from` must run the same

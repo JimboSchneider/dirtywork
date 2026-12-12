@@ -107,7 +107,7 @@ def create_worktree(repo: Path, slug: str, branch_from: str | None, *,
     args = ["worktree", "add"]
     if no_checkout:
         args.append("--no-checkout")
-    args += ["-b", branch, str(rel), ref]
+    args += ["-b", branch, "--", str(rel), ref]
     res = _git(repo, *args)
     if res.returncode != 0:
         if not existed:
