@@ -14,7 +14,7 @@ import pytest
 from dirtywork import toolspec
 from dirtywork.builtin_tools import default_registry
 from dirtywork.firewall import ActionRequest, PolicyContext, decide
-from dirtywork.firewall.bounds import MAX_PATH_CHARS, MAX_STRING_CHARS
+from dirtywork.firewall.bounds import MAX_COMMAND_CHARS, MAX_PATH_CHARS, MAX_STRING_CHARS
 from dirtywork.firewall.capabilities import BASE_CAPABILITIES, ActionKind
 from dirtywork.firewall.errors import FirewallInternalError
 from dirtywork.firewall.normalize import FIELD_TABLE, canonicalize
@@ -527,6 +527,17 @@ def test_multibyte_content_under_char_bound_allowed_at_gate(kind):
     for ctx in (_ctx_host("/wt"), _ctx_docker()):
         outcome = _outcome_for(kind, args, ctx=ctx)
         assert outcome.policy.decision.value == "allow", (ctx.mode, kind)
+
+
+def test_oversize_bash_command_is_denied_before_the_shell_rules_run():
+    # The shell rules are only ever given a command of at most
+    # MAX_COMMAND_CHARS characters on the worker path.
+    for ctx in (_ctx_host("/wt"), _ctx_docker()):
+        outcome = _outcome_for("bash", {"command": "a" * (MAX_COMMAND_CHARS + 1)}, ctx=ctx)
+        assert outcome.policy.decision.value == "deny", ctx.mode
+        assert outcome.policy.reason_code is ReasonCode.STRING_TOO_LONG, ctx.mode
+        outcome = _outcome_for("bash", {"command": "a" * MAX_COMMAND_CHARS}, ctx=ctx)
+        assert outcome.policy.decision.value == "allow", ctx.mode
 
 
 @pytest.mark.parametrize("kind", PATH_KINDS)

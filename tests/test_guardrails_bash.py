@@ -377,3 +377,23 @@ def test_git_commit_is_not_denylisted_in_either_mode(tmp_path):
                                   tmp_path, sandboxed=sandboxed) is None
         assert check_bash_command("git push origin HEAD",
                                   tmp_path, sandboxed=sandboxed) is not None
+
+
+# --- the option cap: a git command takes at most 64 options before its subcommand
+
+_PUSH_REASON = "git push is not allowed"
+_MANY_REASON = "more than 64 options before a git subcommand is not allowed"
+
+
+@pytest.mark.parametrize("sandboxed", [True, False])
+def test_git_option_cap_boundary(sandboxed):
+    kw = {"sandboxed": sandboxed}
+    assert _PUSH_REASON in check_bash_command("git " + "-c a=b " * 64 + "push origin", **kw)
+    assert check_bash_command("git " + "-c a=b " * 65 + "push origin", **kw) is not None
+    assert _MANY_REASON in check_bash_command("git " + "-c a=b " * 65 + "status", **kw)
+    assert check_bash_command("git " + "-c a=b " * 64 + "status", **kw) is None
+    assert check_bash_command("git " + "-x " * 200 + "status", **kw) is not None
+
+
+def test_git_option_cap_config_value_as_separate_word_host_mode():
+    assert check_bash_command("git " + "-c a " * 70 + "config a.b c") is not None

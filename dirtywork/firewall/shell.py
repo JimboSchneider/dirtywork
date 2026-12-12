@@ -1,4 +1,4 @@
-"""The deterministic shell-command analyzer: the eight guardrail denylist
+"""The deterministic shell-command analyzer: the nine guardrail denylist
 rules copied by value from `dirtywork.guardrails`, pinned to it by a drift
 test, and the worktree-reference rewrite without filesystem access (spec
 §5)."""
@@ -43,11 +43,15 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # The loop steps over whole words (each step is atomic) but may give steps
 # back, so a rule's subcommand is tried at every place an option could end:
 # when a word may be an option's value or the subcommand, both readings are
-# checked and the command is denied if either matches. There is no exponential
-# blow-up: the work is bounded by the number of `git` words times the length of
-# the option run.
-_GIT_OPTS = (r"\bgit\s+(?:(?>-[Cc]\s+)(?>(?!--\S|-[A-Za-z])\S+\s+)"
-             r"|(?>(?:--\S+|-[A-Za-z]\S*)\s+))*")
+# checked and the command is denied if either matches. The loop takes at most
+# _GIT_MAX_OPTS option units; a command with more is denied by its own rule
+# (_GIT_TOO_MANY_OPTS, the last rule). There is no exponential blow-up: the
+# work per rule is bounded by the number of `git` words times _GIT_MAX_OPTS.
+_GIT_OPT_UNIT = (r"(?:(?>-[Cc]\s+)(?>(?!--\S|-[A-Za-z])\S+\s+)"
+                 r"|(?>(?:--\S+|-[A-Za-z]\S*)\s+))")
+_GIT_MAX_OPTS = 64
+_GIT_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{0,%d}" % _GIT_MAX_OPTS
+_GIT_TOO_MANY_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{%d}-" % _GIT_MAX_OPTS
 _CONFIG_FILE_VALUE = r"[^\s;|&'\"$`()\\]+"
 _CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|null"
                 r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
@@ -111,6 +115,9 @@ SHELL_RULES: "tuple[ShellRule, ...]" = (
               r"\b(cd|pushd)\s+['\"]?" + _HOME_ESCAPE_TARGET,
               "changing directory out of the worktree is not allowed",
               Capability.HOST_FS, ReasonCode.HOST_FS_CHDIR),
+    ShellRule(8, "always", _GIT_TOO_MANY_OPTS,
+              f"more than {_GIT_MAX_OPTS} options before a git subcommand is not allowed",
+              Capability.REPO_PUBLISH, ReasonCode.REPO_PUBLISH),
 )
 
 _COMPILED: "tuple[re.Pattern, ...]" = tuple(

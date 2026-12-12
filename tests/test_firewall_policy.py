@@ -306,6 +306,7 @@ _ONE_DENY_COMMAND_PER_RULE = {
     5: "shutdown -h now",
     6: "cat foo > ../../escape.txt",
     7: "cd ..",
+    8: "git " + "-c a=b " * 65 + "status",
 }
 
 

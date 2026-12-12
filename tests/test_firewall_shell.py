@@ -101,7 +101,7 @@ CORPUS = DENY_AND_EXCEPTION_COMMANDS + BENIGN_COMMANDS
 
 
 def test_drift_pins_shell_rules_to_guardrails():
-    assert len(SHELL_RULES) == 8
+    assert len(SHELL_RULES) == 9
     docker_scanned = set()
     for i, rule in enumerate(SHELL_RULES):
         assert rule.scope == guardrails._RULES[i][0]
@@ -111,7 +111,7 @@ def test_drift_pins_shell_rules_to_guardrails():
         assert rule.scope in {"always", "host"}
         if rule.scope == "always":
             docker_scanned.add(i)
-    assert docker_scanned == {0, 1, 4, 5}
+    assert docker_scanned == {0, 1, 4, 5, 8}
     assert ROOT_BOUNDARY == guardrails._ROOT_BOUNDARY
 
 
@@ -201,3 +201,18 @@ def test_bad_mode_and_non_str_raise_internal_error():
         analyze_command("ls", mode="bogus", worktree_roots=())
     with pytest.raises(FirewallInternalError):
         analyze_command(123, mode="host", worktree_roots=())
+
+
+def test_git_option_cap_boundary():
+    push = "git push is not allowed"
+    many = "more than 64 options before a git subcommand is not allowed"
+    for mode in ("docker", "host"):
+        def check(cmd, mode=mode):
+            return analyze_command(cmd, mode=mode, worktree_roots=())
+        assert push in check("git " + "-c a=b " * 64 + "push origin").legacy_reason
+        assert check("git " + "-c a=b " * 65 + "push origin") is not None
+        assert check("git " + "-c a=b " * 65 + "status").legacy_reason == many
+        assert check("git " + "-c a=b " * 64 + "status") is None
+        assert check("git " + "-x " * 200 + "status") is not None
+    assert analyze_command("git " + "-c a " * 70 + "config a.b c", mode="host",
+                           worktree_roots=()) is not None

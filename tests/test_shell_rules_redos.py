@@ -2,6 +2,7 @@
 adversarial commands of the maximum length the firewall admits."""
 import itertools
 import json
+import random
 import re
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from dirtywork import guardrails
 from dirtywork.firewall import shell
 from dirtywork.firewall.shell import analyze_command
 
-BUDGET_S = 5.0  # generous: the slowest rule takes about 2.4 s on a 32 KiB input (worst of three runs)
+BUDGET_S = 5.0  # generous: the slowest rule takes about 0.3 s on a 32 KiB input (worst of three runs)
 
 _CHILD = r"""
 import json, signal, sys, time
@@ -37,6 +38,9 @@ inputs = {
     "git_c_newlines": "git -c\n" * (n // 7 + 1),
     "dash_git_newlines": "-git\n" * (n // 5 + 1),
     "git_c_spaces": "git -c " * (n // 7 + 1),
+    "git_x_65": ("git " + "-x " * 65) * (n // 199 + 1),
+    "git_x_repeat": ("git " + "-x ") * (n // 7 + 1),
+    "git_cv_push": ("git " + "-c v " * (n // 5))[:n - 5] + " push",
 }
 for word in ("rm", "mv", "curl", "cd", "sudo"):
     inputs["rep_" + word] = (word + " ") * (n // (len(word) + 1))
@@ -67,7 +71,7 @@ for table, index, pattern in patterns:
         continue
     break
 worst.sort(reverse=True)
-print(json.dumps(worst[:3]))
+print(json.dumps(worst[:5]))
 """
 
 
@@ -158,3 +162,47 @@ def test_rules_only_deny_more_than_the_originals():
                     if old.search(command):
                         for table, rules in tables.items():
                             assert rules[index].search(command), (table, index, command)
+
+
+# The push rule and the host git rule as they were at 75b6be3 (the uncapped
+# option loop), printed from that commit's guardrails._RULES[1] and [2].
+_UNCAPPED_PUSH = (
+    '\\bgit\\s+(?:(?>-[Cc]\\s+)(?>(?!--\\S|-[A-Za-z])\\S+\\s+)|(?>(?:--\\S+|-[A-Za-z]\\S*)\\s+))*push\\'
+    'b'
+)
+_UNCAPPED_HOST = (
+    '\\bgit\\s+(?:(?>-[Cc]\\s+)(?>(?!--\\S|-[A-Za-z])\\S+\\s+)|(?>(?:--\\S+|-[A-Za-z]\\S*)\\s+))*(?:co'
+    'nfig\\b(?![ \\t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|'
+    'null|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\\w-]+)|-z|'
+    '--file=[^\\s;|&\'\\"$`()\\\\]+|(?:--file|-f)[ \\t]+[^\\s;|&\'\\"$`()\\\\]+)[ \\t]+)*(?:--get[\\w-]*|-'
+    '-list|-l)(?![^\\s;|&)`]))|remote\\s+(add|set-url|remove|rm|rename)\\b|(update-ref|gc|filter'
+    '-branch)\\b|reflog\\s+(expire|delete)\\b|worktree\\s+(add|remove|prune|move)\\b|branch\\s+(-[d'
+    'DmM]\\b|--(delete|move)\\b)|tag\\s+(-d\\b|--delete\\b))'
+)
+_OPTION_WORDS = ("-c", "-C", "-x", "--x", "-c v", "-C d", "--git-dir", "-cx", "--a=b",
+                 "-c -x", "-C --y")
+_SEPARATORS = (" ", "  ", "\t", "\n")
+_SUBCOMMAND_TAILS = ("push", "config a.b c", "config --list", "status", "tag -d v",
+                     "branch -D x", "remote add o u", "update-ref x y", "x", "-", "--", "-1")
+
+
+def test_the_option_cap_only_denies_more_than_the_uncapped_rules():
+    # Nothing the uncapped rules (75b6be3) deny may be allowed by the real
+    # compiled rules of either table, in the same mode (denying more is fine).
+    uncapped = {"docker": [re.compile(_UNCAPPED_PUSH, re.IGNORECASE)],
+                "host": [re.compile(_UNCAPPED_PUSH, re.IGNORECASE),
+                         re.compile(_UNCAPPED_HOST, re.IGNORECASE)]}
+    real = {"guardrails": [(scope, rx) for scope, _, rx in guardrails._COMPILED],
+            "shell": [(rule.scope, rx) for rule, rx in zip(shell.SHELL_RULES, shell._COMPILED)]}
+    rng = random.Random(20260101)
+    for _ in range(1500):
+        count = rng.choice((0, 1, 5, 62, 63, 64, 65, 66, 100, 139, rng.randrange(140)))
+        command = "git"
+        for _ in range(count):
+            command += rng.choice(_SEPARATORS) + rng.choice(_OPTION_WORDS)
+        command += rng.choice(_SEPARATORS) + rng.choice(_SUBCOMMAND_TAILS)
+        for mode, old_rules in uncapped.items():
+            if any(old.search(command) for old in old_rules):
+                for table, rules in real.items():
+                    assert any(rx.search(command) for scope, rx in rules
+                               if mode == "host" or scope == "always"), (table, mode, command)
