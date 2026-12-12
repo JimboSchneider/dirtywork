@@ -41,6 +41,15 @@ inputs = {
     "git_x_65": ("git " + "-x " * 65) * (n // 199 + 1),
     "git_x_repeat": ("git " + "-x ") * (n // 7 + 1),
     "git_cv_push": ("git " + "-c v " * (n // 5))[:n - 5] + " push",
+    "git_branch_x": "git branch x " * (n // 13 + 1),
+    "git_tag_x": "git tag x " * (n // 9 + 1),
+    "git_stash_list": "git stash list " * (n // 15 + 1),
+    "git_c_alias": "git -c alias" * (n // 12 + 1),
+    "git_branch_dd": "git branch -" + "d" * (n - 14) + "_",
+    "git_branch_dd_repeat": "git branch -dd_ " * (n // 15 + 1),
+    "git_tag_ff_repeat": "git tag -ff_ " * (n // 12 + 1),
+    "git_long_word": "git " + "x" * (n - 4),
+    "git_branch_format": "git branch " + "--format=x " * (n // 10 + 1),
 }
 for word in ("rm", "mv", "curl", "cd", "sudo"):
     inputs["rep_" + word] = (word + " ") * (n // (len(word) + 1))
@@ -144,19 +153,21 @@ _ORIGINAL_HOST = (
 _ORIGINAL_WORDS = ("-c", "-C", "--x", "--", "-x", "x", "push", "config", "--list",
                    "--get", "-l", "--global", "--file", "f", "remote", "add",
                    "reflog", "expire", "worktree", "branch", "-D", "tag", "-d",
-                   "update-ref", ";", "#")
+                   "update-ref", ";", "#", "--add", "--unset", "--replace-all", "--del",
+                   "--forc", "stash", "alias.x=y", "--git-dir")
 
 
 def test_rules_only_deny_more_than_the_originals():
     # Nothing the original rules denied may be allowed by the compiled rules of
-    # either table (denying more is fine). Every command of up to three words.
+    # either table (denying more is fine). Every command of up to three words,
+    # separated by one space, two spaces, a line break between spaces, or a tab.
     originals = {1: re.compile(_ORIGINAL_PUSH, re.IGNORECASE),
                  2: re.compile(_ORIGINAL_HOST, re.IGNORECASE)}
     tables = {"guardrails": {i: guardrails._COMPILED[i][2] for i in originals},
               "shell": {i: shell._COMPILED[i] for i in originals}}
     for count in range(4):
         for words in itertools.product(_ORIGINAL_WORDS, repeat=count):
-            for sep in (" ", "  "):
+            for sep in (" ", "  ", " \n ", "\t"):
                 command = "git" + "".join(sep + word for word in words)
                 for index, old in originals.items():
                     if old.search(command):

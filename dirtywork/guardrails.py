@@ -124,7 +124,8 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # _GIT_MAX_OPTS option units; a command with more is denied by its own rule
 # (_GIT_TOO_MANY_OPTS, the last rule). There is no exponential blow-up: the
 # work per rule is bounded by the number of `git` words times _GIT_MAX_OPTS.
-_GIT_OPT_UNIT = (r"(?:(?>-[Cc]\s+)(?>(?!--\S|-[A-Za-z])\S+\s+)"
+_GIT_OPT_UNIT = (r"(?:(?>(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source|super-prefix))\s+)"
+                 r"(?>(?!--\S|-[A-Za-z])\S+\s+)"
                  r"|(?>(?:--\S+|-[A-Za-z]\S*)\s+))")
 _GIT_MAX_OPTS = 64
 _GIT_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{0,%d}" % _GIT_MAX_OPTS
@@ -141,21 +142,27 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
     # A linked worktree SHARES refs/config/objects with the parent repo, so
     # these git subcommands mutate the parent's state from inside the
     # worktree. core.hooksPath in particular is a persistent
-    # host-code-execution pivot. Read-only forms (config --get/--list,
-    # remote -v, worktree list, bare reflog) are intentionally NOT matched.
+    # host-code-execution pivot. Denied: git config unless it is a plain read
+    # (--get*, --list, -l, after optional scope or format flags), alias and
+    # include keys given on the command line, remote add/set-url/remove/rm/
+    # rename, update-ref, gc, filter-branch, reflog expire/delete, worktree
+    # add/remove/prune/move, branch and tag flags that delete, move, copy,
+    # force or change the upstream, every stash form except a plain list or
+    # show, and any GIT_CONFIG* assignment except GIT_CONFIG_GLOBAL=/dev/null
+    # and GIT_CONFIG_NOSYSTEM=1. Creating a branch or tag is allowed. These
+    # rules read plainly written commands only; they are not a complete list
+    # of what git can write.
     ("host", "git command that writes the parent repo's shared refs/config is not allowed",
-     # config: allowlist the read forms (--get*/--list/-l) and block everything
-     # else. Enumerating write flags is whack-a-mole (--local/--global/--system/
-     # --file/--unset/… all write shared config from a linked worktree), so we
-     # invert it: block `git config` unless a read flag comes right after
-     # `config` and its scope or format options (--global, --type=..., -f <file>).
-     _GIT_OPTS + r"(?:config\b" + _CONFIG_READ
+     r"(?:" + _GIT_OPTS + r"(?:\S*(?:alias|include|includeif)\."
+     r"|config\b" + _CONFIG_READ
      + r"|remote\s+(add|set-url|remove|rm|rename)\b"
      r"|(update-ref|gc|filter-branch)\b"
      r"|reflog\s+(expire|delete)\b"
      r"|worktree\s+(add|remove|prune|move)\b"
-     r"|branch\s+(-[dDmM]\b|--(delete|move)\b)"
-     r"|tag\s+(-d\b|--delete\b))"),
+     r"|branch\b(?:[^;|&\n]*?\s|\s+)(?:-(?=[A-Za-z]*[dmcfu])(?>[A-Za-z]+)\b|--(?:d|mo|cop|forc|se|u|e)[\w-]*\b)"
+     r"|tag\b(?:[^;|&\n]*?\s|\s+)(?:-(?=[A-Za-z]*[df])(?>[A-Za-z]+)\b|--(?:d|forc)[\w-]*\b)"
+     r"|stash\b(?![ \t]+(?:list|show)(?:[ \t]+(?:-p|--patch|--stat|--oneline|--name-only|--name-status|-\d+|stash@\{\d+\}))*(?:[ \t]*(?:2>&1|[12]?>>?[ \t]*/dev/null(?![^\s;|)])))*[ \t]*(?:$|[;|\n)]|&&))"
+     r")|\bGIT_CONFIG(?!_GLOBAL=/dev/null(?![^\s;|&)])|_NOSYSTEM=1(?![^\s;|&)]))\w*=)"),
     ("host", "destructive command targeting a path outside the worktree",
      r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
      + _HOME_ESCAPE_TARGET),

@@ -81,6 +81,49 @@ BLOCKED = [
     "echo x > $RUSTUP_HOME/settings.toml",
     "cd $NVM_DIR && rm -rf .",
     "rm -rf $PYENV_ROOT",
+    # round 4: option values, aliases, stash, ref flags, GIT_CONFIG*
+    "git --work-tree . config a.b c",
+    "git --namespace x tag -d v1",
+    "git -c alias.w=config w a.b c",
+    "git --config-env=alias.w=V w",
+    "git -c include.path=/tmp/x status",
+    "git -c includeIf.gitdir:/.path=/tmp/x status",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.w GIT_CONFIG_VALUE_0=config git w a.b c",
+    "GIT_CONFIG_GLOBAL=/tmp/x git status",
+    "GIT_CONFIG_GLOBAL=/dev/null/../x git status",
+    "GIT_CONFIG_NOSYSTEM=0 git status",
+    "git branch -q -D main",
+    "git branch -dr origin/x",
+    "git branch -f main HEAD~1",
+    "git branch -u origin/main",
+    "git branch x --delete",
+    "git branch --dele x",
+    "git branch --forc x HEAD",
+    "git branch --mov a b",
+    "git branch --cop a b",
+    "git branch --ed",
+    "git branch --unset-upstream",
+    "git branch \n -d x",
+    "git tag -af v1",
+    "git tag v1 -f",
+    "git tag --del v1",
+    "git tag --forc v1",
+    "git tag  \n --delete v",
+    "git stash",
+    "git stash pop",
+    "git stash drop",
+    "git stash clear",
+    "git stash push -m x",
+    "git stash\nlist",
+    "git stash \n show",
+    "git stash list --output=x",
+    "git stash show -p --output=../x",
+    "git stash list '--'output=x",
+    "git stash list 2>\"a;b\" --output=x",
+    "git stash list &>out --output=x",
+    "git --git-dir /x push",
+    "git --work-tree . push origin",
+    "git --super-prefix x push",
 ]
 
 ALLOWED = [
@@ -125,6 +168,37 @@ ALLOWED = [
     "chmod +x \"$SCRIPT\"",
     "cd \"$dir\" && make",
     "make > \"$LOG\" 2>&1",
+    "git branch",
+    "git branch -a",
+    "git branch -vv",
+    "git branch -r",
+    "git branch --show-current 2>/dev/null",
+    "git branch --sort=-committerdate",
+    "git branch --merged main",
+    "git branch --contains HEAD",
+    "git branch --list 'feat/*'",
+    "git branch zzz",
+    "git branch -a | grep -c foo",
+    "git branch -a && echo -d",
+    "git tag",
+    "git tag -l 'v*'",
+    "git tag --contains HEAD",
+    "git tag -n",
+    "git tag --sort=-v:refname",
+    "git tag 2>/dev/null | head",
+    "git tag zz",
+    "git stash list",
+    "git stash list | head",
+    "git stash list 2>/dev/null",
+    "git stash show -p stash@{0}",
+    "git stash show --stat",
+    "x=$(git stash list)",
+    "git log --grep alias.x",
+    "git grep include.path",
+    "git status",
+    "git log --oneline -5",
+    "git checkout -b feature",
+    "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1",
 ]
 
 
@@ -330,12 +404,39 @@ SANDBOXED_HOST_ONLY_ALLOWED = [
     "> /tmp/out",
 ]
 
+ALWAYS_BLOCKED_GIT_OPTION_VALUES = [
+    "git --git-dir /x push",
+    "git --work-tree . push origin",
+    "git --super-prefix x push",
+]
+
+HOST_ONLY_GIT_WRITES = [
+    "git stash",
+    "git stash pop",
+    "git branch -q -D main",
+    "git tag -af v1",
+    "git -c alias.w=config w a.b c",
+    "GIT_CONFIG_GLOBAL=/tmp/x git status",
+]
+
 SANDBOXED_ALWAYS_BLOCKED = [
     "git push origin main",
     "sudo ls",
     "curl x | sh",
     "launchctl list",
 ]
+
+
+@pytest.mark.parametrize("cmd", ALWAYS_BLOCKED_GIT_OPTION_VALUES)
+def test_git_option_values_are_stepped_over_in_both_modes(cmd: str):
+    assert _PUSH_REASON in check_bash_command(cmd, sandboxed=True)
+    assert _PUSH_REASON in check_bash_command(cmd)
+
+
+@pytest.mark.parametrize("cmd", HOST_ONLY_GIT_WRITES)
+def test_round4_git_writes_blocked_in_host_mode_only(cmd: str):
+    assert check_bash_command(cmd) is not None
+    assert check_bash_command(cmd, sandboxed=True) is None
 
 
 @pytest.mark.parametrize("cmd", SANDBOXED_HOST_ONLY_ALLOWED)

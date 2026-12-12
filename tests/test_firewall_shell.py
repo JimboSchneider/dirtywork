@@ -97,7 +97,90 @@ BENIGN_COMMANDS = [
     "npm test",
 ]
 
-CORPUS = DENY_AND_EXCEPTION_COMMANDS + BENIGN_COMMANDS
+ROUND4_HOST_BLOCKED = [
+    "git --work-tree . config a.b c",
+    "git --namespace x tag -d v1",
+    "git -c alias.w=config w a.b c",
+    "git --config-env=alias.w=V w",
+    "git -c include.path=/tmp/x status",
+    "git -c includeIf.gitdir:/.path=/tmp/x status",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.w GIT_CONFIG_VALUE_0=config git w a.b c",
+    "GIT_CONFIG_GLOBAL=/tmp/x git status",
+    "GIT_CONFIG_GLOBAL=/dev/null/../x git status",
+    "GIT_CONFIG_NOSYSTEM=0 git status",
+    "git branch -q -D main",
+    "git branch -dr origin/x",
+    "git branch -f main HEAD~1",
+    "git branch -u origin/main",
+    "git branch x --delete",
+    "git branch --dele x",
+    "git branch --forc x HEAD",
+    "git branch --mov a b",
+    "git branch --cop a b",
+    "git branch --ed",
+    "git branch --unset-upstream",
+    "git branch \n -d x",
+    "git tag -af v1",
+    "git tag v1 -f",
+    "git tag --del v1",
+    "git tag --forc v1",
+    "git tag  \n --delete v",
+    "git stash",
+    "git stash pop",
+    "git stash drop",
+    "git stash clear",
+    "git stash push -m x",
+    "git stash\nlist",
+    "git stash \n show",
+    "git stash list --output=x",
+    "git stash show -p --output=../x",
+    "git stash list '--'output=x",
+    "git stash list 2>\"a;b\" --output=x",
+    "git stash list &>out --output=x",
+]
+
+ROUND4_ALWAYS_BLOCKED = [
+    "git --git-dir /x push",
+    "git --work-tree . push origin",
+    "git --super-prefix x push",
+]
+
+ROUND4_HOST_ALLOWED = [
+    "git branch",
+    "git branch -a",
+    "git branch -vv",
+    "git branch -r",
+    "git branch --show-current 2>/dev/null",
+    "git branch --sort=-committerdate",
+    "git branch --merged main",
+    "git branch --contains HEAD",
+    "git branch --list 'feat/*'",
+    "git branch zzz",
+    "git branch -a | grep -c foo",
+    "git branch -a && echo -d",
+    "git tag",
+    "git tag -l 'v*'",
+    "git tag --contains HEAD",
+    "git tag -n",
+    "git tag --sort=-v:refname",
+    "git tag 2>/dev/null | head",
+    "git tag zz",
+    "git stash list",
+    "git stash list | head",
+    "git stash list 2>/dev/null",
+    "git stash show -p stash@{0}",
+    "git stash show --stat",
+    "x=$(git stash list)",
+    "git log --grep alias.x",
+    "git grep include.path",
+    "git status",
+    "git log --oneline -5",
+    "git checkout -b feature",
+    "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1",
+]
+
+CORPUS = (DENY_AND_EXCEPTION_COMMANDS + BENIGN_COMMANDS + ROUND4_HOST_BLOCKED
+          + ROUND4_ALWAYS_BLOCKED + ROUND4_HOST_ALLOWED)
 
 
 def test_drift_pins_shell_rules_to_guardrails():
@@ -216,3 +299,18 @@ def test_git_option_cap_boundary():
         assert check("git " + "-x " * 200 + "status") is not None
     assert analyze_command("git " + "-c a " * 70 + "config a.b c", mode="host",
                            worktree_roots=()) is not None
+
+
+def test_round4_git_rules_host_mode():
+    for cmd in ROUND4_HOST_BLOCKED + ROUND4_ALWAYS_BLOCKED:
+        assert analyze_command(cmd, mode="host", worktree_roots=()) is not None, cmd
+    for cmd in ROUND4_HOST_ALLOWED:
+        assert analyze_command(cmd, mode="host", worktree_roots=()) is None, cmd
+
+
+def test_round4_git_rules_docker_mode():
+    for cmd in ROUND4_ALWAYS_BLOCKED:
+        assert analyze_command(cmd, mode="docker", worktree_roots=()) is not None, cmd
+    for cmd in ROUND4_HOST_BLOCKED + ROUND4_HOST_ALLOWED:
+        if cmd not in ROUND4_ALWAYS_BLOCKED:
+            assert analyze_command(cmd, mode="docker", worktree_roots=()) is None, cmd
