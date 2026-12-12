@@ -11,6 +11,7 @@ imported by value, so tests can point it at a tmp_path.
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import os
@@ -21,7 +22,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import rundir
+from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
 from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
                       preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
@@ -701,6 +702,27 @@ def cmd_export(args) -> int:
               f"wait for it to finish before exporting", file=sys.stderr)
         return 2
 
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(rundir.export_lock(run_dir))
+        except rundir.ExportInProgress:
+            print(f"error: another 'runs export' of '{args.slug}' is in progress; "
+                  f"wait for it to finish", file=sys.stderr)
+            return 2
+        except OSError as e:
+            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            return 2
+        # run.json may have changed while another export held the lock
+        try:
+            run_dir, data = _open_run(args.slug)
+        except RunsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        return _export_locked(args, run_dir, data)
+
+
+def _export_locked(args, run_dir, data) -> int:
+    """The body of cmd_export, run while the export lock is held."""
     volume = data.get("volume") or ""
     if not volume:
         print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
@@ -783,6 +805,11 @@ def cmd_export(args) -> int:
               f"the volume was kept, so this command can be retried after raising a limit",
               file=sys.stderr)
         return 1
+    try:
+        workspace.host_read_tree(worktree)
+    except WorkspaceError as e:
+        print(f"warning: the work is exported into {worktree}, but its git index could not be "
+              f"read: {e}; run: git -C {worktree} read-tree HEAD", file=sys.stderr)
     if not args.keep_volume:
         # export_run never removes the volume; the work is on the host and run.json
         # says so, so the volume goes last (labels are checked, as in `runs clean`).
