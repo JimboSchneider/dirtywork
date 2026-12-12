@@ -165,7 +165,7 @@ _ORIGINAL_WORDS = ("-c", "-C", "--x", "--", "-x", "x", "push", "config", "--list
                    "update-ref", ";", "#", "--add", "--unset", "--replace-all", "--del",
                    "--forc", "stash", "alias.x=y", "--git-dir",
                    "2>&1", ">&2", "&>/dev/null", ">|f", "0<&3", "-fm1", "-uup2",
-                   "GIT_CONFIG_COUNT+=1")
+                   "GIT_CONFIG_COUNT+=1", ">", "2>", "&>", ">x", ">&|f", "<<<", "\\\n")
 
 
 def test_rules_only_deny_more_than_the_originals():
@@ -184,6 +184,9 @@ def test_rules_only_deny_more_than_the_originals():
                     if old.search(command):
                         for table, rules in tables.items():
                             assert rules[index].search(command), (table, index, command)
+                        # The evaluators run the rules on every reading.
+                        assert guardrails.check_bash_command(command) is not None, command
+                        assert analyze_command(command, mode="host", worktree_roots=()) is not None, command
 
 
 # The push rule and the host git rule as they were at 75b6be3 (the uncapped

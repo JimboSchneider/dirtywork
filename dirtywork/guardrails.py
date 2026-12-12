@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .firewall.paths import is_git_component
+from .firewall.shell import command_readings
 
 
 class GuardrailError(Exception):
@@ -94,6 +95,16 @@ def resolve_in_worktree(path_str: str, worktree: Path, writing: bool = False) ->
 #     check_bash_command(sandboxed=True) scans only the "always" subset (in
 #     this same original order) and skips the worktree-rewrite step (there
 #     is no worktree path for the container's commands to be rewritten against).
+#
+# The patterns read WORDS. The evaluators run them on three readings of the
+# command (command_readings, imported from firewall/shell.py): as written,
+# with continuation lines joined, and with every redirection taken out. A
+# command is denied if any reading is denied; the first reading is tried
+# against all rules before the second, so the rule that answers for a command
+# denied as written does not change. What is read: words, git's global
+# options, redirections and continuation lines. What is not read: quoting,
+# other backslash escapes and every shell expansion (variables, braces, globs,
+# tilde, command or process substitution, here-document bodies).
 _ESCAPE_TARGET = r"(?:\./)*(?:/|~|\.\.)"
 # Toolchain managers that key their install root on $HOME unless told otherwise
 # (see build_env() / _toolchain_homes() below for why these are passed through
@@ -130,7 +141,9 @@ _GIT_OPT_UNIT = (r"(?:(?>(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|at
 _GIT_MAX_OPTS = 64
 _GIT_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{0,%d}" % _GIT_MAX_OPTS
 _GIT_TOO_MANY_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{%d}-" % _GIT_MAX_OPTS
-_CONFIG_FILE_VALUE = r"[^\s;|&'\"$`()\\]+"
+# The file value of the config read exemption is an allowlist: a literal path
+# that the shell cannot turn into several words.
+_CONFIG_FILE_VALUE = r"(?!-)[A-Za-z0-9_./:@%+=~-]+"
 _CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|null"
                 r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
                 r"|--file=" + _CONFIG_FILE_VALUE + r"|(?:--file|-f)[ \t]+" + _CONFIG_FILE_VALUE + r")[ \t]+)*"
@@ -243,13 +256,18 @@ def check_bash_command(
     `guardrail_block.reason` is a documented transcript field an
     orchestrating agent may key on — which rule matches first for a
     two-rule-match command must not change.
+
+    The rules run on each reading of the command (see command_readings in
+    firewall/shell.py), the command as written first, because the shell lets
+    a redirection or a line break stand between the words the rules read.
     """
     checked = command if (sandboxed or worktree is None) else _rewrite_worktree_refs(command, worktree)
-    for scope, reason, rx in _COMPILED:
-        if sandboxed and scope != "always":
-            continue
-        if rx.search(checked):
-            return f"BLOCKED: {reason}. Rework the command to stay inside the worktree."
+    for text in command_readings(checked):
+        for scope, reason, rx in _COMPILED:
+            if sandboxed and scope != "always":
+                continue
+            if rx.search(text):
+                return f"BLOCKED: {reason}. Rework the command to stay inside the worktree."
     return None
 
 

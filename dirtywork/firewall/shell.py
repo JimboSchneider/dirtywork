@@ -19,6 +19,16 @@ from .reasons import ReasonCode
 # the host filesystem and the host repo's shared refs/config and are
 # meaningless in docker mode, where the container itself is the boundary.
 #
+# The patterns read WORDS. The evaluators run them on three
+# readings of the command (command_readings in firewall/shell.py): as written,
+# with continuation lines joined, and with every redirection taken out. A
+# command is denied if any reading is denied; the first reading is tried
+# against all rules before the second, so the rule that answers for a command
+# denied as written does not change. What is read: words, git's global
+# options, redirections and continuation lines. What is not read: quoting,
+# other backslash escapes and every shell expansion (variables, braces, globs,
+# tilde, command or process substitution, here-document bodies).
+#
 # WHY the escape targets look the way they do: absolute (/), home (~) and
 # parent-relative (..) are the natural accident forms for escaping a
 # worktree. `$HOME` is deliberately NOT matched (it resolves inside the
@@ -53,7 +63,9 @@ _GIT_OPT_UNIT = (r"(?:(?>(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|at
 _GIT_MAX_OPTS = 64
 _GIT_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{0,%d}" % _GIT_MAX_OPTS
 _GIT_TOO_MANY_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{%d}-" % _GIT_MAX_OPTS
-_CONFIG_FILE_VALUE = r"[^\s;|&'\"$`()\\]+"
+# The file value of the config read exemption is an allowlist: a literal path
+# that the shell cannot turn into several words.
+_CONFIG_FILE_VALUE = r"(?!-)[A-Za-z0-9_./:@%+=~-]+"
 _CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|null"
                 r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
                 r"|--file=" + _CONFIG_FILE_VALUE + r"|(?:--file|-f)[ \t]+" + _CONFIG_FILE_VALUE + r")[ \t]+)*"
@@ -166,6 +178,30 @@ class ShellMatch:
     legacy_reason: str
 
 
+# A redirection: an optional file descriptor number or {name} at the start of
+# a word, the operator, optional blanks, and the target word, which ends at
+# white space or at ; | & < >.
+_REDIRECTION = re.compile(
+    r"(?:(?<![^\s;|&<>])(?:\d++|\{\w++\}))?"
+    r"(?:&>>?|>>?&?|<<<|<<-?|<>|<&?)[|!]?"
+    r"[ \t]*+"
+    r"[^\s;|&<>]*+")
+
+
+def command_readings(command: str) -> "tuple[str, ...]":
+    """The texts the rules are run on, in order: the command as written, the
+    same with continuation lines joined, and that with every redirection
+    taken out. A reading equal to an earlier one is dropped. The rules read
+    words; the shell lets a redirection or a line break stand between them.
+    The command that runs is never changed."""
+    joined = command.replace("\\\n", "")
+    out = [command]
+    for text in (joined, _REDIRECTION.sub(" ", joined)):
+        if text not in out:
+            out.append(text)
+    return tuple(out)
+
+
 def rewrite_worktree_refs(command: str, roots: "tuple[str, ...]") -> str:
     """Rewrite absolute references to a worktree root to a relative `.` form
     in the string being checked; the command that would actually execute is
@@ -191,6 +227,10 @@ def analyze_command(
     any `str` command; raises FirewallInternalError on an unknown mode or a
     non-str command, so unrecognized internal state fails closed instead of
     falling through to ALLOW.
+
+    The rules run on each reading of the command (see command_readings), the
+    command as written first, because the shell lets a redirection or a line
+    break stand between the words the rules read.
     """
     if mode not in ("host", "docker"):
         raise FirewallInternalError(f"unknown mode: {mode!r}")
@@ -199,9 +239,10 @@ def analyze_command(
 
     checked = rewrite_worktree_refs(command, worktree_roots) if mode == "host" else command
 
-    for i, rule in enumerate(SHELL_RULES):
-        if mode == "docker" and rule.scope != "always":
-            continue
-        if _COMPILED[i].search(checked):
-            return ShellMatch(rule.index, rule.capability, rule.reason_code, rule.legacy_reason)
+    for text in command_readings(checked):
+        for i, rule in enumerate(SHELL_RULES):
+            if mode == "docker" and rule.scope != "always":
+                continue
+            if _COMPILED[i].search(text):
+                return ShellMatch(rule.index, rule.capability, rule.reason_code, rule.legacy_reason)
     return None
