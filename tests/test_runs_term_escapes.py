@@ -97,3 +97,66 @@ def test_show_markdown_out_file_has_no_raw_control_bytes(tmp_path, monkeypatch, 
     text = target.read_text(encoding="utf-8")
     assert "\\x1b]52" in text
     assert not RAW_CONTROL.search(text)
+
+
+BIDI = "x\u202ey\u2066z\u2028w"
+RAW_BIDI = re.compile("[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+
+
+def test_safe_text_spells_out_bidi_controls_but_not_zero_width_joiners():
+    assert runs._safe_text(BIDI) == "x\\u202ey\\u2066z\\u2028w"
+    assert runs._safe_text("\u061c\u200e\u200f\u2069") == "\\u061c\\u200e\\u200f\\u2069"
+    assert runs._safe_text("a\u200b\u200c\u200db") == "a\u200b\u200c\u200db"
+
+
+def test_safe_line_spells_out_line_breaks():
+    assert runs._safe_line("a\nb\r\nc\rd") == "a\\nb\\nc\\x0dd"
+
+
+def test_show_plain_spells_out_bidi_in_note_task_and_diff(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, data={"task": BIDI, "note": BIDI}, patch="+" + BIDI + "\n")
+    out = _show(capsys, diff=True)
+    assert "\\u202e" in out and "\\u2066" in out and "\\u2028" in out
+    assert not RAW_BIDI.search(out)
+
+
+def test_show_markdown_spells_out_bidi_in_note_task_and_diff(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, data={"task": BIDI, "note": BIDI}, patch="+" + BIDI + "\n")
+    out = _show(capsys, markdown=True, diff=True)
+    assert "\\u202e" in out and "\\u2066" in out
+    assert not RAW_BIDI.search(out)
+
+
+def test_zero_width_joiner_passes_through(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, data={"task": "a\u200db"})
+    assert "task: a\u200db" in _show(capsys)
+
+
+def test_summary_field_with_a_newline_stays_on_one_line(tmp_path, monkeypatch, capsys):
+    # stuck_on.command is the command the worker ran when it got stuck: worker text.
+    _setup(tmp_path, monkeypatch, data={"stuck_on": {"command": "ls\nrm -rf x"}})
+    out = _show(capsys)
+    assert "stuck_on: ls\\nrm -rf x\n" in out
+
+
+def test_timeline_line_with_a_newline_in_raw_string_args_stays_on_one_line(tmp_path, monkeypatch, capsys):
+    events = [{"event": "tool_result", "tool": "bash", "args": "ls\nFAKE LINE", "result": "ok"}]
+    _setup(tmp_path, monkeypatch, events=events)
+    out = _show(capsys)
+    assert "ls\\nFAKE LINE" in out
+    assert not any(line.startswith("FAKE LINE") for line in out.splitlines())
+
+
+def test_list_cell_with_a_newline_adds_no_row(tmp_path, monkeypatch, capsys):
+    no_docker(monkeypatch)
+    _setup(tmp_path, monkeypatch, data={"branch": "a\nfake-row\r\nb"})
+    assert runs.cmd_list(argparse.Namespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert len(out.splitlines()) == 2
+    assert "a\\nfake-row\\nb" in out
+
+
+def test_lone_cr_in_the_diff_file_is_spelled_out(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, patch="+one\rtwo\n")
+    assert "+one\\x0dtwo" in _show(capsys, diff=True)
+    assert "+one\\x0dtwo" in _show(capsys, markdown=True, diff=True)

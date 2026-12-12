@@ -42,14 +42,25 @@ SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
-_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+# Also the bidirectional controls and the line and paragraph separators (they reorder or
+# hide text). Not U+200B to U+200D (zero-width space, non-joiner, joiner): they are part of
+# ordinary text in several scripts and in emoji sequences.
+_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]|\r(?!\n)")
 
 
 def _safe_text(text: str) -> str:
     """Worker-authored text made safe to show: every control character except
-    newline, tab and CR before LF (C0, DEL, C1 -- ESC, CR, OSC and CSI starters) is spelled
-    out as \\xNN instead of reaching the terminal."""
-    return _CONTROL_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    newline, tab and CR before LF (C0, DEL, C1 -- ESC, CR, OSC and CSI starters) and every
+    bidirectional control or line/paragraph separator is spelled out as \\xNN (code points
+    up to 0xFF) or \\uNNNN instead of reaching the terminal."""
+    return _CONTROL_CHARS.sub(
+        lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) <= 0xFF else f"\\u{ord(m.group()):04x}", text)
+
+
+def _safe_line(text: str) -> str:
+    """_safe_text with every line break spelled out as backslash and n, for values that
+    must stay on one line."""
+    return _safe_text(text).replace("\r\n", "\\n").replace("\n", "\\n")
 
 
 class RunsError(Exception):
@@ -198,7 +209,7 @@ def cmd_list(args) -> int:
     if not rows:
         print("no runs found")
         return 0
-    print(_safe_text(format_table(LIST_COLUMNS, rows)))
+    print(format_table(LIST_COLUMNS, [{c: _safe_line(str(r.get(c, ""))) for c in LIST_COLUMNS} for r in rows]))
     return 0
 
 
@@ -643,7 +654,7 @@ def cmd_show(args) -> int:
         events, read_error = read_transcript_events(transcript_path)
         diff_text = None
         if want_diff:
-            diff_text = (patch_path.read_text(encoding="utf-8", errors="replace")
+            diff_text = (patch_path.read_bytes().decode("utf-8", errors="replace")
                          if patch_path.is_file() else NO_PATCH_NOTE)
         document = render_markdown(args.slug, data, events, diff=diff_text, error=read_error)
         if out:
@@ -658,7 +669,7 @@ def cmd_show(args) -> int:
         return 0
 
     for key in SHOW_FIELDS:
-        print(_safe_text(f"{key}: {_summary_value(key, data)}"))
+        print(_safe_line(f"{key}: {_summary_value(key, data)}"))
     print()
     print(_safe_text(json.dumps(data, indent=2, sort_keys=True)))
 
@@ -668,12 +679,12 @@ def cmd_show(args) -> int:
         if read_error:
             print(_safe_text(f"  (cannot read transcript: {read_error})"))
         for event in events:
-            print(_safe_text(_timeline_line(event)))
+            print(_safe_line(_timeline_line(event)))
 
     if want_diff:
         if patch_path.is_file():
             print("\ndiff:")
-            print(_safe_text(patch_path.read_text(encoding="utf-8", errors="replace")))
+            print(_safe_text(patch_path.read_bytes().decode("utf-8", errors="replace")))
         else:
             print(f"\n{NO_PATCH_NOTE}")
     return 0
