@@ -10,7 +10,7 @@ from pathlib import Path
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import iter_run_dirs, read_run_json
-from .sandbox import export
+from .sandbox import docker_cli, export
 from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
@@ -285,8 +285,41 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
         raise ResumeError(_stash_refusal(prior, stashes, gerund))
 
 
-def check_resumable(prior: dict, *, alive=pid_alive) -> None:
+def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None:
+    """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export
+    is left to `runs export` in the states that command accepts; `volume_exists` is for tests."""
     preflight_run_worktree(prior, alive=alive)
+    volume = prior.get("volume")
+    if not volume or prior.get("export_status") == "ok":
+        return
+    slug = prior["slug"]
+    try:
+        state = export_worktree_state(prior, slug)
+    except OSError as e:
+        raise ResumeError(f"cannot read worktree {prior.get('worktree', '')}: {e}")
+    if state not in EXPORT_ACCEPTS:
+        return
+    try:
+        exists = (volume_exists or docker_cli.volume_exists)(volume)
+    except Exception as e:
+        raise ResumeError(f"run {slug} has no finished export, and docker cannot be asked whether its "
+                          f"volume {volume} still exists ({e}). Try again when docker answers")
+    if exists:
+        head = f"run {slug} has no finished export: its work is still in docker volume {volume}"
+        first = f"Run 'dirtywork runs export {slug}' first"
+        if state == "pristine":
+            raise ResumeError(f"{head}, not in the worktree. {first}, then resume")
+        # prior: the export parks the present content in this folder, and the preflight refuses on it
+        stash = stash_dir_for(Path(prior["worktree"]), slug)
+        raise ResumeError(f"{head}. {first}; it keeps the worktree's present content in {stash}, and "
+                          f"resume refuses until that folder is deleted (check the export before you "
+                          f"delete it)")
+    gone = f"run {slug} has no finished export and its docker volume {volume} does not exist, so "
+    if state == "pristine":
+        raise ResumeError(f"{gone}there is nothing to resume from: the worktree holds only its .git "
+                          f"file. Start a new run instead")
+    raise ResumeError(f"{gone}nothing of its own is left to resume. Resume run {prior['resumed_from']}, "
+                      f"which it was resumed from, if that run still exists, or start a new run")
 
 
 def _render_event(event: dict) -> str | None:
