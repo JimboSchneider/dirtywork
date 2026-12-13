@@ -24,9 +24,9 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, earlier_content_note, export_worktree_state, find_stashes,
-                     finish_by_hand_note, later_run_in_worktree, load_prior_run, pid_alive,
-                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, export_worktree_state,
+                     find_stashes, finish_by_hand_note, later_run_in_worktree, load_prior_run,
+                     pid_alive, preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -1024,7 +1024,7 @@ def dispatch(args) -> int:
     return handlers[args.runs_cmd](args)
 
 
-def _staleness(data: dict, force: bool):
+def _staleness(slug: str, data: dict, force: bool):
     """(is_stale, why_not) per SP2 section 3: any status other than 'running' is
     stale; 'running' is stale only with a confirmed-dead host_pid AND --force."""
     if data.get("status") != "running":
@@ -1036,6 +1036,10 @@ def _staleness(data: dict, force: bool):
         return False, f"status is 'running' and its host process ({host_pid}) is alive"
     if force:
         return True, None
+    if _unexported(data):
+        return False, ("status is 'running' with a dead host process; if docker volume "
+                       f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
+                       f"confirms the cleanup; it {_FORCE_SKIPS})")
     return False, ("status is 'running' with a dead host process -- pass --force to "
                    "confirm cleanup")
 
@@ -1051,10 +1055,12 @@ def _run_json_owned_by_current_user(run_dir: Path) -> bool:
         return False
 
 
-def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list) -> None:
+def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list,
+                           *, keep_why: str | None = None) -> None:
     """kind is 'container' or 'volume'. Removes ONLY a resource whose
     dirtywork.run/dirtywork.repo labels match this exact run; anything missing,
-    unlabeled, or belonging to another run/repo is reported and left alone."""
+    unlabeled, or belonging to another run/repo is reported and left alone.
+    With keep_why, a matching resource is kept for that reason."""
     if kind == "container":
         inspect_argv = ["inspect", "--format",
                         '{{index .Config.Labels "dirtywork.run"}}\t'
@@ -1086,6 +1092,9 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
     run_label, _, repo_label_value = cp.output.decode("utf-8", errors="replace").strip().partition("\t")
     if run_label != slug or repo_label_value != docker_args.repo_label(Path(repo)):
         log.append((f"skip-{kind}", f"'{name}': labels do not match this run -- never touching it"))
+        return
+    if keep_why:
+        log.append((f"skip-{kind}", f"'{name}': {keep_why}"))
         return
     try:
         rm = docker_cli.run(rm_argv, timeout=docker_cli.T_LIFECYCLE)
@@ -1318,6 +1327,44 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
         log.append(("removed-rundir", str(run_dir)))
 
 
+_FORCE_SKIPS = "skips the check that keeps a volume with no finished export"
+
+
+def _unexported(data: dict) -> bool:
+    return bool(data.get("volume")) and data.get("export_status") != "ok"
+
+
+def _kept_run_dir(run_dir: Path, guarded: bool) -> tuple:
+    if guarded:
+        return ("kept-run-dir",
+                f"{run_dir}: kept because a resource it describes was not removed "
+                f"(--force {_FORCE_SKIPS})")
+    return ("kept-run-dir",
+            f"{run_dir}: kept because a resource it describes was not removed -- re-run with --force")
+
+
+def _keep_volume_why(slug: str, data: dict) -> str:
+    """Why `runs clean` keeps the volume of a run with no finished export. It sends the user
+    to `runs export` only when that command would accept the worktree."""
+    status = data.get("export_status") or "not recorded"
+    head = (f"run.json records no finished export (export status: {status}), "
+            f"so this volume may hold the only copy of the work")
+    state = None
+    if data.get("worktree"):  # a run.json without one is not the current directory
+        try:
+            state = export_worktree_state(data, slug)
+        except OSError:
+            pass
+    if state in EXPORT_ACCEPTS:
+        return f"{head} -- run 'dirtywork runs export {slug}' first"
+    if state == "occupied" and not data.get("resumed_by"):  # else the files may be a later run's
+        return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
+                f"not empty -- if the work is already in the worktree, remove the volume with "
+                f"'docker volume rm {data['volume']}'")
+    return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
+            f"-- run it to see why")
+
+
 def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     """(action, detail) pairs describing what happened. Any action starting with
     'skip' means something was deliberately left alone -- never a silent no-op."""
@@ -1330,7 +1377,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     if not _run_json_owned_by_current_user(run_dir):
         log.append(("skip", f"'{slug}': run.json is not owned by the current user"))
         return log
-    is_stale, why_not = _staleness(data, force)
+    is_stale, why_not = _staleness(slug, data, force)
     if not is_stale:
         log.append(("skip", f"'{slug}': {why_not}"))
         return log
@@ -1338,8 +1385,10 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     repo = data.get("repo", "")
     if data.get("container"):
         _clean_docker_resource("container", data["container"], repo, slug, log)
+    guarded = _unexported(data) and not force
     if data.get("volume"):
-        _clean_docker_resource("volume", data["volume"], repo, slug, log)
+        _clean_docker_resource("volume", data["volume"], repo, slug, log,
+                               keep_why=_keep_volume_why(slug, data) if guarded else None)
     if any(action.startswith("skip") for action, _ in log):
         # A container/volume we could not verify or remove: stop here. Removing
         # the worktree now would leave a run dir that can never be cleaned (its
@@ -1348,17 +1397,13 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(("kept-worktree",
                     f"'{data.get('worktree')}': kept because a docker resource of this "
                     f"run was not removed -- fix that first, then re-run"))
-        log.append(("kept-run-dir",
-                    f"{run_dir}: kept because a resource it describes was not removed "
-                    f"-- re-run with --force"))
+        log.append(_kept_run_dir(run_dir, guarded))
         return log
 
     worktree_removed = _clean_worktree_and_branch(data, force, log)
     _clean_stashes(data, slug, worktree_removed, force, log)
     if any(action.startswith("skip") for action, _ in log):
-        log.append(("kept-run-dir",
-                    f"{run_dir}: kept because a resource it describes was not removed "
-                    f"-- re-run with --force"))
+        log.append(_kept_run_dir(run_dir, guarded))
     else:
         _clean_run_dir(run_dir, keep_transcript, log)
     return log

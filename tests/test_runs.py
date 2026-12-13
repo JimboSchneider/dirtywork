@@ -473,6 +473,7 @@ def test_clean_removes_matching_container_and_volume(tmp_path, repo, monkeypatch
     _write_run(tmp_path / "runs", "slug1", {
         "status": "completed", "repo": str(repo), "worktree": None,
         "container": "dw-slug1", "volume": "dw-slug1-work", "branch": None,
+        "export_status": "ok",
     })
     monkeypatch.setattr(runs.docker_cli, "run", _fake_docker_run(
         container_label=f"slug1\t{label}", volume_label=f"slug1\t{label}"))
