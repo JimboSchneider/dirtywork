@@ -10,6 +10,7 @@ import pytest
 from dirtywork.__main__ import build_system_prompt, main
 from dirtywork.sandbox.docker_cli import DockerError
 
+from .fake_docker import no_docker
 from .provider_doubles import (DictProvider, PreflightProvider, patch_provider,
                                text_body, tool_call_body)
 
@@ -1900,6 +1901,7 @@ def test_runs_list_dispatches_to_cmd_list(tmp_path, monkeypatch, capsys):
     import dirtywork.__main__ as m
     from dirtywork import rundir
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     rc = m.main(["runs", "list", "--json"])
     assert rc == 0
     assert capsys.readouterr().out.strip() == "[]"

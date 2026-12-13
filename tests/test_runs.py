@@ -15,7 +15,7 @@ from dirtywork.changes import UNCHANGED_PLAIN, UNCHANGED_REQUIRED
 from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import RunArtifacts, docker_args
 
-from .fake_docker import FakeCaptured
+from .fake_docker import FakeCaptured, no_docker
 
 
 def _git(repo, *args):
@@ -40,6 +40,7 @@ def _write_run(runs_dir: Path, slug: str, data: dict) -> Path:
 
 def test_cmd_list_prints_table_with_status_and_started(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     _write_run(tmp_path / "runs", "fix-bug-0101", {
         "status": "stalled", "started": "2026-08-16T00:00:00+00:00",
         "branch": "dirtywork/fix-bug-0101", "repo": str(repo),
@@ -56,6 +57,7 @@ def test_cmd_list_prints_table_with_status_and_started(tmp_path, repo, monkeypat
 
 def test_cmd_list_json_output(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     _write_run(tmp_path / "runs", "slug1", {
         "status": "running", "started": "t", "branch": "b", "repo": str(repo),
         "worktree": str(repo), "container": None, "volume": None,
@@ -69,6 +71,7 @@ def test_cmd_list_json_output(tmp_path, repo, monkeypatch, capsys):
 
 def test_cmd_list_marks_resumed_runs(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     _write_run(tmp_path / "runs", "aaa-first", {
         "status": "max_turns", "started": "t", "branch": "dirtywork/aaa-first",
         "repo": str(repo), "worktree": str(repo), "container": None, "volume": None,
@@ -93,6 +96,7 @@ def test_cmd_list_marks_resumed_runs(tmp_path, repo, monkeypatch, capsys):
 
 def test_cmd_list_no_runs(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     rc = runs.cmd_list(argparse.Namespace(json=False))
     assert rc == 0
     assert "no runs found" in capsys.readouterr().out
@@ -100,6 +104,7 @@ def test_cmd_list_no_runs(tmp_path, monkeypatch, capsys):
 
 def test_cmd_list_worktree_present_detection(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     wt = repo / ".worktrees" / "dw-present"
     _git(repo, "worktree", "add", "-b", "dirtywork/present", str(wt), "HEAD")
     _write_run(tmp_path / "runs", "present", {
@@ -153,6 +158,7 @@ def test_cmd_list_docker_query_failure_is_non_fatal(tmp_path, repo, monkeypatch,
 
 def test_cmd_list_unreadable_run_json_is_a_row_not_a_crash(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
     run_dir = (tmp_path / "runs" / "broken")
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text("{not json")
@@ -1023,14 +1029,10 @@ def test_runs_note_through_the_parser(tmp_path, monkeypatch, capsys):
     assert "no such run" in capsys.readouterr().err
 
 
-def _no_docker(monkeypatch):
-    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1))
-
-
 def _activity_store(tmp_path, monkeypatch):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     monkeypatch.setattr(review, "pid_alive", lambda pid: pid == 7)
-    _no_docker(monkeypatch)
+    no_docker(monkeypatch)
     root = tmp_path / "runs"
     dead = _write_run(root, "a-dead", {"status": "running", "host_pid": 4242})
     _write_run(root, "b-live", {"status": "running", "host_pid": 7})
@@ -1065,7 +1067,7 @@ def test_cmd_list_json_reports_activity_state_and_keeps_the_stored_status(tmp_pa
 
 def test_cmd_list_takes_status_and_activity_from_one_reader_call(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
-    _no_docker(monkeypatch)
+    no_docker(monkeypatch)
     _write_run(tmp_path / "runs", "only", {"status": "running"})
     calls = []
 
