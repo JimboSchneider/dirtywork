@@ -24,8 +24,8 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
-                      preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (ResumeError, export_worktree_state, find_stashes, load_prior_run, pid_alive,
+                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -749,30 +749,29 @@ def _export_locked(args, run_dir, data, progress) -> int:
         print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
         return 2
     worktree = Path(data.get("worktree", ""))
-    if not worktree.is_dir():
-        print(f"error: worktree {worktree} is missing; nothing to export into", file=sys.stderr)
-        return 2
     try:
-        pristine = export.worktree_is_pristine(worktree)
+        state = export_worktree_state(data, args.slug)
     except OSError as e:
         print(f"error: cannot read worktree {worktree}: {e}", file=sys.stderr)
         return 2
+    if state == "missing":
+        print(f"error: worktree {worktree} is missing; nothing to export into", file=sys.stderr)
+        return 2
     aside = None
-    if not pristine:
-        if data.get("resumed_from") and data.get("export_status") != "ok":
-            # A resume whose export never finished: the worktree still holds the prior
-            # export the resume started from. It is moved aside just before the export.
-            aside = stash_dir_for(worktree, args.slug)
-            if aside.exists():
-                print(f"error: worktree {worktree} is not empty and a stash from the interrupted run "
-                      f"is still at {aside}; dirtywork will not guess which one is newer. Check both, "
-                      f"leave only the .git file in the worktree, then run this command again",
-                      file=sys.stderr)
-                return 2
-        else:
-            print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
-                  f"the export refuses to overwrite work already on disk", file=sys.stderr)
-            return 2
+    if state == "stash-blocked":
+        print(f"error: worktree {worktree} is not empty and a stash from the interrupted run "
+              f"is still at {stash_dir_for(worktree, args.slug)}; dirtywork will not guess which "
+              f"one is newer. Check both, leave only the .git file in the worktree, then run "
+              f"this command again", file=sys.stderr)
+        return 2
+    if state == "occupied":
+        print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
+              f"the export refuses to overwrite work already on disk", file=sys.stderr)
+        return 2
+    if state == "prior":
+        # A resume whose export never finished: the worktree still holds the prior
+        # export the resume started from. It is moved aside just before the export.
+        aside = stash_dir_for(worktree, args.slug)
 
     try:
         cp = docker_cli.run(["volume", "inspect", volume], timeout=docker_cli.T_QUERY)

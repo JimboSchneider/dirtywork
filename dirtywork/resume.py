@@ -10,6 +10,7 @@ from pathlib import Path
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import read_run_json
+from .sandbox import export
 from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
@@ -28,6 +29,24 @@ def stash_dir_for(worktree: Path, slug: str) -> Path:
     export runs: a sibling of the worktree (under .worktrees/), unique per
     resumed run so no run can ever touch another run's stash."""
     return worktree.parent / f"{worktree.name}{PRE_RESUME_SUFFIX}-{slug}"
+
+
+# The states of export_worktree_state in which `runs export` goes on to the volume.
+EXPORT_ACCEPTS = ("pristine", "prior")
+
+
+def export_worktree_state(run: dict, slug: str) -> str:
+    """How `runs export <slug>` finds the run's worktree: missing, pristine (only the .git
+    file), prior (a resume's earlier export, moved aside first), stash-blocked (same, but its
+    stash folder exists) or occupied (refused). Raises OSError if it cannot be listed."""
+    worktree = Path(run.get("worktree", ""))
+    if not worktree.is_dir():
+        return "missing"
+    if export.worktree_is_pristine(worktree):
+        return "pristine"
+    if run.get("resumed_from") and run.get("export_status") != "ok":
+        return "stash-blocked" if stash_dir_for(worktree, slug).exists() else "prior"
+    return "occupied"
 
 
 def find_stashes(worktree: Path) -> list:
