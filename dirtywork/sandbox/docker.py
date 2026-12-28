@@ -47,7 +47,7 @@ from .watchdog import Watchdog
 
 from . import export
 from ..workspace import host_read_tree
-from ..resume import stash_dir_for
+from ..resume import earlier_content_note, finish_by_hand_note, stash_dir_for
 from . import strays
 from .strays import sandbox_reset_text, stray_kill_text, parse_tether_pid
 
@@ -236,12 +236,12 @@ class DockerSandbox:
         self._stopped = False
         self.watchdog = None
         self._objects_dir = None
-        # The export has not finished, so the volume may hold the only complete
-        # copy of the work and stop() keeps it. True from the start of
-        # finalize() until export_run has returned a finished export. stop()
-        # (via _stop_volume) is the only place a run's volume is removed;
-        # export_run never removes it.
-        self._export_unfinished = False
+        # The volume may hold work that is not safely on the host; stop() keeps
+        # it. __main__ sets this once the run has started (a sandbox that never
+        # came up holds no work) and finalize() sets it again; only
+        # _finish_export clears it. stop() (via _stop_volume) is the only place
+        # a run's volume is removed; export_run never removes it.
+        self.export_pending = False
         self._finalized = None  # the RunArtifacts of a fully successful finalize()
         self._exported = None  # (artifacts, aside) of an export that came back ok
         self._reset_this_call = False  # Track if reset happened in current bash call
@@ -413,13 +413,19 @@ class DockerSandbox:
             lifecycle.close_tether(self._tether)
 
     def _stop_volume(self) -> None:
-        if self.volume is None or self.cfg.keep_volume:
+        if self.volume is None:
             return
-        if self._export_unfinished:
-            print(f"docker volume {self.volume} kept: the export did not finish. "
-                  f"If the worktree is missing the work, run "
-                  f"`dirtywork runs export {self._slug}` to recover it.",
-                  file=sys.stderr)
+        if self.export_pending:
+            if self._exported is None:
+                why = (f"the export did not finish. If the worktree is missing the work, run "
+                       f"`dirtywork runs export {self._slug}` to recover it.")
+                why += earlier_content_note(self._worktree, self._slug)
+            else:
+                unwanted = None if self.cfg.keep_volume else self.volume
+                why = finish_by_hand_note(self._worktree, self._slug, unwanted)
+            print(f"docker volume {self.volume} kept: {why}", file=sys.stderr)
+            return
+        if self.cfg.keep_volume:
             return
         try:
             self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
@@ -438,7 +444,8 @@ class DockerSandbox:
         volume — export needs it), export into the still-empty host
         worktree, then host_read_tree — the one host git command allowed to
         touch anything the worker produced. The volume stays: export_run
-        never removes it, stop() does, once the export has finished. A second
+        never removes it, stop() does, once the export and the steps after it
+        have finished. A second
         call after a fully successful finalize returns the first result and
         does nothing else. `RunArtifacts.untracked` stays ""
         in docker mode: the export's `git add -A` before `write-tree` already
@@ -477,7 +484,7 @@ class DockerSandbox:
             return self._finalized
         if self._exported is not None:
             return self._finish_export(*self._exported)
-        self._export_unfinished = True
+        self.export_pending = True
         sweep_argv = docker_args.exec_argv(
             self.container, ["/usr/bin/find", "/work", "-type", "f", "-regextype",
                              "posix-extended", "-regex", TMP_FIND_REGEX, "-print", "-delete"])
@@ -527,7 +534,7 @@ class DockerSandbox:
             # `git status` claim mass deletions that never happened); on a
             # resume it is the prior run's exported work, restored from the
             # stash — the export must never destroy work that was safe on disk.
-            # (_export_unfinished stays True: stop() keeps the volume.)
+            # (export_pending stays True: stop() keeps the volume.)
             if aside is not None:
                 self._restore_prior_worktree(aside)
             return artifacts
@@ -536,11 +543,11 @@ class DockerSandbox:
     def _finish_export(self, artifacts, aside):
         """The bookkeeping after a finished export; safe to repeat. A second
         finalize() after an interrupt here ends up in it again instead of
-        exporting twice."""
-        self._export_unfinished = False
+        exporting twice. The volume is let go only once these steps are done."""
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
         host_read_tree(self._worktree)
+        self.export_pending = False
         self._finalized = artifacts
         return artifacts
 

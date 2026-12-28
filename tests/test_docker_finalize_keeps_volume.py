@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import docker as docker_mod
 from dirtywork.sandbox.export import RunArtifacts
 from tests.test_docker_sandbox import (  # noqa: F401  (fixtures)
@@ -85,8 +86,11 @@ def test_kept_volume_hint_names_volume_and_command_once(started, monkeypatch, ca
     assert f"dirtywork runs export {sb._slug}" in err
 
 
-def test_exception_after_finished_export_does_not_keep_volume_or_hint(started, monkeypatch, capsys):
+@pytest.mark.parametrize("keep_volume", [False, True])
+def test_exception_in_the_last_steps_keeps_the_volume_and_says_how_to_finish(
+        started, monkeypatch, capsys, keep_volume):
     sb, fake, _ = started
+    sb.cfg.keep_volume = keep_volume
     _stub_export(monkeypatch)
 
     def boom(wt):
@@ -95,10 +99,30 @@ def test_exception_after_finished_export_does_not_keep_volume_or_hint(started, m
     monkeypatch.setattr(docker_mod, "host_read_tree", boom)
     with pytest.raises(RuntimeError):
         sb.finalize()
-    assert sb._export_unfinished is False
+    assert sb.export_pending is True
     sb.stop()
-    assert len(_volume_rms(fake)) == 1
-    assert "kept" not in capsys.readouterr().err
+    assert _volume_rms(fake) == []
+    err = capsys.readouterr().err
+    assert f"docker volume {sb.volume} kept: the work of '{sb._slug}' is exported into" in err
+    assert ("docker volume rm" in err) is not keep_volume
+
+
+@pytest.mark.parametrize("keep_volume", [False, True])
+@pytest.mark.parametrize("stash", [False, True])
+def test_a_started_run_stopped_without_finalize_keeps_the_volume(started, capsys, stash, keep_volume):
+    sb, fake, _ = started
+    sb.cfg.keep_volume = keep_volume
+    aside = stash_dir_for(sb._worktree, sb._slug)
+    if stash:
+        aside.mkdir()
+    sb.export_pending = True  # what __main__ sets once the sandbox is up
+    sb.stop()
+    sb.stop()
+    assert _volume_rms(fake) == []
+    assert capsys.readouterr().err == (
+        f"docker volume {sb.volume} kept: the export did not finish. "
+        f"If the worktree is missing the work, run `dirtywork runs export {sb._slug}` to recover it."
+        + (f" Earlier content of the worktree is at {aside}." if stash else "") + "\n")
 
 
 def test_successful_finalize_still_removes_volume(started, monkeypatch):

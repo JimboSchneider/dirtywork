@@ -70,9 +70,9 @@ def test_second_finalize_after_an_interrupt_in_the_bookkeeping_does_not_export_a
     assert artifacts.export_status == "ok"
     assert fake.calls == []
     assert len(reads) == 2
-    assert sb._export_unfinished is False
+    assert sb.export_pending is False
     assert (wt / "new.txt").read_text() == "NEW WORK" and not stash_dir_for(wt, SLUG).exists()
-    assert sb.finalize() is artifacts
+    assert sb.finalize() is artifacts and len(reads) == 2  # regression guard: the index is not read again
     sb.stop()
     assert len(_volume_rms(fake)) == 1
 

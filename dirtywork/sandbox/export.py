@@ -187,22 +187,36 @@ def _cleanup_to_dot_git_only(dest: Path) -> None:
                 pass
 
 
+def _move_stash_back(worktree: Path, aside: Path) -> None:
+    for entry in aside.iterdir():
+        os.rename(str(entry), str(worktree / entry.name))
+    aside.rmdir()
+
+
 def stash_worktree_content(worktree: Path, aside: Path) -> None:
     """Move everything in `worktree` except the .git file into the new folder `aside`.
-    `aside` must not exist yet (mkdir fails: a stash is never reused or cleared)."""
+    `aside` must not exist yet (mkdir fails: a stash is never reused or cleared).
+    A failure half way moves back what was moved and raises; if the undo fails too,
+    the rest stays in `aside`."""
     aside.mkdir()
-    for entry in worktree.iterdir():
-        if entry.name == ".git" and entry.is_file() and not entry.is_symlink():
-            continue
-        os.rename(str(entry), str(aside / entry.name))
+    try:
+        for entry in worktree.iterdir():
+            if entry.name == ".git" and entry.is_file() and not entry.is_symlink():
+                continue
+            os.rename(str(entry), str(aside / entry.name))
+    except BaseException:
+        # Not restore_worktree_content: its wipe would destroy the entries not yet moved.
+        try:
+            _move_stash_back(worktree, aside)
+        except OSError:
+            pass
+        raise
 
 
 def restore_worktree_content(worktree: Path, aside: Path) -> None:
     """Undo stash_worktree_content: clear what is in the worktree, move the stash back, remove it."""
     _cleanup_to_dot_git_only(worktree)
-    for entry in aside.iterdir():
-        os.rename(str(entry), str(worktree / entry.name))
-    aside.rmdir()
+    _move_stash_back(worktree, aside)
 
 
 def worktree_is_pristine(path: Path) -> bool:

@@ -12,14 +12,18 @@ MESSAGE = ("interrupted: 'runs export' of 'slug1' did not finish. If the worktre
            "run this command again; the docker volume is kept until an export has finished\n")
 
 
-def _after(wt, *, volume=True, kept=None):
-    text = (f"interrupted: the work of 'slug1' is exported into {wt}, but the last steps did not finish. "
+def finish_text(slug, wt, volume=None, kept=None):
+    text = (f"the work of '{slug}' is exported into {wt}, but the last steps did not finish. "
             f"If git status there looks wrong, run: git -C {wt} read-tree HEAD.")
     if volume:
-        text += " If docker volume dw-slug1-work still exists, remove it with: docker volume rm dw-slug1-work."
+        text += f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}."
     if kept:
-        text += f" The worktree's earlier content is kept at {kept}."
-    return text + "\n"
+        text += f" Earlier content of the worktree is at {kept}."
+    return text
+
+
+def _after(wt, *, volume=True, kept=None):
+    return f"interrupted: {finish_text('slug1', wt, 'dw-slug1-work' if volume else None, kept)}\n"
 
 
 def _interrupted(*a, **kw):

@@ -24,8 +24,8 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, export_worktree_state, find_stashes, load_prior_run, pid_alive,
-                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (ResumeError, export_worktree_state, find_stashes, finish_by_hand_note, load_prior_run,
+                     pid_alive, preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -726,14 +726,8 @@ def cmd_export(args) -> int:
             # so nothing is lost whatever was interrupted: say where things stand, not a traceback.
             if "exported" in progress:
                 worktree, volume = progress["exported"]
-                kept = stash_dir_for(worktree, args.slug)
-                print(f"interrupted: the work of '{args.slug}' is exported into {worktree}, but the last "
-                      f"steps did not finish. If git status there looks wrong, run: "
-                      f"git -C {worktree} read-tree HEAD."
-                      + ("" if args.keep_volume else f" If docker volume {volume} still exists, remove it "
-                                                     f"with: docker volume rm {volume}.")
-                      + (f" The worktree's earlier content is kept at {kept}." if kept.exists() else ""),
-                      file=sys.stderr)
+                note = finish_by_hand_note(worktree, args.slug, None if args.keep_volume else volume)
+                print(f"interrupted: {note}", file=sys.stderr)
             else:
                 print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
                       f"missing the work, run this command again; the docker volume is kept until an "

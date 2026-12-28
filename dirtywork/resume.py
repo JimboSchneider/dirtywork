@@ -31,6 +31,25 @@ def stash_dir_for(worktree: Path, slug: str) -> Path:
     return worktree.parent / f"{worktree.name}{PRE_RESUME_SUFFIX}-{slug}"
 
 
+# ---- worktree rules and texts shared with `runs export` and the Docker sandbox ----
+
+
+def earlier_content_note(worktree: Path, slug: str) -> str:
+    """The end of every message that can leave a stash behind; "" when there is none."""
+    kept = stash_dir_for(worktree, slug)
+    return f" Earlier content of the worktree is at {kept}." if kept.exists() else ""
+
+
+def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
+    """What is left to do when the work is in the worktree but the last steps did not finish.
+    `volume` is None when the volume is meant to stay."""
+    note = (f"the work of '{slug}' is exported into {worktree}, but the last steps did not finish. "
+            f"If git status there looks wrong, run: git -C {worktree} read-tree HEAD.")
+    if volume:
+        note += f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}."
+    return note + earlier_content_note(worktree, slug)
+
+
 # The states of export_worktree_state in which `runs export` goes on to the volume.
 EXPORT_ACCEPTS = ("pristine", "prior")
 
