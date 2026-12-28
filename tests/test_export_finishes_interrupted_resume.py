@@ -222,3 +222,257 @@ def test_stash_leaves_only_a_regular_git_file(tmp_path, kind):
         (wt / ".git").symlink_to(tmp_path / "gitfile")
     export.stash_worktree_content(wt, aside)
     assert os.listdir(aside) == [".git"] and os.listdir(wt) == []
+
+
+def _other_run(tmp_path, repo, wt, slug, day, **over):
+    _docker_run_json(tmp_path / "runs", slug, repo, wt, started=_day(day), **over)
+
+
+def _day(n):
+    return f"2026-01-0{n}T00:00:00+00:00"
+
+
+def _move_out(wt, to):
+    to.mkdir()
+    for entry in wt.iterdir():
+        if entry.name != ".git":
+            entry.rename(to / entry.name)
+
+
+# slug1 is B (day 2). Each case: what B records, the other runs (slug, day, run.json), and the run to name.
+LATER_RUNS = {
+    "B->C": ({"resumed_from": "A", "resumed_by": "C"}, [("C", 3, {"resumed_from": "slug1"})], "C"),
+    "A->B,A->C": ({"resumed_from": "A"},
+                  [("A", 1, {"resumed_by": "C"}), ("C", 3, {"resumed_from": "A"})], "C"),
+    "A->Y,A->B,Y->R": ({"resumed_from": "A"},
+                       [("A", 1, {"resumed_by": "slug1"}), ("Y", 1, {"resumed_from": "A", "resumed_by": "R"}),
+                        ("R", 4, {"resumed_from": "Y"})], "R"),
+    "first-run-B->C": ({"resumed_by": "C"}, [("C", 3, {"resumed_from": "slug1"})], "C"),
+    "B->C->D": ({"resumed_from": "A", "resumed_by": "C"},
+                [("C", 3, {"resumed_from": "slug1", "resumed_by": "D"}), ("D", 4, {"resumed_from": "C"})],
+                "D"),
+    "C-record-gone": ({"resumed_from": "A", "resumed_by": "C"}, [], "C"),
+    "Y-exported-after-B-started": (
+        {"resumed_from": "A"},
+        [("Y", 1, {"resumed_from": "A", "export_status": "ok", "exported_at": _day(3)})], "Y"),
+    "C-ended-after-B-started": (
+        {"resumed_from": "A"},
+        [("C", 1, {"resumed_from": "A", "export_status": "ok", "ended": _day(3)})], "C"),
+    "C-finished-without-end-times": (
+        {"resumed_from": "A"}, [("C", 3, {"resumed_from": "A", "export_status": "ok"})], "C"),
+}
+
+
+@pytest.mark.parametrize("stash", [False, True])
+@pytest.mark.parametrize("own,others,later", LATER_RUNS.values(), ids=LATER_RUNS)
+def test_a_later_run_in_the_worktree_blocks_the_export_until_the_content_is_moved_out(
+        tmp_path, repo, monkeypatch, capsys, own, others, later, stash):
+    seen = []
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, _exporting(seen), started=_day(2), **own)
+    for slug, day, over in others:
+        _other_run(tmp_path, repo, wt, slug, day, **over)
+    _prior(wt)
+    aside = stash_dir_for(wt, "slug1")
+    if stash:
+        aside.mkdir()
+        (aside / "mine.txt").write_text("keep")
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == _later_refusal(later, wt)
+    assert sorted(p.name for p in wt.iterdir()) == [".git", "old.txt", "sub"]
+    assert aside.exists() == stash and (not stash or (aside / "mine.txt").read_text() == "keep")
+    assert seen == [] and not any(c[:2] == ["volume", "rm"] for c in calls)
+    _move_out(wt, tmp_path / "safe")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert (wt / "new.txt").read_text() == "exported"
+
+
+def test_work_exported_after_a_resume_started_blocks_that_resume(tmp_path, repo, monkeypatch, capsys):
+    # slug1 is A, B resumed it; neither export finished and the worktree is empty
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, _exporting(), started=_day(1), resumed_by="B")
+    _other_run(tmp_path, repo, wt, "B", 2, resumed_from="slug1")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    capsys.readouterr()
+    assert runs.cmd_export(_export_args("B")) == 2
+    assert capsys.readouterr().err == _later_refusal("slug1", wt, slug="B")
+
+
+def test_an_export_after_moving_out_blocks_the_export_of_the_next_resume(tmp_path, repo, monkeypatch, capsys):
+    # A finished, slug1 is B = resume of A, C = resume of B; B and C did not finish their exports
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, _exporting(), started=_day(2),
+                    resumed_from="A", resumed_by="C")
+    _other_run(tmp_path, repo, wt, "A", 1, export_status="ok", resumed_by="slug1")
+    _other_run(tmp_path, repo, wt, "C", 3, resumed_from="slug1")
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    _move_out(wt, tmp_path / "safe")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    capsys.readouterr()
+    assert runs.cmd_export(_export_args("C")) == 2
+    assert capsys.readouterr().err == _later_refusal("slug1", wt, slug="C")
+
+
+def test_a_later_run_does_not_change_the_refusal_after_a_finished_export(tmp_path, repo, monkeypatch, capsys):
+    # regression guard
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, resumed_from="A", resumed_by="C", export_status="ok")
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == (
+        f"error: worktree {wt} is not empty (it holds more than the .git file); "
+        f"the export refuses to overwrite work already on disk\n")
+    assert calls == []
+
+
+def test_an_earlier_run_in_the_worktree_does_not_block(tmp_path, repo, monkeypatch):
+    # regression guard
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, _exporting(), started=_day(3), resumed_from="A")
+    _other_run(tmp_path, repo, wt, "A", 1, export_status="ok", ended=_day(2), exported_at=_day(2))
+    _other_run(tmp_path, repo, wt, "Y", 2, export_status="export_failed: x", ended=_day(4))
+    _other_run(tmp_path, repo, tmp_path / "elsewhere", "Z", 9)
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+
+
+def test_later_run_in_worktree_names_the_last_one_that_came_in_later(tmp_path, repo):
+    runs_dir, wt = tmp_path / "runs", tmp_path / "wt"
+    run = {"worktree": str(wt), "started": _day(2)}
+    _other_run(tmp_path, repo, wt, "slug1", 9)        # itself
+    _other_run(tmp_path, repo, wt, "earlier", 1)
+    _other_run(tmp_path, repo, wt, "same-time", 2)
+    _other_run(tmp_path, repo, "", "no-worktree", 9)
+    _docker_run_json(runs_dir, "undated", repo, wt)
+    for slug, text in (("garbled", "{"), ("a-list", "[]")):
+        (runs_dir / slug).mkdir()
+        (runs_dir / slug / "run.json").write_text(text)
+    assert later_run_in_worktree(runs_dir, run, "slug1") is None
+    assert later_run_in_worktree(runs_dir, {**run, "resumed_by": "gone"}, "slug1") == "gone"
+    assert later_run_in_worktree(runs_dir, {**run, "worktree": ""}, "slug1") is None
+    _other_run(tmp_path, repo, wt, "z-first", 3)
+    _other_run(tmp_path, repo, wt, "a-last", 4)
+    assert later_run_in_worktree(runs_dir, {**run, "resumed_by": "z-first"}, "slug1") == "a-last"
+    _docker_run_json(runs_dir, "number", repo, wt, started=5)
+    assert later_run_in_worktree(runs_dir, run, "slug1") == "number"  # compared as text, no TypeError
+    assert later_run_in_worktree(runs_dir, {"worktree": str(wt)}, "slug1") == "number"  # no start: oldest
+    assert later_run_in_worktree(runs_dir, {**run, "started": 5}, "slug1") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0 or sys.version_info >= (3, 14),
+                    reason="needs a folder that cannot be entered; from 3.14 exists() hides that")
+def test_a_run_folder_that_cannot_be_entered_ends_in_one_line(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch)
+    _other_run(tmp_path, repo, wt, "locked", 1)
+    locked = tmp_path / "runs" / "locked"
+    locked.chmod(0)
+    try:
+        assert runs.cmd_export(_export_args("slug1")) == 2
+    finally:
+        locked.chmod(0o700)
+    err = capsys.readouterr().err
+    assert err.startswith(f"error: cannot check worktree {wt}: ") and err.count("\n") == 1
+    assert calls == []
+
+
+def test_a_missing_worktree_is_refused_before_docker_is_asked(tmp_path, repo, monkeypatch, capsys):
+    # regression guard
+    wt, _, calls = _env(tmp_path, repo, monkeypatch)
+    shutil.rmtree(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == f"error: worktree {wt} is missing; nothing to export into\n"
+    assert calls == []
+
+
+# the case with neither content nor stash is a regression guard
+@pytest.mark.parametrize("content", [False, True], ids=["pristine", "non-empty"])
+@pytest.mark.parametrize("stash", [False, True], ids=["no-stash", "stash"])
+def test_absent_volume_says_what_to_keep(tmp_path, repo, monkeypatch, capsys, content, stash):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, resumed_from="prev",
+                        volume_reply=FakeCaptured(1, b"[]\nError: No such volume: dw-slug1-work"))
+    if content:
+        _prior(wt)
+    aside = stash_dir_for(wt, "slug1")
+    if stash:
+        aside.mkdir()
+    before = sorted(p.name for p in wt.iterdir())
+    expected = ("error: volume 'dw-slug1-work' does not exist -- nothing to export (it may already have been "
+                "removed by 'runs clean')")
+    if content:
+        expected += f". Keep what is in worktree {wt}: it may be the only full copy of a run's work"
+    if stash:
+        too = " too" if content else ""
+        expected += f". Keep {aside}{too}: it holds earlier content of the worktree"
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == expected + "\n"
+    assert sorted(p.name for p in wt.iterdir()) == before and aside.exists() == stash
+    assert [c[:2] for c in calls] == [["volume", "inspect"]]
+
+
+def test_unreachable_docker_is_not_reported_as_a_missing_volume(tmp_path, repo, monkeypatch, capsys):
+    _env(tmp_path, repo, monkeypatch, volume_reply=FakeCaptured(1, b"[]\nCannot connect"))
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == "error: cannot query docker: Cannot connect\n"
+
+
+@pytest.mark.parametrize("failures,left", [({2: OSError("disk on fire")}, False),
+                                           ({2: OSError("disk on fire"), 3: OSError("again")}, True)],
+                         ids=["undone", "part-left"])
+def test_content_that_cannot_be_moved_aside_ends_in_one_line(
+        tmp_path, repo, monkeypatch, capsys, failures, left):
+    seen = []
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, _exporting(seen), resumed_from="prev")
+    _prior(wt)
+    aside = stash_dir_for(wt, "slug1")
+    _failing_renames(monkeypatch, failures)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    expected = ("error: the worktree's earlier content could not be moved aside: disk on fire. Nothing was "
+                "exported and docker volume dw-slug1-work is kept")
+    if left:
+        expected += f". Part of that content is still in {aside}"
+    assert capsys.readouterr().err == expected + "\n"
+    assert seen == [] and not any(c[:2] == ["volume", "rm"] for c in calls)
+    assert aside.exists() == left and (left or _prior_is_back(wt))
+
+
+@pytest.mark.parametrize("refusal", ["volume-absent", "no-image"])
+def test_a_resumed_run_refused_before_the_export_leaves_the_worktree_alone(
+        tmp_path, repo, monkeypatch, refusal):
+    # regression guard
+    reply = FakeCaptured(1, b"Error: No such volume: dw-slug1-work") if refusal == "volume-absent" else None
+    wt, _, _ = _env(tmp_path, repo, monkeypatch, resumed_from="prev", volume_reply=reply)
+    if refusal == "no-image":
+        def cannot_resolve(image, **kw):
+            raise runs.docker_cli.DockerError("no image")
+
+        monkeypatch.setattr(runs.docker_cli, "resolve_image", cannot_resolve)
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert sorted(p.name for p in wt.iterdir()) == [".git", "old.txt", "sub"]
+    assert not stash_dir_for(wt, "slug1").exists()
+
+
+def test_after_a_good_export_the_stash_is_to_be_compared_and_moved(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _env(tmp_path, repo, monkeypatch, _exporting(), resumed_from="prev",
+                          branch="dirtywork/slug1", task="t", model="m")
+    (wt / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / wt.name}\n")
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    aside = stash_dir_for(wt, "slug1")
+    assert kept_notice(aside) in capsys.readouterr().out.splitlines()
+    prior = load_prior_run(run_dir)
+    with pytest.raises(ResumeError) as raised:
+        check_resumable(prior)
+    assert str(raised.value) == _stash_text(wt, aside, "resuming")
+    with pytest.raises(ResumeError) as raised:
+        preflight_run_worktree(prior, action="snapshot")
+    assert str(raised.value) == _stash_text(wt, aside, "snapshotting")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no time.tzset")
+def test_exported_at_is_utc_in_any_time_zone(tmp_path, repo, monkeypatch):
+    _, run_dir, _ = _env(tmp_path, repo, monkeypatch)
+    monkeypatch.setenv("TZ", "Etc/GMT+6")
+    time.tzset()
+    try:
+        assert runs.cmd_export(_export_args("slug1")) == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert json.loads((run_dir / "run.json").read_text())["exported_at"].endswith("+00:00")
