@@ -298,13 +298,14 @@ test('saved review summaries distinguish unrecorded time from a recorded zero', 
 
 test('active and unknown workers show a waiting explanation without review inputs', () => {
   const ui = taskTypeHarness();
-  for (const activity_state of ['running', 'unconfirmed', null]) {
+  for (const [activity_state, title] of [['running', 'Not ready to review yet'],
+    ['unconfirmed', 'Waiting for review'], [null, 'Waiting for review']]) {
     const run = {...ui.state.detail, verdict: null, review_eligible: false, status: 'running', activity_state};
     ui.renderReviewControls(run);
     assert.equal(ui.nodes['review-form'].hidden, true);
     assert.equal(ui.nodes['review-summary'].hidden, false);
     assert.doesNotMatch(ui.nodes['review-panel'].className, /\breview-actionable\b/);
-    assert.match(ui.nodes['review-summary-title'].textContent, /waiting|running/i);
+    assert.equal(ui.nodes['review-summary-title'].textContent, title);
     assert.match(ui.nodes['review-summary-note'].textContent, /worker|finish|end/i);
     assert.equal(ui.nodes['start-review'].disabled, true);
     assert.equal(ui.nodes['accept-review'].disabled, true);

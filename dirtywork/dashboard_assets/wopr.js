@@ -14,6 +14,7 @@
         (run.activity || []).some(event => ['assistant', 'tool_result'].includes(event.event));
       return evidence ? '[ WORKER ONLINE ]' : '[ ESTABLISHING UPLINK… ]';
     }
+    if (run.status === 'verify_failed') return '[ VERIFICATION FAILED ]';
     if (run.status === 'completed') {
       return run.verify?.passed === false ? '[ VERIFICATION FAILED ]' : '[ MISSION COMPLETE ]';
     }

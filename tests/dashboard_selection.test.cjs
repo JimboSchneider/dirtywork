@@ -165,6 +165,15 @@ test('a selected run outside the filter leaves an explicit jump placeholder and 
   assert.deepEqual(ui.selections, []);
 });
 
+test('the loading entry of the run menu becomes a prompt once runs are listed', () => {
+  const ui = harness();
+  const loading = new Element('option', '', 'Loading runs…');
+  ui.nodes['run-jump'].append(loading);
+  ui.render();
+  assert.equal(ui.nodes['run-jump'].children[0], loading);
+  assert.equal(loading.textContent, 'Select a run…');
+});
+
 test('identical polling retains jump options and an in-progress native selection', () => {
   const ui = harness();
   ui.render();

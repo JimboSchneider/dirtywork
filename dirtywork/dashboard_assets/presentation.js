@@ -56,5 +56,11 @@
       review: runs.filter(needsReview).length};
   }
 
-  return {taskTitle, scopeSnapshot, filterRuns, runCounts};
+  // Join message parts so each one reads as its own sentence.
+  function sentences(...parts) {
+    return parts.map(part => String(part ?? '').trim()).filter(Boolean)
+      .map(part => /[.!?…]$/.test(part) ? part : part + '.').join(' ');
+  }
+
+  return {taskTitle, scopeSnapshot, filterRuns, runCounts, sentences};
 });

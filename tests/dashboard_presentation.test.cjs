@@ -106,3 +106,10 @@ test('the same helpers are available in the browser namespace', () => {
   assert.equal(context.window.DirtyworkPresentation.filterRuns(runs, {scope: 'active'})[0], runs[0]);
   assert.deepEqual({...context.window.DirtyworkPresentation.runCounts(runs)}, {all: 7, active: 1, review: 2});
 });
+
+test('sentences joins messages with one full stop each and leaves no gap', () => {
+  const {sentences} = presentation();
+  assert.equal(sentences('Failed to fetch', 'Retrying automatically.'), 'Failed to fetch. Retrying automatically.');
+  assert.equal(sentences(' Saved. ', 'Really?', 'Stop!', 'Loading…'), 'Saved. Really? Stop! Loading…');
+  assert.equal(sentences('', undefined, null, '  ', 'Retrying'), 'Retrying.');
+});

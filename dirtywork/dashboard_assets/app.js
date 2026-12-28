@@ -315,7 +315,7 @@
       set('review-summary-title', 'Superseded');
       set('review-summary-note', `Continued in ${run.resumed_by}. Review the latest run.`);
     } else if (!eligible) {
-      set('review-summary-title', 'Waiting for review');
+      set('review-summary-title', run.activity_state === 'running' ? 'Not ready to review yet' : 'Waiting for review');
       set('review-summary-note', run.activity_state === 'running'
         ? 'The worker is still running. Review will be available when it finishes.'
         : 'Wait for the worker to finish before starting review.');
@@ -490,9 +490,12 @@
     for (const option of [...jump.children]) if (!jumpKeys.has(option.value)) option.remove();
     let previousOption = [...jump.children].find(option => option.value === '');
     if (!previousOption) {
-      previousOption = element('option', '', 'Select a run…'); previousOption.value = '';
+      previousOption = element('option'); previousOption.value = '';
       jump.insertBefore(previousOption, jump.firstChild);
     }
+    // The page ships this entry as "Loading runs…".
+    const prompt = 'Select a run…';
+    if (previousOption.textContent !== prompt) previousOption.textContent = prompt;
     for (const run of runs) {
       let option = [...jump.children].find(option => option.value === run.slug);
       if (!option) { option = element('option'); option.value = run.slug; }
@@ -660,7 +663,7 @@
       button.dataset.outcome = point.outcome;
       if (button.children[0].textContent !== point.label) button.children[0].textContent = point.label;
       if (button.children[1].textContent !== time.label) button.children[1].textContent = time.label;
-      button.setAttribute('aria-label', `${point.label} · ${time.label}${point.outcome === 'failed' ? ' · failed or blocked' : ''}`);
+      button.setAttribute('aria-label', `${point.label} · ${time.label}`);
       button.setAttribute('aria-pressed', String(key === timelineSelection));
       const next = previous ? previous.nextSibling : history.firstChild;
       if (next !== button) history.insertBefore(button, next);
