@@ -411,6 +411,16 @@ def test_unreachable_docker_is_not_reported_as_a_missing_volume(tmp_path, repo, 
     assert capsys.readouterr().err == "error: cannot query docker: Cannot connect\n"
 
 
+def test_a_missing_docker_program_is_reported_as_a_query_that_failed(tmp_path, repo, monkeypatch, capsys):
+    _env(tmp_path, repo, monkeypatch)
+
+    def nobin(argv, timeout=None):
+        raise FileNotFoundError("docker")
+    monkeypatch.setattr(runs.docker_cli, "run", nobin)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == "error: cannot query docker: docker\n"
+
+
 @pytest.mark.parametrize("failures,left", [({2: OSError("disk on fire")}, False),
                                            ({2: OSError("disk on fire"), 3: OSError("again")}, True)],
                          ids=["undone", "part-left"])

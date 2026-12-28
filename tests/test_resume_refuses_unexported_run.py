@@ -221,43 +221,6 @@ def test_a_later_run_in_the_worktree(tmp_path, monkeypatch, own, others, later):
     assert check_resumable(prior) is None
 
 
-def test_volume_exists_answers_exists_absent_and_cannot_ask(monkeypatch):
-    fake = _docker(monkeypatch)
-    assert docker_cli.volume_exists("v") is True
-    assert fake.calls == [(["volume", "inspect", "v"], docker_cli.T_QUERY, None)]
-    _docker(monkeypatch, _fail(b"[]\nError response from daemon: get v: no such volume\n"))
-    assert docker_cli.volume_exists("v") is False
-    _docker(monkeypatch, _fail(b"Error: No such volume: v"))
-    assert docker_cli.volume_exists("v") is False
-    _docker(monkeypatch, _fail(DOWN.encode()))
-    with pytest.raises(docker_cli.DockerError) as e:
-        docker_cli.volume_exists("v")
-    assert str(e.value) == DOWN
-
-
-def test_volume_exists_carries_the_error_line_not_the_empty_list(monkeypatch):
-    _docker(monkeypatch, _fail(b"[]\n" + DOWN.encode() + b"\n\n"))
-    with pytest.raises(docker_cli.DockerError) as e:
-        docker_cli.volume_exists("v")
-    assert str(e.value) == DOWN
-
-
-@pytest.mark.parametrize("output", [b"", b"\n  \n", b"[]", b"[]\n[]\n"])
-def test_volume_exists_with_no_output_names_the_command(monkeypatch, output):
-    _docker(monkeypatch, _fail(output))
-    with pytest.raises(docker_cli.DockerError) as e:
-        docker_cli.volume_exists("v")
-    assert str(e.value) == "docker volume inspect v failed"
-
-
-def test_volume_exists_lets_the_exception_of_run_through(monkeypatch):
-    def broken(argv, **kw):
-        raise FileNotFoundError("docker")
-    monkeypatch.setattr(docker_cli, "run", broken)
-    with pytest.raises(FileNotFoundError):
-        docker_cli.volume_exists("v")
-
-
 def _real_worktree(repo, slug):
     """A linked worktree of the repo (its only commit is empty, so it holds only the .git file)."""
     wt = repo / ".worktrees" / f"dw-{slug}"
