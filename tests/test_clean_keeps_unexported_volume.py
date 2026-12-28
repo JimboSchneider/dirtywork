@@ -95,11 +95,11 @@ def _third(slug, status):
 
 
 SKIPS = "skips the check that keeps a volume with no finished export"
-LOOK = ""
+LOOK = " (look at it or move it first: it can hold the only copy of a run's work)"
 
 
 def _removes(wt):
-    return "removes the worktree with any uncommitted changes in it"
+    return f"removes the worktree {wt} with any uncommitted changes in it"
 
 
 def _does(wt):
@@ -339,8 +339,7 @@ def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
         does = SKIPS
     if state == "stash-blocked":
         does = (f"{SKIPS}, {_removes(wt)}, and deletes {stash_dir_for(wt, 'slug1')} beside the "
-                f"worktree (look at it or "
-                f"move it first: it can hold the only copy of a run's work)")
+                f"worktree{LOOK}")
     assert capsys.readouterr().out.splitlines() == [_dead(text("slug1", "n/a"), does)]
     assert fake.calls == [] and run_dir.exists()
     assert rc == 1
