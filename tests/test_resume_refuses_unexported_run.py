@@ -2,47 +2,55 @@
 from __future__ import annotations
 
 import itertools
-import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
+from dirtywork import __main__ as main
 from dirtywork import resume, rundir, runs
-from dirtywork.resume import ResumeError, check_resumable, stash_dir_for
+from dirtywork.resume import ResumeError, check_resumable, load_prior_run, stash_dir_for
 from dirtywork.sandbox import docker_cli
 from dirtywork.sandbox.export import RunArtifacts
 from tests.docker_fakes import FakeDocker, _fail, _ok
 from tests.test_clean_keeps_unexported_volume import export_goes_on
+from tests.test_export_finishes_interrupted_resume import _day
 from tests.test_export_lock_and_index import _env
 from tests.test_resume import _prior as _base_prior
-from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
+from tests.test_runs import FakeCaptured, _docker_run_json, _export_args, repo  # noqa: F401
 
 DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
-EXPORT_FIRST = ("run s1 has no finished export: its work is still in docker volume dw-s1-work, not in the "
-                "worktree. Run 'dirtywork runs export s1' first, then resume")
+
+
+HEAD = "run s1 has no finished export: its work may still be in docker volume dw-s1-work"
+EXPORT_FIRST = f"{HEAD}, not in the worktree. Run 'dirtywork runs export s1' first, then resume"
 NO_DOCKER = ("run s1 has no finished export, and docker cannot be asked whether its volume dw-s1-work "
              "still exists (docker is asleep). Try again when docker answers")
 NOTHING_TO_RESUME = ("run s1 has no finished export and its docker volume dw-s1-work does not exist, so "
                      "there is nothing to resume from: the worktree holds only its .git file. "
                      "Start a new run instead")
-GONE = ("run s1 has no finished export and its docker volume dw-s1-work does not exist, so nothing of its "
-        "own is left to resume. Resume run s0, which it was resumed from, if that run still exists, "
-        "or start a new run")
 REAL_ABSENT = b"[]\nError response from daemon: get dw-s1-work: no such volume"
 
 STATUSES = ["n/a", "", "export_failed: too many files", None]
 
 
 def _export_first_prior(tmp_path):
-    return ("run s1 has no finished export: its work is still in docker volume dw-s1-work. "
-            "Run 'dirtywork runs export s1' first; it keeps the worktree's present content in "
-            f"{stash_dir_for(tmp_path / 'wt', 's1')}, and resume refuses until that folder is deleted "
-            "(check the export before you delete it)")
+    return (f"{HEAD}. Run 'dirtywork runs export s1' first: it moves what is in the worktree now to "
+            f"{stash_dir_for(tmp_path / 'wt', 's1')}. Compare that folder with the export, then move it to a "
+            f"place you keep, outside {tmp_path}, before you resume")
+
+
+def _gone(tmp_path):
+    return ("run s1 has no finished export and its docker volume dw-s1-work does not exist, so it cannot be "
+            f"exported. Do not delete what is in worktree {tmp_path / 'wt'}: it may be the only full copy of a "
+            "run's work. To go on from it, resume run s0, which s1 was resumed from, if that run still exists, "
+            "or start a new run with --branch-from @s1")
 
 
 def _prior(tmp_path, **over):
     """A Docker run whose worktree holds only the .git file; `over` edits run.json."""
-    prior = _base_prior(tmp_path, sandbox="docker", volume="dw-s1-work", export_status="n/a")
+    prior = _base_prior(tmp_path, sandbox="docker", volume="dw-s1-work", export_status="n/a",
+                        run_dir=str(tmp_path / "runs" / "s1"))
     prior.update(over)
     return {k: v for k, v in prior.items() if v is not None or k in ("volume", "worktree")}
 
@@ -94,7 +102,7 @@ def test_no_volume_and_a_prior_export_in_the_worktree_is_refused(tmp_path, monke
     _docker(monkeypatch, _fail(REAL_ABSENT))
     prior = _prior(tmp_path, resumed_from="s0", export_status=status)
     _fill(tmp_path)
-    assert _refusal(prior) == GONE
+    assert _refusal(prior) == _gone(tmp_path)
 
 
 def test_a_raised_exception_means_docker_cannot_be_asked(tmp_path):
@@ -246,9 +254,10 @@ def _export_then_reload(tmp_path, repo, monkeypatch, **over):
     wt = _real_worktree(repo, "slug1")
     if over.get("resumed_from"):
         (wt / "old.txt").write_text("earlier run")
+    over = {"branch": "dirtywork/slug1", "task": "t", "model": "m", **over}
     _, run_dir, calls = _env(tmp_path, repo, monkeypatch, export_fn, wt=wt, export_status="n/a",
                              status="max_turns", **over)
-    return wt, run_dir, (lambda: rundir.read_run_json(run_dir)), calls
+    return wt, run_dir, (lambda: load_prior_run(run_dir)), calls
 
 
 def test_following_the_advice_for_a_pristine_run_unblocks_the_resume(tmp_path, repo, monkeypatch):
@@ -261,18 +270,35 @@ def test_following_the_advice_for_a_pristine_run_unblocks_the_resume(tmp_path, r
     assert check_resumable(reload(), volume_exists=ask) is None
 
 
-def test_following_the_advice_for_a_resume_needs_the_stash_deleted(tmp_path, repo, monkeypatch):
+def test_following_the_advice_for_a_resume_ends_with_both_copies_kept(tmp_path, repo, monkeypatch):
     wt, run_dir, reload, calls = _export_then_reload(tmp_path, repo, monkeypatch, resumed_from="slug0")
-    ask = lambda name: True  # noqa: E731
-    stash = stash_dir_for(wt, "slug1")
+    stash, kept = stash_dir_for(wt, "slug1"), tmp_path / "kept"
     with pytest.raises(ResumeError) as e:
-        check_resumable(reload(), volume_exists=ask)
-    assert str(e.value).endswith(f"keeps the worktree's present content in {stash}, and resume refuses "
-                                 f"until that folder is deleted (check the export before you delete it)")
+        check_resumable(reload())
+    assert str(e.value).endswith(f"it moves what is in the worktree now to {stash}. Compare that folder with "
+                                 f"the export, then move it to a place you keep, outside {wt.parent}, before "
+                                 f"you resume")
     assert runs.cmd_export(_export_args("slug1")) == 0
-    assert (stash / "old.txt").read_text() == "earlier run"
+    with pytest.raises(ResumeError, match="pre-resume stash with earlier content"):
+        check_resumable(reload())
+    stash.rename(kept)
+    assert check_resumable(reload()) is None
+    assert (kept / "old.txt").read_text() == "earlier run" and (wt / "new.txt").read_text() == "exported"
+
+
+def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):
+    """slug0's export finished but was not recorded, slug1 resumed it and failed; both volumes are gone."""
+    wt, run_dir, reload, calls = _export_then_reload(
+        tmp_path, repo, monkeypatch, resumed_from="slug0", started=_day(2),
+        volume_reply=FakeCaptured(1, REAL_ABSENT))
+    slug0 = _docker_run_json(tmp_path / "runs", "slug0", repo, wt, started=_day(1), resumed_by="slug1",
+                             branch="dirtywork/slug1", task="t", model="m")
     with pytest.raises(ResumeError) as e:
-        check_resumable(reload(), volume_exists=ask)
-    assert str(e.value).startswith("pre-resume stash with earlier content of ")
-    shutil.rmtree(stash)
-    assert check_resumable(reload(), volume_exists=ask) is None
+        check_resumable(reload())
+    assert "resume run slug0, which slug1 was resumed from" in str(e.value)
+    assert check_resumable(load_prior_run(slug0)) is None  # and not "resume slug1 instead"
+    assert str(e.value).endswith("or start a new run with --branch-from @slug1")
+    monkeypatch.setattr(main, "RUNS_DIR", tmp_path / "runs")
+    assert main._resolve_branch_from(SimpleNamespace(branch_from="@slug1")) == ("dirtywork/slug1", "slug1")
+    show = subprocess.run(["git", "-C", str(repo), "show", "dirtywork/slug1:old.txt"], capture_output=True)
+    assert show.stdout == b"earlier run"

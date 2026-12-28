@@ -305,21 +305,23 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None
         raise ResumeError(f"run {slug} has no finished export, and docker cannot be asked whether its "
                           f"volume {volume} still exists ({e}). Try again when docker answers")
     if exists:
-        head = f"run {slug} has no finished export: its work is still in docker volume {volume}"
+        head = f"run {slug} has no finished export: its work may still be in docker volume {volume}"
         first = f"Run 'dirtywork runs export {slug}' first"
         if state == "pristine":
             raise ResumeError(f"{head}, not in the worktree. {first}, then resume")
         # prior: the export parks the present content in this folder, and the preflight refuses on it
         stash = stash_dir_for(Path(prior["worktree"]), slug)
-        raise ResumeError(f"{head}. {first}; it keeps the worktree's present content in {stash}, and "
-                          f"resume refuses until that folder is deleted (check the export before you "
-                          f"delete it)")
+        raise ResumeError(f"{head}. {first}: it moves what is in the worktree now to {stash}. Compare "
+                          f"that folder with the export, then move it to a place you keep, outside "
+                          f"{stash.parent}, before you resume")
     gone = f"run {slug} has no finished export and its docker volume {volume} does not exist, so "
     if state == "pristine":
         raise ResumeError(f"{gone}there is nothing to resume from: the worktree holds only its .git "
                           f"file. Start a new run instead")
-    raise ResumeError(f"{gone}nothing of its own is left to resume. Resume run {prior['resumed_from']}, "
-                      f"which it was resumed from, if that run still exists, or start a new run")
+    raise ResumeError(f"{gone}it cannot be exported. Do not delete what is in worktree {prior['worktree']}: "
+                      f"it may be the only full copy of a run's work. To go on from it, resume run "
+                      f"{prior['resumed_from']}, which {slug} was resumed from, if that run still exists, or "
+                      f"start a new run with --branch-from @{slug}")
 
 
 def _render_event(event: dict) -> str | None:
