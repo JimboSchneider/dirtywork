@@ -59,6 +59,10 @@ test('completed runs report the mission result and respect failed verification',
   assert.equal(statusStamp({...completed, verify: {passed: false}}), '[ VERIFICATION FAILED ]');
 });
 
+test('a run that ended on a failed final check says so instead of reporting lost signal', () => {
+  assert.equal(statusStamp(run({status: 'verify_failed', activity_state: 'ended'})), '[ VERIFICATION FAILED ]');
+});
+
 test('stopped processes and terminal failures report lost signal', () => {
   assert.equal(statusStamp(run({activity_state: 'inactive', turns: 2})), '[ SIGNAL LOST ]');
   for (const status of ['interrupted', 'timeout', 'budget_exceeded', 'sandbox_error', 'error']) {

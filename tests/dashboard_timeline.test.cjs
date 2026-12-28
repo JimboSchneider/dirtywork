@@ -115,7 +115,15 @@ test('review-only evidence has a history and no worker markers or scaled review 
   assert.equal(reviews(ui).length, 1);
   reviews(ui)[0].click();
   assert.match(ui.nodes['timeline-selection'].textContent, /Oct 19, 2026/);
-  assert.match(ui.nodes['timeline-selection'].textContent, /failed or blocked/);
+  assert.match(ui.nodes['timeline-selection'].textContent, /Review: reject/);
+  assert.doesNotMatch(ui.nodes['timeline-selection'].textContent, /failed or blocked/);
+  assert.equal(reviews(ui)[0].dataset.outcome, 'failed');
+});
+
+test('a failed tool marker says it failed or was blocked', () => {
+  const ui = harness();
+  ui.render(run([{...point(1, 'tools', 60, 'Tool refused'), outcome: 'failed'}]));
+  assert.match(markers(ui)[0].getAttribute('aria-label'), /failed or blocked/);
 });
 
 test('missing timestamp origins retain precise offsets and never invent a wall clock', () => {

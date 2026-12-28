@@ -165,6 +165,15 @@ test('a selected run outside the filter leaves an explicit jump placeholder and 
   assert.deepEqual(ui.selections, []);
 });
 
+test('the loading entry of the run menu becomes a prompt once runs are listed', () => {
+  const ui = harness();
+  const loading = new Element('option', '', 'Loading runs…');
+  ui.nodes['run-jump'].append(loading);
+  ui.render();
+  assert.equal(ui.nodes['run-jump'].children[0], loading);
+  assert.equal(loading.textContent, 'Select a run…');
+});
+
 test('identical polling retains jump options and an in-progress native selection', () => {
   const ui = harness();
   ui.render();
@@ -232,7 +241,7 @@ test('the loaded document provides the selection and review nodes before their c
   for (const id of ['run-jump', 'filter-all', 'filter-active', 'filter-review',
     'filter-count-all', 'filter-count-active', 'filter-count-review',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title',
-    'review-summary-note', 'review-history', 'review-events']) {
+    'review-summary-note', 'review-note-details', 'review-history', 'review-events']) {
     assert.equal((html.match(new RegExp(`\\bid="${id}"`, 'g')) || []).length, 1,
       `the actual document needs exactly one ${id}`);
   }
@@ -245,4 +254,19 @@ test('the loaded document provides the selection and review nodes before their c
   assert.ok(selection < detail, 'run selection precedes selected detail in reading order');
   assert.ok(review < files && review < verify, 'review actions precede detailed file and verification evidence');
   assert.ok(files < timeline && verify < timeline, 'file and verification evidence precede the worker timeline');
+});
+
+test('choosing another run clears the failure mark on the verdict card while it loads', () => {
+  const start = source.indexOf('  function selectRun(slug)');
+  const end = source.indexOf('  function renderList()', start);
+  assert.ok(start !== -1 && end > start, 'the real run chooser must exist');
+  const nothing = () => {};
+  const tones = [];
+  const context = {state: {selected: 'rejected', detailRevision: 0}, $: () => ({}), set: nothing,
+    setTone: (id, bad) => tones.push([id, bad]), remember: nothing, renderList: nothing,
+    renderWoprRun: nothing, loadDetail: nothing};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end) + '\nthis.choose = selectRun;', context);
+  context.choose('other');
+  assert.deepEqual(tones, [['verdict', false]]);
 });

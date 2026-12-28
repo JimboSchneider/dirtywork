@@ -136,6 +136,7 @@ function harness(overrides = {}) {
     number: value => value == null ? '—' : String(value),
     remember: (key, value) => remembered.push([key, value]),
     renderWoprRun: run => woprRuns.push(run),
+    setTone: (id, bad) => { if (bad) context.$(id).dataset.tone = 'bad'; else delete context.$(id).dataset.tone; },
     renderList: () => lists.push(state.snapshot.runs),
     renderOutcomes: () => outcomes.push({summary: state.snapshot.summary,
       models: state.snapshot.models, offloading: state.snapshot.offloading}),
@@ -243,6 +244,14 @@ test('a matching slug cannot show detail recorded for another repository', () =>
   for (const id of writeControls) assert.equal(ui.nodes[id].disabled, true, id);
   assert.equal(ui.nodes['worker-time'].textContent, '—');
   assert.equal(ui.nodes.verdict.textContent, '—');
+});
+
+test('clearing the selected run also clears the failure mark on the verdict card', () => {
+  const ui = harness({repository: firstRepo, selected: 'first-live', detail: null});
+  ui.nodes.verdict.dataset.tone = 'bad';
+  ui.apply();
+  assert.equal(ui.nodes.verdict.textContent, '—');
+  assert.equal(ui.nodes.verdict.dataset.tone, undefined);
 });
 
 test('All and an unknown recorded repository have distinct choices and selected data', async () => {
@@ -377,13 +386,17 @@ function detailHarness(repository = firstRepo) {
   const pending = new Promise((resolve, reject) => { resolveRead = resolve; rejectRead = reject; });
   const state = {repository, selected: 'retained-run', detailRevision: 3, detail: null,
     reviewBusy: false, taskTypeBusy: null};
-  const context = {state,
+  const context = {state, presentation,
     api: url => { requests.push(url); return pending; },
     renderDetail: run => rendered.push(run),
     $: id => { assert.equal(id, 'error'); return error; },
     set: (id, value) => { assert.equal(id, 'error'); error.textContent = value; }};
+  const messageStart = source.indexOf('  const lostContact');
+  const messageEnd = source.indexOf('  function renderTaskType(run)', messageStart);
+  assert.ok(messageStart !== -1 && messageEnd > messageStart, 'the actual error notice must exist');
   vm.createContext(context);
-  vm.runInContext(source.slice(start, end) + '\nthis.load = loadDetail;', context);
+  vm.runInContext(source.slice(messageStart, messageEnd) + source.slice(start, end)
+    + '\nthis.load = loadDetail;', context);
   return {state, error, rendered, requests, resolveRead, rejectRead, load: context.load};
 }
 
@@ -421,7 +434,17 @@ test('a current failed detail read still exposes its actionable error', async ()
   ui.rejectRead(new Error('Current detail failed'));
   await loading;
   assert.equal(ui.error.hidden, false);
-  assert.match(ui.error.textContent, /Current detail failed/);
+  assert.equal(ui.error.textContent, 'Current detail failed. Keeping the last available values; retrying automatically.');
+  assert.equal(ui.error.title, '');
+});
+
+test('lost contact while loading a run reads the same as at a refresh', async () => {
+  const ui = detailHarness();
+  const loading = ui.load();
+  ui.rejectRead(Object.assign(new TypeError('Failed to fetch'), {lost: true}));
+  await loading;
+  assert.equal(ui.error.textContent, lostContact);
+  assert.equal(ui.error.title, 'Failed to fetch');
 });
 
 test('a successful detail response from outside the selected repository is ignored', async () => {
@@ -445,4 +468,65 @@ test('unknown repository detail accepts empty and missing recorded repository me
     assert.deepEqual(ui.rendered, [run]);
     assert.equal(ui.error.hidden, true);
   }
+});
+
+const lostContact = 'Lost contact with the dashboard. Start it again with: dirtywork dashboard. This page reconnects by itself.';
+
+async function refreshAgainst(fetch) {
+  const start = source.indexOf('  async function api(path)');
+  const apiEnd = source.indexOf('  function renderTaskType(run)', start);
+  const refreshStart = source.indexOf('  async function refresh()');
+  const refreshEnd = source.indexOf('  refresh();\n  setInterval', refreshStart);
+  assert.ok(start !== -1 && apiEnd > start && refreshEnd > refreshStart, 'the actual refresh must exist');
+  const nodes = Object.fromEntries(['error', 'connection', 'connection-dot']
+    .map(id => [id, new Element('div')]));
+  nodes['connection-dot'].classList = {add: () => {}, remove: () => {}};
+  nodes.error.title = 'An older browser error';
+  const context = {state: {busy: false}, presentation, fetch, AbortSignal, clearTimeout,
+    document: {hidden: false}, syncIndicatorTimer: undefined,
+    $: id => { assert.ok(nodes[id], `unexpected refresh element: ${id}`); return nodes[id]; }};
+  context.set = (id, value) => { context.$(id).textContent = value; };
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, apiEnd) + source.slice(refreshStart, refreshEnd)
+    + '\nthis.run = refresh;', context);
+  await context.run();
+  assert.equal(nodes.error.hidden, false);
+  return nodes.error;
+}
+
+test('an unreachable dashboard gets one plain message with the browser error as hover text', async () => {
+  // api() marks the error it sees, so every case needs an error of its own.
+  const failures = [() => new TypeError('Failed to fetch'),
+    () => new DOMException('signal timed out', 'TimeoutError')];
+  for (const make of failures) {
+    for (const fetchFailing of [failure => async () => { throw failure; },
+      failure => async () => ({ok: true, json: async () => { throw failure; }})]) {
+      const failure = make();
+      const error = await refreshAgainst(fetchFailing(failure));
+      assert.equal(error.textContent, lostContact);
+      assert.equal(error.title, failure.message);
+    }
+  }
+});
+
+test('a dashboard that answers with an error is not reported as lost', async () => {
+  const error = await refreshAgainst(async () => ({ok: false, status: 503,
+    json: async () => ({error: 'Run records are temporarily unavailable; retry shortly.'})}));
+  assert.equal(error.textContent, 'Run records are temporarily unavailable; retry shortly. Retrying automatically.');
+  assert.equal(error.title, '');
+});
+
+test('an error answer without a readable message still names the status', async () => {
+  for (const json of [async () => ({}), async () => { throw new SyntaxError('not JSON'); }]) {
+    const error = await refreshAgainst(async () => ({ok: false, status: 502, json}));
+    assert.equal(error.textContent, 'Run records request failed (502). Retrying automatically.');
+    assert.equal(error.title, '');
+  }
+});
+
+test('an unreadable answer is reported as such, not as lost contact', async () => {
+  const error = await refreshAgainst(async () => ({ok: true,
+    json: async () => { throw new SyntaxError('Unexpected token'); }}));
+  assert.equal(error.textContent, 'Unexpected token. Retrying automatically.');
+  assert.equal(error.title, '');
 });

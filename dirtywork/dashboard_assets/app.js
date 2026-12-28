@@ -125,7 +125,27 @@
     if (content != null) node.textContent = content;
     return node;
   }
-  function set(id, value) { $(id).textContent = value; }
+  // Writing unchanged text would drop the reader's text selection on every refresh.
+  function set(id, value) {
+    const node = $(id), text = String(value ?? '');
+    if (node.textContent !== text) node.textContent = text;
+  }
+  // Rebuilt rows drop the selection too, so a list is rebuilt only when its data changes.
+  function changed(node, data) {
+    const signature = JSON.stringify(data);
+    if (node.dataset.signature === signature) return false;
+    node.dataset.signature = signature;
+    return true;
+  }
+  function replaceRows(id, items, row) {
+    const list = $(id);
+    if (changed(list, items)) list.replaceChildren(...items.map(row));
+  }
+  // Failures are marked from run data, never from the words shown.
+  function setTone(id, bad) {
+    if (bad) $(id).dataset.tone = 'bad';
+    else delete $(id).dataset.tone;
+  }
   const explanations = {
     'repository-scope': ['Repository scope', 'Choose a recorded repository to scope runs, token totals, and Outcomes together; search and run filters only narrow the run list.'],
     offloaded: ['Tokens offloaded', 'Recorded worker tokens measure offloaded work, rather than exact token savings.'],
@@ -244,9 +264,20 @@
   }
   tab(stored('view') === 'outcomes' ? 'outcomes' : 'activity');
   async function api(path) {
-    const response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
-    if (!response.ok) throw new Error(`Run records request failed (${response.status}).`);
-    return response.json();
+    // `lost` marks the failures where no answer arrived from the dashboard.
+    const lost = error => { throw Object.assign(error, {lost: true}); };
+    const response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000)}).catch(lost);
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.error || `Run records request failed (${response.status}).`);
+    }
+    return response.json().catch(error => { if (error.name === 'SyntaxError') throw error; lost(error); });
+  }
+  const lostContact = 'Lost contact with the dashboard. Start it again with: dirtywork dashboard. This page reconnects by itself.';
+  function showError(error, advice) {
+    set('error', error.lost ? lostContact : presentation.sentences(error.message, advice));
+    $('error').title = error.lost ? error.message : '';
+    $('error').hidden = false;
   }
   function renderTaskType(run) {
     const select = $('task-type');
@@ -291,7 +322,7 @@
         state.detail = payload.run; renderDetail(payload.run);
       }
     } catch (error) {
-      state.taskTypeFeedback = {slug, message: error.message + ' Refresh to check the saved type before retrying.', error: true};
+      state.taskTypeFeedback = {slug, message: presentation.sentences(error.message, 'Refresh to check the saved type before retrying.'), error: true};
     } finally {
       state.detailRevision++;
       state.taskTypeBusy = null;
@@ -300,6 +331,19 @@
     }
   }
   $('task-type').addEventListener('change', performTaskType);
+  // Unsaved review notes: memory first, copied to session storage so a reload keeps them.
+  const noteKey = slug => 'dirtywork.note.' + slug;
+  function noteDraft(slug) {
+    if (state.reviewNotes.has(slug)) return state.reviewNotes.get(slug);
+    try { return sessionStorage.getItem(noteKey(slug)) || ''; } catch { return ''; }
+  }
+  function keepNoteDraft(slug, text) {
+    state.reviewNotes.set(slug, text);
+    try {
+      if (text) sessionStorage.setItem(noteKey(slug), text);
+      else sessionStorage.removeItem(noteKey(slug));
+    } catch { /* Blocked or full storage leaves the copy in memory. */ }
+  }
   function renderReviewControls(run) {
     $('repository').disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const settled = Boolean(run.verdict);
@@ -315,7 +359,7 @@
       set('review-summary-title', 'Superseded');
       set('review-summary-note', `Continued in ${run.resumed_by}. Review the latest run.`);
     } else if (!eligible) {
-      set('review-summary-title', 'Waiting for review');
+      set('review-summary-title', run.activity_state === 'running' ? 'Not ready to review yet' : 'Waiting for review');
       set('review-summary-note', run.activity_state === 'running'
         ? 'The worker is still running. Review will be available when it finishes.'
         : 'Wait for the worker to finish before starting review.');
@@ -326,26 +370,36 @@
     $('reject-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
     $('review-note').disabled = state.reviewBusy || !eligible;
     if (settled) {
+      // The saved note replaces the draft, also when the browser saw the save fail.
+      keepNoteDraft(run.slug, '');
       $('review-note').value = run.note || '';
       $('review-note').dataset.slug = run.slug;
     } else if ($('review-note').dataset.slug !== run.slug) {
-      $('review-note').value = state.reviewNotes.get(run.slug) || '';
+      $('review-note').value = noteDraft(run.slug);
       $('review-note').dataset.slug = run.slug;
+      // A restored note is sent with the decision, so it must be in sight.
+      if ($('review-note').value) $('review-note-details').open = true;
     }
     set('review-controls-state', settled ? 'Review saved' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : run.review_in_progress ? `${duration(run.review_elapsed_s)} · Timer running` : 'Start review to begin timing');
-    const feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
-    const message = feedback?.message || '';
-    if ($('review-feedback').textContent !== message) set('review-feedback', message);
+    let feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
+    if (settled && feedback?.error) {
+      // "Not confirmed" is out of date: either this decision was saved, or another one stands.
+      // An empty note leaves a note recorded earlier in place.
+      const saved = run.verdict === feedback.action && (!feedback.note || run.note === feedback.note);
+      feedback = saved ? null : {message: 'This run already has a verdict.', error: true};
+    }
+    set('review-feedback', feedback?.message);
     $('review-feedback').classList.toggle('review-error', Boolean(feedback?.error));
   }
   $('review-note').addEventListener('input', () => {
-    if (state.selected) state.reviewNotes.set(state.selected, $('review-note').value);
+    if (state.selected) keepNoteDraft(state.selected, $('review-note').value);
   });
   async function performReview(action) {
     if (state.reviewBusy || state.taskTypeBusy || !state.detail || state.detail.slug !== state.selected) return;
     const slug = state.selected;
     const token = state.snapshot?.csrf_token;
     if (!token) return;
+    const note = noteDraft(slug);
     state.reviewBusy = true;
     const revision = ++state.detailRevision;
     state.reviewFeedback = {slug, message: 'Saving…', error: false};
@@ -354,15 +408,17 @@
     try {
       const response = await fetch('/api/runs/' + encodeURIComponent(slug) + '/review', {
         method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dirtywork-CSRF': token},
-        body: JSON.stringify({action, note: state.reviewNotes.get(slug) || ''}),
+        body: JSON.stringify({action, note}),
         signal: AbortSignal.timeout(15000),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not save the review.');
+      if (action !== 'start') keepNoteDraft(slug, '');
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
-      state.reviewFeedback = {slug, message: error.message + ' Refresh to check the saved state before retrying.', error: true};
+      state.reviewFeedback = {slug, action, note, message: presentation.sentences(error.message, 'Not confirmed.',
+        note && 'Your note is still here.', 'The page checks again by itself; look at the status before you try again.'), error: true};
     } finally {
       state.reviewBusy = false;
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }
@@ -402,7 +458,7 @@
     const context = all ? 'All repositories' : `Repository: ${state.repository || 'Not recorded'}`;
     const total = state.snapshot.summary.total;
     const description = `${state.repositoryNotice || ''}${context} · ${number(total)} recorded ${total === 1 ? 'run' : 'runs'}`;
-    if ($('repository-context').textContent !== description) set('repository-context', description);
+    set('repository-context', description);
     set('token-scope', `Lifetime · ${scope.toLowerCase()} · including demos`);
     set('outcomes-scope', `${scope} · all runs, including demos`);
     set('funnel-scope', `${scope} · including demos`);
@@ -436,6 +492,7 @@
       for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
       renderWoprRun(null);
       for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', state.selected ? 'Loading selected run' : 'No run selected'], ['verdict-note', 'No verdict recorded']]) set(id, text);
+      setTone('verdict', false);
       set('run-task', 'Loading selected run…');
     }
     renderRepositoryScope();
@@ -443,7 +500,7 @@
     renderOutcomes();
     const summary = snapshot.summary;
     const connection = `Live · ${number(summary.active)} active · ${summary.reviewing ? number(summary.reviewing) + ' in review · ' : ''}${number(summary.total)} recorded`;
-    if ($('connection').textContent !== connection) set('connection', connection);
+    set('connection', connection);
   }
   $('repository').addEventListener('change', () => {
     if (state.reviewBusy || state.taskTypeBusy) {
@@ -471,6 +528,7 @@
     $('run-loading').hidden = false;
     renderWoprRun(null);
     for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', 'Loading selected run'], ['verdict-note', 'No verdict recorded']]) set(id, text);
+    setTone('verdict', false);
     set('run-task', 'Loading selected run…');
     loadDetail();
   }
@@ -490,9 +548,12 @@
     for (const option of [...jump.children]) if (!jumpKeys.has(option.value)) option.remove();
     let previousOption = [...jump.children].find(option => option.value === '');
     if (!previousOption) {
-      previousOption = element('option', '', 'Select a run…'); previousOption.value = '';
+      previousOption = element('option'); previousOption.value = '';
       jump.insertBefore(previousOption, jump.firstChild);
     }
+    // The page ships this entry as "Loading runs…".
+    const prompt = 'Select a run…';
+    if (previousOption.textContent !== prompt) previousOption.textContent = prompt;
     for (const run of runs) {
       let option = [...jump.children].find(option => option.value === run.slug);
       if (!option) { option = element('option'); option.value = run.slug; }
@@ -660,7 +721,7 @@
       button.dataset.outcome = point.outcome;
       if (button.children[0].textContent !== point.label) button.children[0].textContent = point.label;
       if (button.children[1].textContent !== time.label) button.children[1].textContent = time.label;
-      button.setAttribute('aria-label', `${point.label} · ${time.label}${point.outcome === 'failed' ? ' · failed or blocked' : ''}`);
+      button.setAttribute('aria-label', `${point.label} · ${time.label}`);
       button.setAttribute('aria-pressed', String(key === timelineSelection));
       const next = previous ? previous.nextSibling : history.firstChild;
       if (next !== button) history.insertBefore(button, next);
@@ -671,7 +732,7 @@
       set('timeline-selection', 'Selected event is outside the retained timeline.');
     } else if (timelineSelection) {
       const selectedLabel = timelineNodes.get(timelineSelection).getAttribute('aria-label');
-      if ($('timeline-selection').textContent !== selectedLabel) set('timeline-selection', selectedLabel);
+      set('timeline-selection', selectedLabel);
     } else if (!wanted.size && $('timeline-selection').textContent !== 'No timestamped events to select.') {
       set('timeline-selection', 'No timestamped events to select.');
     } else if (wanted.size && $('timeline-selection').textContent === 'No timestamped events to select.') {
@@ -746,7 +807,7 @@
     try {
       const data = await api(`/api/runs/${encodeURIComponent(slug)}/changes`);
       if (state.selected !== slug || state.detailRevision !== revision) return;
-      if ($('files-status').textContent !== data.message) set('files-status', data.message);
+      set('files-status', data.message);
       $('files-status').title = data.captured_at ? `Captured ${new Date(data.captured_at).toLocaleString()}` : '';
       const output = $('files-output');
       const signature = JSON.stringify([slug, data.files]);
@@ -792,6 +853,11 @@
     set('run-worktree', run.worktree || 'Not recorded');
     set('run-branch', run.branch || 'Not recorded');
     set('run-status', label(run));
+    setTone('verdict', run.verdict === 'reject');
+    setTone('verification', run.verify?.passed === false);
+    // While the run is going, a failed check round is not yet its final check.
+    setTone('run-status', run.verdict === 'reject' ||
+      (!run.verdict && run.status !== 'running' && run.verify?.passed === false));
     $('run-status').classList.toggle('warning', run.verdict === 'reject' || ['inactive', 'unconfirmed', 'unknown'].includes(run.activity_state) || !['running', 'completed'].includes(run.status));
     const verification = run.verify?.passed === true ? 'Passed' : run.verify?.passed === false ? 'Failed' : 'Not recorded';
     set('verification', verification);
@@ -845,9 +911,7 @@
   function renderOffloading() {
     const data = state.snapshot.offloading || {groups: [], reviewed: 0, review_samples: 0, excluded_demos: 0, unclassified: 0};
     const output = $('offload-fit-types');
-    const signature = JSON.stringify(data);
-    if (output.dataset.signature === signature) return;
-    output.dataset.signature = signature;
+    if (!changed(output, data)) return;
     set('offload-fit-summary', `${number(data.reviewed)} reviewed real-work attempts · ${number(data.review_samples)} timed reviews · ${number(data.excluded_demos)} demo or benchmark runs excluded`);
     const groups = data.groups;
     const hasTiming = groups.some(group => Number.isFinite(group.median_review_s) && group.median_review_s >= 0);
@@ -950,7 +1014,7 @@
     set('median-worker-note', `${number(summary.duration_samples)} ended runs with duration`);
     set('median-review', duration(summary.median_review_s));
     set('median-review-note', `${number(summary.review_samples)} accept/reject runs with review time`);
-    $('funnel').replaceChildren(...[['Recorded', summary.total], ['Completed', summary.completed], ['Reviewed', summary.reviewed], ['Accepted', summary.accepted]].map(([name, value]) => {
+    replaceRows('funnel', [['Recorded', summary.total], ['Completed', summary.completed], ['Reviewed', summary.reviewed], ['Accepted', summary.accepted]], ([name, value]) => {
       const row = element('div', 'funnel-row');
       const track = element('div', 'funnel-track');
       const fill = element('div', 'funnel-fill');
@@ -958,9 +1022,9 @@
       track.append(fill);
       row.append(element('span', '', name), track, element('strong', '', number(value)));
       return row;
-    }));
+    });
     set('outcome-note', `${number(summary.awaiting_review)} ended runs without a verdict · ${number(summary.cleanup)} cleanup verdicts · ${number(summary.rejected)} rejected. Reviewed runs can include failed worker runs.`);
-    $('models').replaceChildren(...state.snapshot.models.map(model => {
+    replaceRows('models', state.snapshot.models, model => {
       const row = element('tr');
       row.append(element('td', '', model.model));
       const accepted = element('td', '', `${number(model.accepted)} / ${number(model.reviewed)}`);
@@ -969,7 +1033,7 @@
       time.append(element('small', '', `${number(model.duration_samples)} duration samples`));
       row.append(accepted, time);
       return row;
-    }));
+    });
   }
   async function loadDetail() {
     if (state.reviewBusy || state.taskTypeBusy) return;
@@ -984,8 +1048,7 @@
       renderDetail(run);
     } catch (error) {
       if (state.selected === slug && state.detailRevision === revision && !state.reviewBusy && !state.taskTypeBusy) {
-        set('error', error.message + ' Keeping the last available values; retrying automatically.');
-        $('error').hidden = false;
+        showError(error, 'Keeping the last available values; retrying automatically.');
       }
     }
   }
@@ -1006,7 +1069,7 @@
       applyRepositoryScope();
       $('data-warnings').hidden = !snapshot.warnings.length;
       set('warning-summary', `All repositories · ${number(snapshot.warnings.length)} run data notices`);
-      $('warnings-list').replaceChildren(...snapshot.warnings.map(warning => element('li', '', warning)));
+      replaceRows('warnings-list', snapshot.warnings, warning => element('li', '', warning));
       await loadDetail();
     } catch (error) {
       clearTimeout(syncIndicatorTimer);
@@ -1014,8 +1077,7 @@
       $('connection-dot').classList.add('offline');
       set('connection', 'Disconnected · last available data shown');
       $('connection').title = 'Connection unavailable · retrying automatically every 3 seconds';
-      set('error', error.message + ' Check that dirtywork dashboard is still running. Retrying automatically.');
-      $('error').hidden = false;
+      showError(error, 'Retrying automatically.');
     } finally { state.busy = false; }
   }
   refresh();
