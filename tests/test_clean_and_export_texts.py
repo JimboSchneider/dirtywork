@@ -84,6 +84,21 @@ def test_a_failed_then_a_good_export_of_a_killed_run_resumes_without_feedback(
     assert _resume_through_main(tmp_path, monkeypatch, capsys) == "error: far enough\n"
 
 
+# ---- what --force says it does ----
+
+SKIPS = "skips the check that keeps a volume with no finished export"
+REMOVES = "removes the worktree with any uncommitted changes in it"
+
+
+def _deletes(*stashes):
+    return (f"deletes {', '.join(str(p) for p in stashes)} beside the worktree (look at it or move it "
+            f"first: it can hold the only copy of a run's work)")
+
+
+def _kept_dir_line(run_dir, does):
+    return f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed (--force {does})"
+
+
 def _kept_stash(stash, *, forced_too):
     tail = ", because --force deletes it too" if forced_too else " before you delete it"
     return (f"kept-stash: {stash}: kept -- worktree was not removed. It can hold the only copy of a run's "
@@ -102,6 +117,37 @@ def _clean(capsys, **kw):
     return rc, capsys.readouterr().out.splitlines()
 
 
+def test_force_text_names_every_stash_folder_it_would_delete(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a")
+    own, other = _stash(wt, "slug1"), _stash(wt, "other")
+    rc, out = _clean(capsys)
+    assert _kept_dir_line(run_dir, f"{SKIPS}, {REMOVES}, and {_deletes(own, other)}") in out
+    assert _kept_stash(own, forced_too=True) in out and _kept_stash(other, forced_too=True) in out
+    assert rc == 1 and own.exists() and other.exists()
+
+
+def test_force_text_of_a_resumed_run_does_not_name_the_worktree(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", resumed_by="newer")
+    own, other = _stash(wt, "slug1"), _stash(wt, "other")
+    _, out = _clean(capsys)
+    assert _kept_dir_line(run_dir, f"{SKIPS}, and {_deletes(own)}") in out
+    assert _kept_stash(own, forced_too=True) in out and _kept_stash(other, forced_too=False) in out
+
+
+def test_force_text_without_worktree_or_stash_names_the_check_only(tmp_path, repo, monkeypatch, capsys):
+    _, run_dir, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", resumed_by="newer")
+    _, out = _clean(capsys)
+    assert _kept_dir_line(run_dir, SKIPS) in out
+
+
+def test_dead_running_refusal_names_the_stash(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", status="running",
+                      host_pid=999999)
+    own = _stash(wt, "slug1")
+    _, out = _clean(capsys)
+    assert out[0].endswith(f"(--force confirms the cleanup; it {SKIPS}, {REMOVES}, and {_deletes(own)})")
+
+
 # ---- the stash folders of other runs ----
 
 
@@ -112,6 +158,16 @@ def test_force_keeps_other_runs_stash_when_the_worktree_stays(tmp_path, repo, mo
     assert f"removed-stash: {own}" in out and f"removed-stash: {other}" not in out
     assert _kept_stash(other, forced_too=False) in out
     assert other.exists() and not own.exists() and not run_dir.exists() and rc == 0
+
+
+def test_force_stopped_by_docker_names_the_stash_and_says_fix_that_first(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a")
+    fake.script(["volume", "inspect"], FakeCaptured(1, b"Cannot connect to the Docker daemon"))
+    own = _stash(wt, "slug1")
+    _, out = _clean(capsys, force=True)
+    assert _kept_stash(own, forced_too=False) in out
+    assert (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
+            f"-- fix that first, then re-run") in out
 
 
 # ---- the two ways on for a first run with files in its worktree ----
