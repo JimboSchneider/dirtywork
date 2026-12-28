@@ -40,7 +40,8 @@ def _export_first_prior(tmp_path):
 OCCUPIED = (f"{HEAD}, and the worktree may hold only a part of it. Either move everything except the .git file "
             "out of the worktree to a place you keep (do not delete it), run 'dirtywork runs export s1' and then "
             "resume; or, if you have checked that all of the work is in the worktree, remove the volume with "
-            "'docker volume rm dw-s1-work' and resume")
+            "'docker volume rm dw-s1-work' and then resume. If docker says that the volume is in use, first remove "
+            "the leftover container with 'docker rm -f dw-s1-export'")
 
 
 def _gone_later(later):

@@ -26,7 +26,8 @@ from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
-                     worktree_belongs_to_repo, worktree_state_and_later)
+                     worktree_belongs_to_repo, worktree_state_and_later,
+                     volume_in_use_note)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -890,7 +891,8 @@ def _export_locked(args, run_dir, data, progress) -> int:
         _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
         if any(kind == "skip-volume" for kind, _ in volume_log):
             print(f"warning: the work is exported, but docker volume {volume} could not be "
-                  f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
+                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}",
+                  file=sys.stderr)
     kept = stash_dir_for(worktree, args.slug)
     if kept.exists():
         print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "

@@ -1834,4 +1834,4 @@ def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch
     calls = _export_with_container_fake(monkeypatch, repo, leftover_present=False)
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert not [c for c in calls if c[:1] == ["rm"]]
-    assert "leftover" not in capsys.readouterr().err
+    assert "leftover export container" not in capsys.readouterr().err

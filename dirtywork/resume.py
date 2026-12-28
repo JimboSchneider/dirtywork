@@ -10,7 +10,7 @@ from pathlib import Path
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import iter_run_dirs, read_run_json
-from .sandbox import docker_cli, export
+from .sandbox import docker_args, docker_cli, export
 from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
@@ -40,13 +40,30 @@ def earlier_content_note(worktree: Path, slug: str) -> str:
     return f" Earlier content of the worktree is at {kept}." if kept.exists() else ""
 
 
+def volume_in_use_note(slug: str) -> str:
+    """Follows every advice to remove a run's volume by hand (no final period): an export that was
+    killed leaves its container behind, and docker does not remove a volume that a container uses."""
+    return (f"If docker says that the volume is in use, first remove the leftover container with "
+            f"'docker rm -f {docker_args.export_container_name(slug)}'")
+
+
+def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
+    """The two ways on for a first run with no finished export whose worktree holds files (no final
+    period). `then` is what follows either way, for a caller that has a further step."""
+    return (f"Either move everything except the .git file out of the worktree to a place you keep (do not "
+            f"delete it), run 'dirtywork runs export {slug}'{then}; or, if you have checked that all of the "
+            f"work is in the worktree, remove the volume with 'docker volume rm {volume}'{then}. "
+            f"{volume_in_use_note(slug)}")
+
+
 def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     """What is left to do when the work is in the worktree but the last steps did not finish.
     `volume` is None when the volume is meant to stay."""
     note = (f"the work of '{slug}' is exported into {worktree}, but the last steps did not finish. "
             f"If git status there looks wrong, run: git -C {worktree} read-tree HEAD.")
     if volume:
-        note += f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}."
+        note += (f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}. "
+                 f"{volume_in_use_note(slug)}.")
     return note + earlier_content_note(worktree, slug)
 
 
@@ -308,20 +325,24 @@ def _volume_refusal(prior: dict, state: str, later: str | None) -> str:
         return (f"{head}, and the files in the worktree may be the work of run {later}. Run {export_it} "
                 f"first: it says what to move out of the worktree")
     if state == "occupied":  # a first run: `runs export` does not accept a worktree with files in it
-        return (f"{head}, and the worktree may hold only a part of it. Either move everything except the .git "
-                f"file out of the worktree to a place you keep (do not delete it), run {export_it} and then "
-                f"resume; or, if you have checked that all of the work is in the worktree, remove the volume "
-                f"with 'docker volume rm {volume}' and resume")
+        return (f"{head}, and the worktree may hold only a part of it. "
+                f"{occupied_ways_on(slug, volume, ' and then resume')}")
     # prior: the export parks the present content in this folder, and the preflight refuses on it
     stash = stash_dir_for(Path(prior["worktree"]), slug)
     return (f"{head}. Run {export_it} first: it moves what is in the worktree now to {stash}. Then run "
             f"resume again: it says what to do with that folder")
 
 
+def _lost_volume_head(prior: dict) -> str:
+    """How the refusal and the notice for a run with no finished export and no volume begin."""
+    return (f"run {prior['slug']} has no finished export and its docker volume {prior['volume']} "
+            f"does not exist, so ")
+
+
 def _lost_volume_refusal(prior: dict, state: str) -> str:
     """Why a run with no finished export and no volume is not resumed (no later run came into it)."""
     slug = prior["slug"]
-    gone = f"run {slug} has no finished export and its docker volume {prior['volume']} does not exist, so "
+    gone = _lost_volume_head(prior)
     if state == "pristine":
         return (f"{gone}there is nothing to resume from: the worktree holds only its .git file. "
                 f"Start a new run instead")
@@ -352,9 +373,8 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> str 
     if exists:
         raise ResumeError(_volume_refusal(prior, state, later))
     if state == "later-run":  # nothing to export: go on from the files, as after a finished export
-        return (f"run {slug} has no finished export and its docker volume {volume} does not exist, so its "
-                f"work cannot be exported; going on from the files in the worktree, which may be the work "
-                f"of run {later}")
+        return (f"{_lost_volume_head(prior)}its work cannot be exported; going on from the files in the "
+                f"worktree, which may be the work of run {later}")
     if state == "occupied":
         return None
     raise ResumeError(_lost_volume_refusal(prior, state))
