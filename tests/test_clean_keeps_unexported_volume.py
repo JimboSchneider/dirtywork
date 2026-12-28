@@ -95,12 +95,20 @@ def _third(slug, status):
 
 
 SKIPS = "skips the check that keeps a volume with no finished export"
-DOES = f"{SKIPS}, and removes the worktree with any uncommitted changes in it"
+LOOK = ""
 
 
-def _kept_dir(run_dir, does=None):
+def _removes(wt):
+    return "removes the worktree with any uncommitted changes in it"
+
+
+def _does(wt):
+    return f"{SKIPS}, and {_removes(wt)}{LOOK}"
+
+
+def _kept_dir(run_dir, does):
     return (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
-            f"(--force {does or DOES})")
+            f"(--force {does})")
 
 
 def _old_kept_dir(run_dir):
@@ -117,7 +125,7 @@ def _check_kept(run_dir, wt, fake, capsys, rc, expected, does=None):
     out = capsys.readouterr().out.splitlines()
     assert expected in out
     assert any(line.startswith("kept-worktree: ") for line in out)
-    assert _kept_dir(run_dir, does) in out
+    assert _kept_dir(run_dir, does or _does(wt)) in out
     assert not any("re-run with --force" in line for line in out)
     assert _volume_rms(fake) == []
     assert wt.exists() and run_dir.exists()
@@ -255,7 +263,7 @@ def test_docker_down_on_an_unexported_run_prints_the_new_kept_run_dir_line(tmp_p
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert "skip-volume: 'dw-slug1-work': cannot inspect: Cannot connect to the Docker daemon" in out
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, _does(wt)) in out
     assert _old_kept_dir(run_dir) not in out
     assert rc == 1
 
@@ -269,7 +277,7 @@ def test_foreign_container_next_to_the_kept_volume_prints_the_new_line(tmp_path,
     out = capsys.readouterr().out.splitlines()
     assert "skip-container: 'dw-slug1': labels do not match this run -- never touching it" in out
     assert _first("slug1", "n/a") in out
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, _does(wt)) in out
     assert _old_kept_dir(run_dir) not in out
     assert rc == 1
 
@@ -281,7 +289,7 @@ def test_absent_volume_and_a_dirty_worktree_print_the_new_line(tmp_path, repo, m
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert f"skip-worktree: '{wt}': has uncommitted changes (pass --force to remove anyway)" in out
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, _does(wt)) in out
     assert _old_kept_dir(run_dir) not in out
     assert rc == 1
 
@@ -293,7 +301,7 @@ def test_exported_run_with_a_skip_prints_the_old_line(tmp_path, repo, monkeypatc
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert _old_kept_dir(run_dir) in out
-    assert _kept_dir(run_dir) not in out
+    assert not any("(--force " in line and "kept-run-dir" in line for line in out)
     assert rc == 1
 
 
@@ -303,7 +311,7 @@ def test_force_with_a_skip_prints_the_old_line(tmp_path, repo, monkeypatch, caps
     rc = runs.cmd_clean(_args("slug1", force=True))
     out = capsys.readouterr().out.splitlines()
     assert _old_kept_dir(run_dir) in out
-    assert _kept_dir(run_dir) not in out
+    assert not any("(--force " in line and "kept-run-dir" in line for line in out)
     assert rc == 1
 
 
@@ -326,13 +334,13 @@ def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
     if state == "stash-blocked":
         stash_dir_for(wt, "slug1").mkdir()
     rc = runs.cmd_clean(_args("slug1"))
-    does = DOES
+    does = _does(wt)
     if state in ("occupied-resumed", "missing", "none"):
         does = SKIPS
     if state == "stash-blocked":
-        does = (f"{SKIPS}, removes the worktree with any uncommitted changes in it, and deletes "
-                f"{stash_dir_for(wt, 'slug1')} beside the worktree (look at it or move it first: it can hold "
-                f"the only copy of a run's work)")
+        does = (f"{SKIPS}, {_removes(wt)}, and deletes {stash_dir_for(wt, 'slug1')} beside the "
+                f"worktree (look at it or "
+                f"move it first: it can hold the only copy of a run's work)")
     assert capsys.readouterr().out.splitlines() == [_dead(text("slug1", "n/a"), does)]
     assert fake.calls == [] and run_dir.exists()
     assert rc == 1

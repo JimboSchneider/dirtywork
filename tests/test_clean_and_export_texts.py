@@ -3,6 +3,7 @@ says what --force does, the stash folders `runs clean` takes, and the two ways o
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 
@@ -13,7 +14,7 @@ from tests.test_clean_keeps_unexported_volume import _args, _setup
 from tests.test_export_finishes_interrupted_resume import _exporting, _prior
 from tests.test_export_lock_and_index import _env
 from tests.test_resume_refuses_unexported_run import _resume_through_main
-from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
+from tests.test_runs import FakeCaptured, _export_args, _git, repo  # noqa: F401
 
 
 def in_use(slug="slug1"):
