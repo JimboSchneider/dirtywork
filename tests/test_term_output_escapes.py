@@ -653,6 +653,67 @@ def test_resume_of_a_repo_that_is_gone_refuses_on_one_line(tmp_path, monkeypatch
     _assert_lines(capsys.readouterr().err, "error: ")
 
 
+def test_model_refusal_is_one_line(monkeypatch, capsys):
+    class P(DictProvider):
+        def list_models(self):
+            return ["ok"]
+    patch_provider(monkeypatch, m, lambda base_url=None: P(base_url))
+    args = argparse.Namespace(base_url="http://x/v1", provider="openai", model=WITH_NEWLINE)
+    assert _main_refuses(lambda: m._preflight_llm(args)) == 2
+    _assert_lines(capsys.readouterr().err, "error: model 'x\\n")
+
+
+def _image_error(text):
+    error = m.DockerError(text)
+    error.preflight_step = "image"
+    return error
+
+
+# The preflight error -> how the line with its hint begins.
+PREFLIGHT_ERRORS = {
+    "daemon": (m.DockerError(WITH_NEWLINE), "Docker is the default sandbox"),
+    "image": (_image_error(WITH_NEWLINE), "Build or pull "),
+    "workspace": (WorkspaceError(WITH_NEWLINE), "Check that "),
+}
+
+
+@pytest.mark.parametrize("case", PREFLIGHT_ERRORS)
+def test_docker_preflight_refusal_is_the_error_and_its_hint(case, tmp_path, monkeypatch, capsys):
+    error, hint = PREFLIGHT_ERRORS[case]
+    monkeypatch.setattr(m, "_docker_preflight", _raises(error))
+    assert _main_refuses(lambda: m._docker_preflight_or_fail(tmp_path, "img")) == 2
+    err = capsys.readouterr().err
+    _assert_spelled(err)
+    assert err.startswith("error: x\\n") and err.count("\n") == 2, err
+    assert err.split("\n")[1].startswith(hint), err
+
+
+@pytest.mark.parametrize("make", [m.DockerError, _image_error], ids=["daemon", "image"])
+def test_the_line_feed_that_ends_dockers_text_is_not_shown(make, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(m, "_docker_preflight", _raises(make("docker version failed: is it running?\n")))
+    assert _main_refuses(lambda: m._docker_preflight_or_fail(tmp_path, "img")) == 2
+    first, hint, end = capsys.readouterr().err.split("\n")
+    assert first == "error: docker version failed: is it running?" and hint and not end
+
+
+def test_the_transcript_and_worktree_lines_are_one_line_each(tmp_path, monkeypatch, capsys):
+    folder = tmp_path / WITH_NEWLINE
+    folder.mkdir()
+    repo = _docker_run(folder, monkeypatch)
+    m.main(["run", "--repo", str(repo), "some task"])
+    err = capsys.readouterr().err
+    assert not RAW.search(err)
+    for start in ("transcript: ", "worktree:   "):
+        line, = [ln for ln in err.split("\n") if ln.startswith(start)]
+        assert "\\u202e" in line and ("s-task" in line or "some-task" in line), line
+
+
+def test_the_context_window_warning_is_one_line(monkeypatch, capsys):
+    monkeypatch.delenv("DIRTYWORK_CONTEXT_WINDOW", raising=False)
+    m._resolve_context_window(argparse.Namespace(model=WITH_NEWLINE, context_window=None, max_tokens=1))
+    _assert_lines(capsys.readouterr().err, "warning: no known context window for 'x\\n")
+
+
 @pytest.mark.parametrize("command", ["runs snapshot", "run --branch-from"])
 def test_a_failed_snapshot_is_one_line(command, tmp_path, monkeypatch, capsys):
     _resumable(tmp_path, monkeypatch)
@@ -660,6 +721,13 @@ def test_a_failed_snapshot_is_one_line(command, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(module, "snapshot_worktree", _raises(WorkspaceError(WITH_NEWLINE)))
     monkeypatch.setattr(m, "host_worktree_dirty", lambda w: True)
     assert COMMANDS[command]("s1") == 2
+    _assert_lines(capsys.readouterr().err, "error: x\\n")
+
+
+def test_a_worktree_that_cannot_be_created_is_one_line(tmp_path, monkeypatch, capsys):
+    repo = _docker_run(tmp_path, monkeypatch)
+    monkeypatch.setattr(m, "create_worktree", _raises(WorkspaceError(WITH_NEWLINE)))
+    assert m.main(["run", "--repo", str(repo), "--context-window", "32768", "some task"]) == 2
     _assert_lines(capsys.readouterr().err, "error: x\\n")
 
 

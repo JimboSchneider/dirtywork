@@ -247,6 +247,11 @@ def _refusal(message: str) -> PreflightFailure:
     return PreflightFailure(safe_line(message))
 
 
+def _refusal_with_hint(message: str, hint: str) -> PreflightFailure:
+    """The error on one line and our advice on the next: the text in `message` cannot add a line."""
+    return PreflightFailure(f"{safe_line(message.strip())}\n{hint}")
+
+
 def _preflight_llm(args):
     """Resolve --base-url against the chosen provider's default (recorded on
     args so run_start/run.json report the endpoint actually used), then prove
@@ -257,13 +262,12 @@ def _preflight_llm(args):
     try:
         models = provider.list_models()
     except LLMError as e:
-        raise PreflightFailure(f"{safe_line(str(e))}\n{_ENDPOINT_HINTS.get(args.provider, '')}")
+        raise _refusal_with_hint(str(e), _ENDPOINT_HINTS.get(args.provider, ''))
     if args.model not in models:
         hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
             "{model}", args.model)
         absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
-        raise PreflightFailure(
-            f"model '{args.model}' {absent} (loaded: {safe_line(', '.join(models)) or 'none'}). {hint}")
+        raise _refusal(f"model '{args.model}' {absent} (loaded: {', '.join(models) or 'none'}). {hint}")
     return provider
 
 
@@ -278,8 +282,8 @@ def _resolve_context_window(args, provider=None) -> tuple:
     except ValueError as e:
         raise PreflightFailure(str(e))
     if source == "default":
-        print(f"warning: no known context window for '{args.model}'; assuming {window} tokens "
-              f"(set --context-window or DIRTYWORK_CONTEXT_WINDOW)", file=sys.stderr)
+        tell(f"warning: no known context window for '{args.model}'; assuming {window} tokens "
+             f"(set --context-window or DIRTYWORK_CONTEXT_WINDOW)")
     # Spec §1.4: prompt and reply share the window, so a cap at or above it
     # leaves no room for a prompt at all. Refused here, after the warning, so
     # an operator with an unknown model still sees which window was assumed.
@@ -466,17 +470,16 @@ def _docker_preflight_or_fail(repo: Path, image: str):
         return _docker_preflight(repo, image)
     except DockerError as e:
         if getattr(e, "preflight_step", "daemon") == "daemon":
-            raise PreflightFailure(
-                f"{e}\nDocker is the default sandbox since 0.4. Start Docker Desktop / "
-                f"dockerd, or pass --sandbox none to run unsandboxed on the host.")
-        raise PreflightFailure(
-            f"{e}\nBuild or pull the worker image (see docker/README.md) or pass "
-            f"--image <ref> to use a different one, or --sandbox none to run "
-            f"unsandboxed on the host.")
+            raise _refusal_with_hint(
+                str(e), "Docker is the default sandbox since 0.4. Start Docker Desktop / dockerd, "
+                        "or pass --sandbox none to run unsandboxed on the host.")
+        raise _refusal_with_hint(
+            str(e), "Build or pull the worker image (see docker/README.md) or pass --image <ref> to "
+                    "use a different one, or --sandbox none to run unsandboxed on the host.")
     except WorkspaceError as e:
-        raise PreflightFailure(
-            f"{e}\nCheck that the repository's git object store is valid, or pass "
-            f"--sandbox none to run unsandboxed on the host.")
+        raise _refusal_with_hint(
+            str(e), "Check that the repository's git object store is valid, or pass "
+                    "--sandbox none to run unsandboxed on the host.")
 
 
 def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
@@ -966,8 +969,8 @@ def _execute(ctx: RunContext, args, client) -> int:
         _err(str(e))
         return 2
     transcript_path = run_dir / "transcript.jsonl"
-    print(f"transcript: {transcript_path}", file=sys.stderr)
-    print(f"worktree:   {ctx.worktree}", file=sys.stderr)
+    tell(f"transcript: {transcript_path}")
+    tell(f"worktree:   {ctx.worktree}")
 
     _write_run_json_start(run_dir, ctx, args)
     if ctx.prior_run_dir is not None:
