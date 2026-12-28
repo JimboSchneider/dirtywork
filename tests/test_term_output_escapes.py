@@ -336,6 +336,15 @@ def test_an_unreadable_run_record_is_spelled_out_on_one_line(command, tmp_path, 
     _assert_lines(capsys.readouterr().err, "error: cannot read ")
 
 
+def test_resume_names_a_later_run_on_one_line(tmp_path, monkeypatch, capsys):
+    worktree = _resumable(tmp_path, monkeypatch, volume="v")
+    (worktree / "file.txt").write_text("work")
+    _later_run(tmp_path, worktree, WITH_NEWLINE)
+    monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: True)
+    assert COMMANDS["resume"]("s1") == 2
+    _assert_lines(capsys.readouterr().err, "error: run s1 has no finished export: ")
+
+
 @pytest.mark.parametrize("exported", [False, True])
 def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, tmp_path, capsys):
     sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
@@ -576,6 +585,72 @@ def test_branch_from_snapshot_line_spells_out_the_branch(tmp_path, monkeypatch, 
 def test_docker_warning_is_spelled_out_on_one_line(capsys):
     docker_cli._warn(WITH_NEWLINE + " is a locally built image")
     _assert_lines(capsys.readouterr().err, "warning: x\\n")
+
+
+def _resume(tmp_path, monkeypatch, *, files=False, later=False, volume_exists=None, args=None, **record):
+    """`resume s1` up to its own refusals, for a run whose run.json holds `record`."""
+    worktree = _resumable(tmp_path, monkeypatch, **record)
+    if files:
+        (worktree / "file.txt").write_text("work")
+    if later:
+        _later_run(tmp_path, worktree, "z" + WITH_NEWLINE)    # not the slug of the run itself
+    if volume_exists is not None:
+        monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: volume_exists)
+    return _main_refuses(lambda: m._load_resume_target(
+        argparse.Namespace(run="s1", **(args or {}))))
+
+
+_UNEXPORTED = {"slug": WITH_NEWLINE, "volume": WITH_NEWLINE}
+
+# A run with no finished export -> the arguments of _resume, and words only that refusal says.
+UNEXPORTED_RESUMES = {
+    "volume, empty worktree": ({"volume_exists": True}, "not in the worktree"),
+    "volume, later run": ({"volume_exists": True, "files": True, "later": True}, "may hold the work of run z"),
+    "volume, first run with files": ({"volume_exists": True, "files": True}, "may hold only a part"),
+    "volume, resumed run with files": (
+        {"volume_exists": True, "files": True, "resumed_from": "s0"}, "it moves what is in the worktree"),
+    "no volume, empty worktree": ({"volume_exists": False}, "nothing to resume from"),
+    "no volume, resumed run with files": (
+        {"volume_exists": False, "files": True, "resumed_from": WITH_NEWLINE}, "it cannot be exported"),
+}
+
+
+@pytest.mark.parametrize("case", UNEXPORTED_RESUMES)
+def test_resume_of_an_unexported_run_refuses_on_one_line(case, tmp_path, monkeypatch, capsys):
+    arguments, words = UNEXPORTED_RESUMES[case]
+    assert _resume(tmp_path, monkeypatch, **_UNEXPORTED, **arguments) == 2
+    err = capsys.readouterr().err
+    _assert_lines(err, "error: run x\\n")
+    assert words in err
+
+
+def test_resume_warning_and_provider_refusal_are_one_line_each(tmp_path, monkeypatch, capsys):
+    assert _resume(tmp_path, monkeypatch, **_UNEXPORTED, volume_exists=False, files=True, later=True,
+                   args={"provider": "ollama"}) == 2
+    _assert_lines(capsys.readouterr().err, "warning: run x\\n", "error: run x\\n")
+
+
+@pytest.mark.parametrize("status", ["completed", "unchanged"])
+def test_resume_feedback_refusal_is_one_line(status, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(m, "_load_feedback", lambda args: None)
+    args = {name: None for name in ("tmp_size", "gitdir_size", "home_size", "allow_commit", "max_tokens")}
+    args.update(provider=None, model="m", image="i")
+    assert _resume(tmp_path, monkeypatch, slug=WITH_NEWLINE, status=status, args=args) == 2
+    _assert_lines(capsys.readouterr().err, "error: run 'x\\n")
+
+
+def test_resume_base_commit_refusal_is_one_line(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(m, "commit_exists", lambda *a: False)
+    prior = {"repo": str(tmp_path / WITH_NEWLINE), "base_commit": WITH_NEWLINE}
+    assert _main_refuses(lambda: m._workspace_resume(argparse.Namespace(), prior, 1, "x")) == 2
+    _assert_lines(capsys.readouterr().err, "error: base commit x\\n")
+
+
+def test_resume_of_a_repo_that_is_gone_refuses_on_one_line(tmp_path, monkeypatch, capsys):
+    _resumable(tmp_path, monkeypatch, repo=str(tmp_path / WITH_NEWLINE))
+    monkeypatch.setattr(m, "check_resumable", lambda prior: None)
+    assert m.main(["resume", "s1"]) == 2
+    _assert_lines(capsys.readouterr().err, "error: ")
 
 
 @pytest.mark.parametrize("command", ["runs snapshot", "run --branch-from"])

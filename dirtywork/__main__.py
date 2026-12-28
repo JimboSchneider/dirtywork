@@ -854,7 +854,7 @@ def _load_resume_target(args) -> dict:
         # run, so the run is not portable between the two. Anyone who reached
         # Ollama before 0.10 with `--provider openai --base-url …:11434/v1`
         # keeps resuming exactly that way.
-        raise PreflightFailure(
+        raise _refusal(
             f"run {prior['slug']} used provider '{prior_provider}'; resume it with that "
             f"provider (drop --provider {args.provider}) or start a new run")
     if args.model is None:
@@ -918,11 +918,11 @@ def _load_resume_target(args) -> dict:
     # switch) keep their own messages when they apply too.
     args.feedback_text = _load_feedback(args)
     if prior.get("status") == "completed" and not args.feedback_text:
-        raise PreflightFailure(
+        raise _refusal(
             f"run '{prior['slug']}' ended 'completed'; pass --feedback to continue it "
             f"with new instructions")
     if prior.get("status") == "unchanged" and not args.feedback_text:
-        raise PreflightFailure(
+        raise _refusal(
             f"run '{prior['slug']}' ended 'unchanged' (the worker changed nothing); pass --feedback to tell it what to change")
     return prior
 
@@ -931,7 +931,7 @@ def _workspace_resume(args, prior: dict, context_window: int,
                       context_window_source: str) -> RunContext:
     repo = Path(prior["repo"]).expanduser().resolve()
     if not commit_exists(repo, prior["base_commit"]):
-        raise PreflightFailure(f"base commit {prior['base_commit']} no longer exists in {repo}")
+        raise _refusal(f"base commit {prior['base_commit']} no longer exists in {repo}")
     image_ref, image_digest, image_pinned = None, None, False
     if args.sandbox == "docker":
         image_ref, image_digest, image_pinned = _docker_preflight_or_fail(repo, args.image)
@@ -1446,7 +1446,10 @@ def _run_or_resume(args) -> int:
         prior = _load_resume_target(args) if args.cmd == "resume" else None
         repo = Path(prior["repo"]) if prior else args.repo
         repo = repo.expanduser().resolve()
-        preflight_repo(repo)
+        try:
+            preflight_repo(repo)
+        except WorkspaceError as e:
+            raise _refusal(str(e))      # on a resume the path comes from run.json
         _resolve_allow_commit(args)
         client = _preflight_llm(args)
         context_window, window_source = _resolve_context_window(args, client)
