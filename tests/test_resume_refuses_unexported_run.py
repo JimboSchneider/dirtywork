@@ -20,8 +20,6 @@ from tests.test_resume import _prior as _base_prior
 from tests.test_runs import FakeCaptured, _docker_run_json, _export_args, repo  # noqa: F401
 
 DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
-
-
 HEAD = "run s1 has no finished export: its work may still be in docker volume dw-s1-work"
 EXPORT_FIRST = f"{HEAD}, not in the worktree. Run 'dirtywork runs export s1' first, then resume"
 NO_DOCKER = ("run s1 has no finished export, and docker cannot be asked whether its volume dw-s1-work "
@@ -43,6 +41,11 @@ OCCUPIED = (f"{HEAD}, and the worktree may hold only a part of it. Either move e
             "out of the worktree to a place you keep (do not delete it), run 'dirtywork runs export s1' and then "
             "resume; or, if you have checked that all of the work is in the worktree, remove the volume with "
             "'docker volume rm dw-s1-work' and resume")
+
+
+def _gone_later(later):
+    return ("run s1 has no finished export and its docker volume dw-s1-work does not exist, so its work cannot "
+            f"be exported; going on from the files in the worktree, which may be the work of run {later}")
 
 
 def _export_first_later(later):
@@ -241,9 +244,9 @@ def test_a_later_run_in_the_worktree(tmp_path, monkeypatch, own, others, later):
     assert _refusal(prior) == _export_first_later(later)
     _docker(monkeypatch, _fail(b"[]\n" + DOWN.encode()))
     assert _refusal(prior) == NO_DOCKER.replace("docker is asleep", DOWN)
-    # Without a volume there is nothing to export: the resume goes on from the files that are there.
+    # Without a volume there is nothing to export: the resume goes on from the files that are there, and says so.
     _docker(monkeypatch, _fail(REAL_ABSENT))
-    assert check_resumable(prior) is None
+    assert check_resumable(prior) == _gone_later(later)
 
 
 def _real_worktree(repo, slug):
@@ -305,6 +308,29 @@ def test_following_the_advice_after_a_later_run_ends_with_both_copies_kept(tmp_p
     assert (tmp_path / "kept" / "later.txt").exists() and (wt / "new.txt").read_text() == "exported"
 
 
+def _resume_through_main(tmp_path, monkeypatch, capsys):
+    """`dirtywork resume slug1` up to the model server, which is not reached: what stderr says."""
+    def far_enough(args):
+        raise main.PreflightFailure("far enough")
+    monkeypatch.setattr(main, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(main, "_preflight_llm", far_enough)
+    assert main.main(["resume", "slug1"]) == 2
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize("own", [{}, {"resumed_from": "slug0"}], ids=["first-run", "resume"])
+def test_export_first_then_resume_is_true_for_a_run_left_running(tmp_path, repo, monkeypatch, capsys, own):
+    wt, run_dir, reload, calls = _export_then_reload(tmp_path, repo, monkeypatch, **own)
+    rundir.update_run_json(run_dir, lambda data: {**data, "status": "running", "host_pid": 999999})
+    assert "Run 'dirtywork runs export slug1' first" in _resume_through_main(tmp_path, monkeypatch, capsys)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    if own:  # the second step of the advice for a resume: the stash
+        stash_dir_for(wt, "slug1").rename(tmp_path / "kept")
+    capsys.readouterr()
+    assert reload()["status"] == "interrupted"
+    assert _resume_through_main(tmp_path, monkeypatch, capsys) == "error: far enough\n"
+
+
 def test_following_the_advice_for_a_first_run_with_a_part_of_the_work(tmp_path, repo, monkeypatch):
     wt, run_dir, reload, calls = _export_then_reload(tmp_path, repo, monkeypatch)
     (wt / "part.txt").write_text("a cut-off export")
@@ -314,6 +340,16 @@ def test_following_the_advice_for_a_first_run_with_a_part_of_the_work(tmp_path, 
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert check_resumable(reload()) is None
     assert (tmp_path / "kept" / "part.txt").exists() and (wt / "new.txt").read_text() == "exported"
+
+
+def test_main_prints_the_notice_when_it_goes_on_from_a_later_runs_files(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, reload, calls = _export_then_reload(
+        tmp_path, repo, monkeypatch, resumed_by="slug2", volume_reply=FakeCaptured(1, REAL_ABSENT))
+    (wt / "later.txt").write_text("later run")
+    notice = ("warning: run slug1 has no finished export and its docker volume dw-slug1-work does not exist, so "
+              "its work cannot be exported; going on from the files in the worktree, which may be the work of "
+              "run slug2\n")
+    assert _resume_through_main(tmp_path, monkeypatch, capsys) == notice + "error: far enough\n"
 
 
 def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):
@@ -326,7 +362,8 @@ def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):
     with pytest.raises(ResumeError) as e:
         check_resumable(reload())
     assert "resume run slug0, which slug1 was resumed from" in str(e.value)
-    assert check_resumable(load_prior_run(slug0)) is None  # and not "resume slug1 instead"
+    notice = check_resumable(load_prior_run(slug0))  # accepted, and not "resume slug1 instead"
+    assert notice.endswith("going on from the files in the worktree, which may be the work of run slug1")
     assert str(e.value).endswith("or start a new run with --branch-from @slug1")
     monkeypatch.setattr(main, "RUNS_DIR", tmp_path / "runs")
     assert main._resolve_branch_from(SimpleNamespace(branch_from="@slug1")) == ("dirtywork/slug1", "slug1")

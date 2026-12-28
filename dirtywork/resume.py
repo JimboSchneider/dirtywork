@@ -331,13 +331,14 @@ def _lost_volume_refusal(prior: dict, state: str) -> str:
             f"start a new run with --branch-from @{slug}")
 
 
-def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None:
+def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> str | None:
     """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export is not
     resumed while its volume exists; without the volume it is resumed only from files that a first run
-    or a later run left in the worktree. `volume_exists` is for tests."""
+    or a later run left in the worktree. Returns a line to show the user when those files may be another
+    run's work, else None. `volume_exists` is for tests."""
     preflight_run_worktree(prior, alive=alive)
     if not no_finished_export(prior):
-        return
+        return None
     slug, volume = prior["slug"], prior["volume"]
     try:
         state, later = worktree_state_and_later(Path(prior["run_dir"]).parent, prior, slug)
@@ -351,9 +352,11 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None
     if exists:
         raise ResumeError(_volume_refusal(prior, state, later))
     if state == "later-run":  # nothing to export: go on from the files, as after a finished export
-        return
+        return (f"run {slug} has no finished export and its docker volume {volume} does not exist, so its "
+                f"work cannot be exported; going on from the files in the worktree, which may be the work "
+                f"of run {later}")
     if state == "occupied":
-        return
+        return None
     raise ResumeError(_lost_volume_refusal(prior, state))
 
 
