@@ -297,50 +297,64 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
         raise ResumeError(_stash_refusal(prior, stashes, gerund))
 
 
-def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None:
-    """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export
-    is left to `runs export` in the states that command accepts, and while its volume exists also
-    when a later run came into the worktree; `volume_exists` is for tests."""
-    preflight_run_worktree(prior, alive=alive)
-    volume = prior.get("volume")
-    if not volume or prior.get("export_status") == "ok":
-        return
+def _volume_refusal(prior: dict, state: str, later: str | None) -> str:
+    """Why a run with no finished export is not resumed while its volume exists, and how to go on."""
+    slug, volume = prior["slug"], prior["volume"]
+    head = f"run {slug} has no finished export: its work may still be in docker volume {volume}"
+    export_it = f"'dirtywork runs export {slug}'"
+    if state == "pristine":
+        return f"{head}, not in the worktree. Run {export_it} first, then resume"
+    if state == "later-run":
+        return (f"{head}, and the files in the worktree may be the work of run {later}. Run {export_it} "
+                f"first: it says what to move out of the worktree")
+    if state == "occupied":  # a first run: `runs export` does not accept a worktree with files in it
+        return (f"{head}, and the worktree may hold only a part of it. Either move everything except the .git "
+                f"file out of the worktree to a place you keep (do not delete it), run {export_it} and then "
+                f"resume; or, if you have checked that all of the work is in the worktree, remove the volume "
+                f"with 'docker volume rm {volume}' and resume")
+    # prior: the export parks the present content in this folder, and the preflight refuses on it
+    stash = stash_dir_for(Path(prior["worktree"]), slug)
+    return (f"{head}. Run {export_it} first: it moves what is in the worktree now to {stash}. Then run "
+            f"resume again: it says what to do with that folder")
+
+
+def _lost_volume_refusal(prior: dict, state: str) -> str:
+    """Why a run with no finished export and no volume is not resumed (no later run came into it)."""
     slug = prior["slug"]
+    gone = f"run {slug} has no finished export and its docker volume {prior['volume']} does not exist, so "
+    if state == "pristine":
+        return (f"{gone}there is nothing to resume from: the worktree holds only its .git file. "
+                f"Start a new run instead")
+    return (f"{gone}it cannot be exported. Do not delete what is in worktree {prior['worktree']}: "
+            f"it may be the only full copy of a run's work. To go on from it, resume run "
+            f"{prior['resumed_from']}, which {slug} was resumed from, if that run still exists, or "
+            f"start a new run with --branch-from @{slug}")
+
+
+def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None:
+    """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export is not
+    resumed while its volume exists; without the volume it is resumed only from files that a first run
+    or a later run left in the worktree. `volume_exists` is for tests."""
+    preflight_run_worktree(prior, alive=alive)
+    if not no_finished_export(prior):
+        return
+    slug, volume = prior["slug"], prior["volume"]
     try:
-        later = later_run_in_worktree(Path(prior["run_dir"]).parent, prior, slug)
-        state = export_worktree_state(prior, slug, later)
+        state, later = worktree_state_and_later(Path(prior["run_dir"]).parent, prior, slug)
     except OSError as e:
         raise ResumeError(f"cannot check worktree {prior['worktree']}: {e}")
-    if state not in (*EXPORT_ACCEPTS, "later-run"):
-        return
     try:
         exists = (volume_exists or docker_cli.volume_exists)(volume)
     except Exception as e:
         raise ResumeError(f"run {slug} has no finished export, and docker cannot be asked whether its "
                           f"volume {volume} still exists ({e}). Try again when docker answers")
     if exists:
-        head = f"run {slug} has no finished export: its work may still be in docker volume {volume}"
-        first = f"Run 'dirtywork runs export {slug}' first"
-        if state == "pristine":
-            raise ResumeError(f"{head}, not in the worktree. {first}, then resume")
-        if state == "later-run":
-            raise ResumeError(f"{head}, and the files in the worktree may be the work of run {later}. "
-                              f"{first}: it says what to move out of the worktree")
-        # prior: the export parks the present content in this folder, and the preflight refuses on it
-        stash = stash_dir_for(Path(prior["worktree"]), slug)
-        raise ResumeError(f"{head}. {first}: it moves what is in the worktree now to {stash}. Compare "
-                          f"that folder with the export, then move it to a place you keep, outside "
-                          f"{stash.parent}, before you resume")
-    if state == "later-run":
-        return  # nothing to export: go on from the later run's files, as after a finished export
-    gone = f"run {slug} has no finished export and its docker volume {volume} does not exist, so "
-    if state == "pristine":
-        raise ResumeError(f"{gone}there is nothing to resume from: the worktree holds only its .git "
-                          f"file. Start a new run instead")
-    raise ResumeError(f"{gone}it cannot be exported. Do not delete what is in worktree {prior['worktree']}: "
-                      f"it may be the only full copy of a run's work. To go on from it, resume run "
-                      f"{prior['resumed_from']}, which {slug} was resumed from, if that run still exists, or "
-                      f"start a new run with --branch-from @{slug}")
+        raise ResumeError(_volume_refusal(prior, state, later))
+    if state == "later-run":  # nothing to export: go on from the files, as after a finished export
+        return
+    if state == "occupied":
+        return
+    raise ResumeError(_lost_volume_refusal(prior, state))
 
 
 def _render_event(event: dict) -> str | None:

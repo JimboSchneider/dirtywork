@@ -36,8 +36,13 @@ STATUSES = ["n/a", "", "export_failed: too many files", None]
 
 def _export_first_prior(tmp_path):
     return (f"{HEAD}. Run 'dirtywork runs export s1' first: it moves what is in the worktree now to "
-            f"{stash_dir_for(tmp_path / 'wt', 's1')}. Compare that folder with the export, then move it to a "
-            f"place you keep, outside {tmp_path}, before you resume")
+            f"{stash_dir_for(tmp_path / 'wt', 's1')}. Then run resume again: it says what to do with that folder")
+
+
+OCCUPIED = (f"{HEAD}, and the worktree may hold only a part of it. Either move everything except the .git file "
+            "out of the worktree to a place you keep (do not delete it), run 'dirtywork runs export s1' and then "
+            "resume; or, if you have checked that all of the work is in the worktree, remove the volume with "
+            "'docker volume rm dw-s1-work' and resume")
 
 
 def _export_first_later(later):
@@ -140,12 +145,32 @@ def test_an_unreadable_worktree_is_a_resume_error(tmp_path, monkeypatch):
             assert _refusal(_prior(tmp_path)) == f"cannot check worktree {tmp_path / 'wt'}: denied"
 
 
-def test_late_window_is_accepted_and_docker_is_not_asked(tmp_path, monkeypatch):
-    fake = _docker(monkeypatch)
+def test_a_first_run_with_files_and_a_live_volume_is_refused(tmp_path, monkeypatch):
+    _docker(monkeypatch)
+    prior = _prior(tmp_path)
+    _fill(tmp_path)
+    assert _refusal(prior) == OCCUPIED
+
+
+def test_a_first_run_with_files_and_no_volume_is_accepted_without_a_notice(tmp_path, monkeypatch):
+    _docker(monkeypatch, _fail(REAL_ABSENT))
     prior = _prior(tmp_path)
     _fill(tmp_path)
     assert check_resumable(prior) is None
-    assert fake.calls == []
+
+
+def test_a_first_run_with_files_is_refused_when_docker_does_not_answer(tmp_path, monkeypatch):
+    _docker(monkeypatch, _fail(b"[]\n" + DOWN.encode()))
+    prior = _prior(tmp_path)
+    _fill(tmp_path)
+    assert _refusal(prior) == NO_DOCKER.replace("docker is asleep", DOWN)
+
+
+def test_a_missing_docker_program_is_a_resume_error(tmp_path, monkeypatch):
+    def nobin(argv, **kw):
+        raise FileNotFoundError("no docker program")
+    monkeypatch.setattr(docker_cli, "run", nobin)
+    assert _refusal(_prior(tmp_path)) == NO_DOCKER.replace("docker is asleep", "no docker program")
 
 
 @pytest.mark.parametrize("over", [{"export_status": "ok"}, {"volume": None, "sandbox": "none"},
@@ -257,9 +282,8 @@ def test_following_the_advice_for_a_resume_ends_with_both_copies_kept(tmp_path, 
     stash, kept = stash_dir_for(wt, "slug1"), tmp_path / "kept"
     with pytest.raises(ResumeError) as e:
         check_resumable(reload())
-    assert str(e.value).endswith(f"it moves what is in the worktree now to {stash}. Compare that folder with "
-                                 f"the export, then move it to a place you keep, outside {wt.parent}, before "
-                                 f"you resume")
+    assert str(e.value).endswith(f"it moves what is in the worktree now to {stash}. Then run resume again: "
+                                 f"it says what to do with that folder")
     assert runs.cmd_export(_export_args("slug1")) == 0
     with pytest.raises(ResumeError, match="pre-resume stash with earlier content"):
         check_resumable(reload())
@@ -279,6 +303,17 @@ def test_following_the_advice_after_a_later_run_ends_with_both_copies_kept(tmp_p
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert check_resumable(reload()) is None
     assert (tmp_path / "kept" / "later.txt").exists() and (wt / "new.txt").read_text() == "exported"
+
+
+def test_following_the_advice_for_a_first_run_with_a_part_of_the_work(tmp_path, repo, monkeypatch):
+    wt, run_dir, reload, calls = _export_then_reload(tmp_path, repo, monkeypatch)
+    (wt / "part.txt").write_text("a cut-off export")
+    with pytest.raises(ResumeError, match="may hold only a part of it"):
+        check_resumable(reload())
+    _move_out(wt, tmp_path / "kept")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert check_resumable(reload()) is None
+    assert (tmp_path / "kept" / "part.txt").exists() and (wt / "new.txt").read_text() == "exported"
 
 
 def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):
