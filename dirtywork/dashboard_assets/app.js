@@ -376,9 +376,14 @@
       if ($('review-note').value) $('review-note-details').open = true;
     }
     set('review-controls-state', settled ? 'Review saved' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : run.review_in_progress ? `${duration(run.review_elapsed_s)} · Timer running` : 'Start review to begin timing');
-    const feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
-    const message = feedback?.message || '';
-    if ($('review-feedback').textContent !== message) set('review-feedback', message);
+    let feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
+    if (settled && feedback?.error) {
+      // "Not confirmed" is out of date: either this decision was saved, or another one stands.
+      // An empty note leaves a note recorded earlier in place.
+      const saved = run.verdict === feedback.action && (!feedback.note || run.note === feedback.note);
+      feedback = saved ? null : {message: 'This run already has a verdict.', error: true};
+    }
+    set('review-feedback', feedback?.message);
     $('review-feedback').classList.toggle('review-error', Boolean(feedback?.error));
   }
   $('review-note').addEventListener('input', () => {
@@ -407,7 +412,8 @@
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
-      state.reviewFeedback = {slug, message: presentation.sentences(error.message, 'Refresh to check the saved state before retrying.'), error: true};
+      state.reviewFeedback = {slug, action, note, message: presentation.sentences(error.message, 'Not confirmed.',
+        note && 'Your note is still here.', 'The page checks again by itself; look at the status before you try again.'), error: true};
     } finally {
       state.reviewBusy = false;
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }

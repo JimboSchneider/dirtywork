@@ -603,6 +603,26 @@ test('a decision that was saved despite a failed request replaces and drops the 
   assert.equal(store.entries.has(draftKey), false);
 });
 
+test('a failed save keeps the note and says it is not confirmed', async () => {
+  const store = sessionStore();
+  const ui = taskTypeHarness(async () => { throw new Error('signal timed out'); }, undefined, store);
+  ui.renderReviewControls(reviewable(ui));
+  typeNote(ui, 'My findings');
+  await ui.performReview('reject');
+  assert.equal(store.entries.get(draftKey), 'My findings');
+  assert.equal(ui.nodes['review-note'].value, 'My findings');
+  assert.equal(ui.nodes['review-feedback'].textContent, 'signal timed out. Not confirmed. Your note is still here. '
+    + 'The page checks again by itself; look at the status before you try again.');
+});
+
+test('a failed save without a note does not speak of one', async () => {
+  const ui = taskTypeHarness(async () => { throw new Error('signal timed out'); });
+  ui.renderReviewControls(reviewable(ui));
+  await ui.performReview('accept');
+  assert.equal(ui.nodes['review-feedback'].textContent, 'signal timed out. Not confirmed. '
+    + 'The page checks again by itself; look at the status before you try again.');
+});
+
 test('review notes still work when browser storage throws', () => {
   const fail = () => { throw new Error('storage is blocked'); };
   const ui = taskTypeHarness(undefined, undefined, {getItem: fail, setItem: fail, removeItem: fail});
@@ -623,6 +643,26 @@ test('a restored note opens its section, so it is not sent unseen', () => {
   assert.ok(!ui.nodes['review-note-details'].open);
   ui.renderReviewControls(run);
   assert.equal(ui.nodes['review-note-details'].open, true);
+});
+
+test('a failed save stops saying so once the run shows a verdict', async () => {
+  const elsewhere = 'This run already has a verdict.';
+  for (const [action, typed, saved, expected] of [
+    ['accept', 'My findings', {verdict: 'accept', note: 'My findings'}, ''],
+    ['reject', '', {verdict: 'reject', note: 'Recorded earlier'}, ''],
+    ['accept', 'My findings', {verdict: 'reject', note: 'Other window'}, elsewhere],
+    ['accept', 'My findings', {verdict: 'accept', note: 'Other window'}, elsewhere],
+    ['start', 'My findings', {verdict: 'cleanup'}, elsewhere],
+  ]) {
+    const ui = taskTypeHarness(async () => { throw new Error('signal timed out'); });
+    ui.renderReviewControls(reviewable(ui));
+    typeNote(ui, typed);
+    await ui.performReview(action);
+    ui.renderReviewControls({...ui.state.detail, ...saved});
+    const context = JSON.stringify([action, typed, saved]);
+    assert.equal(ui.nodes['review-feedback'].textContent, expected, context);
+    assert.equal(/\breview-error\b/.test(ui.nodes['review-feedback'].className), Boolean(expected), context);
+  }
 });
 
 test('the outcome lists are rebuilt only when their data changes', () => {
