@@ -82,6 +82,12 @@ def _t2(slug, status):
             f"remove the volume with 'docker volume rm dw-{slug}-work'")
 
 
+def _t4(slug, status):
+    return (f"{_head(slug, status)}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to "
+            f"export into; the volume can be read by hand, as the operating guide (docs/operating.md) "
+            f"describes")
+
+
 def _t3(slug, status):
     return (f"{_head(slug, status)}, and 'dirtywork runs export {slug}' would refuse the worktree "
             f"as it is -- run it to see why")
@@ -175,12 +181,12 @@ def test_late_window_of_a_run_a_later_run_resumed_gets_the_third_text(tmp_path, 
     _check_kept(run_dir, wt, fake, capsys, rc, _third("slug1", "n/a"))
 
 
-def test_missing_worktree_gets_the_third_text(tmp_path, repo, monkeypatch, capsys):
+def test_missing_worktree_says_it_is_gone_and_the_volume_can_be_read_by_hand(tmp_path, repo, monkeypatch, capsys):
     wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a",
                                worktree=str(tmp_path / "gone"))
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
-    assert _third("slug1", "n/a") in out
+    assert _skip(_t4("slug1", "n/a")) in out
     assert _kept_dir(run_dir) in out
     assert _volume_rms(fake) == []
     assert run_dir.exists() and rc == 1
@@ -206,6 +212,17 @@ def test_no_worktree_recorded_gets_the_third_text(tmp_path, repo, monkeypatch, c
     assert _kept_dir(run_dir) in out
     assert _volume_rms(fake) == []
     assert run_dir.exists() and rc == 1
+
+
+def test_a_volume_with_another_runs_labels_is_not_called_this_runs_only_copy(tmp_path, repo, monkeypatch,
+                                                                             capsys):
+    wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a")
+    fake.script(["volume", "inspect"], _ok(b"other\tother"))
+    rc = runs.cmd_clean(_args("slug1"))
+    out = capsys.readouterr().out.splitlines()
+    assert "skip-volume: 'dw-slug1-work': labels do not match this run -- never touching it" in out
+    assert not any("only copy of the work" in line for line in out)
+    assert _volume_rms(fake) == [] and rc == 1
 
 
 def test_force_removes_the_unexported_volume(tmp_path, repo, monkeypatch, capsys):
@@ -300,7 +317,7 @@ def test_force_with_a_skip_prints_the_old_line(tmp_path, repo, monkeypatch, caps
 
 @pytest.mark.parametrize("state, text", [
     ("pristine", _t1), ("prior", _t1), ("occupied", _t2), ("occupied-resumed", _t3),
-    ("stash-blocked", _t3), ("missing", _t3), ("none", _t3)])
+    ("stash-blocked", _t3), ("missing", _t4), ("none", _t3)])
 def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
         tmp_path, repo, monkeypatch, capsys, state, text):
     extra = {"resumed_from": "old"} if state in ("prior", "stash-blocked") else {}
@@ -386,4 +403,5 @@ def test_the_first_text_is_printed_exactly_when_the_real_export_goes_on(
     out = capsys.readouterr().out.splitlines()
     assert (_first("slug1", "n/a") in out) == export_goes_on("slug1", monkeypatch)
     assert (_second("slug1", "n/a") in out) == (state == "occupied")
-    assert (_third("slug1", "n/a") in out) == (state in ("missing", "stash-blocked", "later-run"))
+    assert (_third("slug1", "n/a") in out) == (state in ("stash-blocked", "later-run"))
+    assert (_skip(_t4("slug1", "n/a")) in out) == (state == "missing")

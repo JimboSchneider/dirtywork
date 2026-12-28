@@ -201,9 +201,12 @@ def _export_status_update(previous: str, export_status: str) -> str:
     """What `status` becomes after a re-export, mirroring `__main__._final_status`:
     an export result only ever replaces a status that was ABOUT the export (or a
     run left marked 'running' by a crash). A run that ended `budget_exceeded` or
-    `timeout` keeps that status — the export is not why it ended."""
+    `timeout` keeps that status — the export is not why it ended. A run left
+    'running' did not end by itself, so a good export makes it 'interrupted'."""
     if export_status == "ok":
-        return "completed" if previous in (None, "", "running", "export_failed") else previous
+        if previous == "running":
+            return "interrupted"
+        return "completed" if previous in (None, "", "export_failed") else previous
     return "export_failed" if previous in (None, "", "running", "completed") else previous
 
 
@@ -810,7 +813,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
                                    keep_volume=args.keep_volume,
                                    max_worktree_mb=args.max_worktree_mb,
                                    max_worktree_files=args.max_worktree_files)
-    leftover = f"{docker_args.container_name(args.slug)}-export"
+    leftover = docker_args.export_container_name(args.slug)
     clean_log: list = []
     _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
     if ("removed-container", leftover) in clean_log:
@@ -1356,6 +1359,9 @@ def _keep_volume_why(slug: str, data: dict) -> str:
         return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
                 f"not empty -- if all of the work is already in the worktree, remove the volume with "
                 f"'docker volume rm {data['volume']}'")
+    if state == "missing":
+        return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
+                f"into; the volume can be read by hand, as the operating guide (docs/operating.md) describes")
     return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
             f"-- run it to see why")
 

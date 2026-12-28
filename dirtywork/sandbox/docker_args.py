@@ -61,6 +61,10 @@ def volume_name(slug: str) -> str:
     return f"dw-{slug}-work"
 
 
+def export_container_name(slug: str) -> str:
+    return f"{container_name(slug)}-export"
+
+
 def pin_for(image: str) -> str | None:
     """Return the digest pin if resolving the default image, else None.
     The pin applies only to the maintained default image; a custom image is
@@ -188,7 +192,7 @@ def export_create_argv(cfg: DockerConfig, slug: str, image_ref: str, uid: int, g
     should be able to write /work during export. --pids-limit 256 and
     smaller /tmp and /home/worker tmpfs than the worker container — only git
     runs here."""
-    name = f"{container_name(slug)}-export"
+    name = export_container_name(slug)
     return [
         "create", "-i", "--init", "--name", name,
         *(_label_args(slug, repo_label)),
