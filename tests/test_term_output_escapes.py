@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import random
 import re
@@ -11,10 +12,10 @@ from pathlib import Path
 import pytest
 
 import dirtywork.__main__ as m
-from dirtywork import rundir, runs, termtext
+from dirtywork import review, rundir, runs, termtext
 from dirtywork.llm import LLMError
 from dirtywork.procs import Captured
-from dirtywork.sandbox import RunArtifacts, SandboxError, docker_cli, export
+from dirtywork.sandbox import RunArtifacts, SandboxError, docker_args, docker_cli, export
 from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
 from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.workspace import WorkspaceError
@@ -314,6 +315,106 @@ def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, tmp_path, cap
     _assert_lines(capsys.readouterr().err, "docker volume v kept: the ")
 
 
+def _clean(**over):
+    return runs.cmd_clean(argparse.Namespace(**{"all": False, "slug": "s1", "keep_transcript": False,
+                                                "force": False, **over}))
+
+
+def _own_volume(tmp_path, monkeypatch):
+    """Docker answers every label query with the labels of run s1."""
+    label = f"s1\t{docker_args.repo_label(tmp_path)}".encode()
+    monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: Captured(0, label, False, False))
+
+
+def _clean_dead_run(tmp_path, monkeypatch):
+    _docker_record(tmp_path, monkeypatch, status="running", host_pid=999999, volume=WITH_NEWLINE)
+    monkeypatch.setattr(review, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: True)
+    return _clean()
+
+
+def _clean_kept_volume(tmp_path, monkeypatch, worktree=WITH_NEWLINE, gone=False, **record):
+    _docker_record(tmp_path, monkeypatch, worktree=worktree,
+                   **{"export_status": "export_failed: " + WITH_NEWLINE, **record})
+    _own_volume(tmp_path, monkeypatch)
+    if gone:
+        (tmp_path / worktree).rmdir()
+    return _clean()
+
+
+def _clean_all_folder_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    run_dir = tmp_path / "runs" / WITH_NEWLINE
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text("{}")
+    return _clean(all=True, slug=None)
+
+
+def _clean_resumed_run(tmp_path, monkeypatch):
+    _docker_record(tmp_path, monkeypatch, sandbox="none", volume=None, resumed_by=WITH_NEWLINE)
+    return _clean()
+
+
+def _clean_kept_stash(tmp_path, monkeypatch):
+    _docker_record(tmp_path, monkeypatch, worktree=WITH_NEWLINE, sandbox="none", volume=None)
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
+    monkeypatch.setattr(runs, "_clean_worktree_and_branch", lambda *a: False)
+    return _clean(keep_transcript=True)
+
+
+def _clean_occupied_kept_volume(tmp_path, monkeypatch):
+    """A first run with files in its worktree, and a stash folder beside it."""
+    worktree = tmp_path / WITH_NEWLINE
+    worktree.mkdir()
+    (worktree / "file.txt").write_text("work")
+    runs.stash_dir_for(worktree, "s1").mkdir()
+    return _clean_kept_volume(tmp_path, monkeypatch, volume=WITH_NEWLINE)
+
+
+def _clean_dead_run_with_stash(tmp_path, monkeypatch):
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
+    _docker_record(tmp_path, monkeypatch, worktree=WITH_NEWLINE, status="running", host_pid=999999,
+                   volume=WITH_NEWLINE)
+    monkeypatch.setattr(review, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: True)
+    return _clean()
+
+
+# Which `runs clean` case -> (exit code, the start of every line it prints, words only that case says).
+CLEAN_LINES = {
+    "volume of a dead run": (_clean_dead_run, 1, ["skip: 's1': status is 'running' "], "dead host process"),
+    "export status and worktree of a kept volume": (
+        _clean_kept_volume, 1, ["removed-container: ", "skip-volume: 'v': ", "kept-worktree: ", "kept-run-dir: "], "export status: export_failed: x"),
+    "folder name found by --all": (_clean_all_folder_name, None, None, None),
+    "resumed_by": (_clean_resumed_run, 0, ["kept-worktree: ", "removed-rundir: "], "later resume run"),
+    "kept volume, worktree gone": (
+        functools.partial(_clean_kept_volume, gone=True), 1,
+        ["removed-container: ", "skip-volume: 'v': ", "kept-worktree: ", "kept-run-dir: "], "The worktree is gone"),
+    "occupied worktree of a kept volume": (
+        _clean_occupied_kept_volume, 1,
+        ["removed-container: ", "skip-volume: 'x\\n", "kept-worktree: ", "kept-stash: ", "kept-run-dir: "], "Either move everything"),
+    "kept volume, worktree gone, hostile names": (
+        functools.partial(_clean_kept_volume, gone=True, volume=WITH_NEWLINE, image=WITH_NEWLINE), 1,
+        ["removed-container: ", "skip-volume: 'x\\n", "kept-worktree: ", "kept-run-dir: "], "docker run --rm -v x\\n"),
+    "stash that --force deletes": (
+        _clean_dead_run_with_stash, 1, ["skip: 's1': status is 'running' "], "beside the worktree"),
+    "kept stash": (_clean_kept_stash, 0, ["kept-stash: ", "kept-transcript: "], "look at it or move it first"),
+}
+
+
+@pytest.mark.parametrize("case", CLEAN_LINES)
+def test_runs_clean_prints_one_entry_on_one_line(case, tmp_path, monkeypatch, capsys):
+    run_clean, rc, starts, words = CLEAN_LINES[case]
+    got = run_clean(tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+    if starts is None:      # what `--all` says about such a folder is not the point: it is one line
+        assert len(out.splitlines()) == 1 and not RAW.search(out), repr(out)
+    else:
+        assert got == rc
+        _assert_lines(out, *starts)
+        assert words in out, out
+
+
 def test_runs_snapshot_error_is_spelled_out(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     (tmp_path / "runs" / "s1").mkdir(parents=True)
@@ -471,3 +572,48 @@ def test_the_ways_on_from_a_refused_export_are_on_the_same_line(tmp_path, monkey
     err = capsys.readouterr().err
     _assert_lines(err, "error: worktree ")
     assert "Either move everything" in err and "volume is in use" in err
+
+
+@pytest.mark.parametrize("kind,record", [("volume", {"export_status": "ok"}),
+                                         ("container", {"container": "c", "volume": None})])
+def test_dockers_reply_to_a_refused_removal_is_on_the_skip_line(kind, record, tmp_path, monkeypatch, capsys):
+    _docker_record(tmp_path, monkeypatch, **record)
+    label = f"s1\t{docker_args.repo_label(tmp_path)}".encode()
+    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, **k: (
+        Captured(1, WITH_NEWLINE.encode(), False, False) if "rm" in argv[:2]
+        else Captured(0, label, False, False)))
+    assert _clean() == 1
+    out = capsys.readouterr().out
+    _assert_lines(out, f"skip-{kind}: ", "kept-worktree: ", "kept-run-dir: ")
+    assert "docker did not remove it: x\\n" in out.split("\n")[0]
+
+
+# Why a line asks for --force -> its start.
+ASKS_FOR_FORCE = {"dirty": "skip-worktree: ", "dead host process": "skip: 's1': status is 'running' "}
+
+
+@pytest.mark.parametrize("why", ASKS_FOR_FORCE)
+def test_what_force_removes_is_named_on_the_line_that_asks_for_it(why, tmp_path, monkeypatch, capsys):
+    # no line break: git's .git file cannot name a folder that has one
+    folder = tmp_path / "a\x1b[31m\u202eb"
+    folder.mkdir()
+    repo = _repo(folder)
+    worktree = repo / ".worktrees" / "dw-s1"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-b", "b", str(worktree)],
+                   capture_output=True, check=True)
+    (worktree / "new.txt").write_text("work")
+    runs.stash_dir_for(worktree, "s1").mkdir()
+    extra = {"status": "running", "host_pid": 999999} if why == "dead host process" else {}
+    _docker_record(tmp_path, monkeypatch, worktree=str(worktree), repo=str(repo), sandbox="none",
+                   volume=None, **extra)
+    monkeypatch.setattr(review, "pid_alive", lambda pid: False)
+    assert _clean() == 1
+    out = capsys.readouterr().out
+    starts = [ASKS_FOR_FORCE[why]]
+    if why == "dirty":
+        starts += ["kept-stash: ", "kept-run-dir: "]
+    lines = out.split("\n")
+    assert lines.pop() == "" and len(lines) == len(starts) and not RAW.search(out), repr(out)
+    assert all(line.startswith(start) for line, start in zip(lines, starts)), out
+    assert "it removes the worktree " in lines[0] and "look at it or move it first" in lines[0]
+    assert lines[0].split("it removes")[1].count("a\\x1b[31m\\u202eb") == 2, out  # worktree and stash

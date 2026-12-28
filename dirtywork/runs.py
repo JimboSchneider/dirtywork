@@ -1630,7 +1630,7 @@ def cmd_clean(args) -> int:
     for slug in _chosen_slugs(args):
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
                                          force=args.force):
-            print(f"{action}: {_safe_text(detail)}")
+            print(_safe_line(f"{action}: {detail}"))
             if action.startswith("skip"):
                 any_skipped = True
     return 1 if any_skipped else 0
