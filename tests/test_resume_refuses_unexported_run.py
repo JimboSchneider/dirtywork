@@ -14,7 +14,7 @@ from dirtywork.sandbox import docker_cli
 from dirtywork.sandbox.export import RunArtifacts
 from tests.docker_fakes import FakeDocker, _fail, _ok
 from tests.test_clean_keeps_unexported_volume import export_goes_on
-from tests.test_export_finishes_interrupted_resume import _day
+from tests.test_export_finishes_interrupted_resume import LATER_RUNS, _day, _move_out, move_out_text
 from tests.test_export_lock_and_index import _env
 from tests.test_resume import _prior as _base_prior
 from tests.test_runs import FakeCaptured, _docker_run_json, _export_args, repo  # noqa: F401
@@ -38,6 +38,11 @@ def _export_first_prior(tmp_path):
     return (f"{HEAD}. Run 'dirtywork runs export s1' first: it moves what is in the worktree now to "
             f"{stash_dir_for(tmp_path / 'wt', 's1')}. Compare that folder with the export, then move it to a "
             f"place you keep, outside {tmp_path}, before you resume")
+
+
+def _export_first_later(later):
+    return (f"{HEAD}, and the files in the worktree may be the work of run {later}. Run 'dirtywork runs "
+            f"export s1' first: it says what to move out of the worktree")
 
 
 def _gone(tmp_path):
@@ -127,10 +132,12 @@ def test_the_default_question_is_looked_up_when_called(tmp_path, monkeypatch):
 
 
 def test_an_unreadable_worktree_is_a_resume_error(tmp_path, monkeypatch):
-    def boom(run, slug):
+    def boom(*args):
         raise OSError("denied")
-    monkeypatch.setattr(resume, "export_worktree_state", boom)
-    assert _refusal(_prior(tmp_path)) == f"cannot read worktree {tmp_path / 'wt'}: denied"
+    for step in ("later_run_in_worktree", "export_worktree_state"):
+        with monkeypatch.context() as m:
+            m.setattr(resume, step, boom)
+            assert _refusal(_prior(tmp_path)) == f"cannot check worktree {tmp_path / 'wt'}: denied"
 
 
 def test_late_window_is_accepted_and_docker_is_not_asked(tmp_path, monkeypatch):
@@ -146,7 +153,7 @@ def test_late_window_is_accepted_and_docker_is_not_asked(tmp_path, monkeypatch):
 def test_exported_and_host_mode_runs_do_not_list_the_worktree_or_ask_docker(tmp_path, monkeypatch, over):
     fake = _docker(monkeypatch)
 
-    def never(run, slug):
+    def never(*args):
         raise AssertionError("the worktree must not be listed")
     monkeypatch.setattr(resume, "export_worktree_state", never)
     assert check_resumable(_prior(tmp_path, **over)) is None
@@ -163,9 +170,11 @@ def test_the_stash_refusal_of_the_preflight_still_comes_first(tmp_path, monkeypa
 def _seed(tmp_path, monkeypatch, state):
     """run.json of run s1 in the runs folder (for cmd_export) and the same dict (for check_resumable)."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
-    extra = {"resumed_from": "s0"} if state in ("prior", "stash-blocked") else {}
+    extra = {"resumed_from": "s0"} if state in ("prior", "stash-blocked", "later-run") else {}
     prior = _prior(tmp_path, **extra)
-    if state != "pristine":
+    if state in ("later-run", "pristine-later"):
+        _docker_run_json(tmp_path / "runs", "s2", tmp_path / "repo", tmp_path / "wt", started=_day(2))
+    if not state.startswith("pristine"):
         _fill(tmp_path)
     if state == "stash-blocked":
         stash_dir_for(tmp_path / "wt", "s1").mkdir()
@@ -176,8 +185,9 @@ def _seed(tmp_path, monkeypatch, state):
 
 
 @pytest.mark.parametrize("state,volume", list(itertools.product(
-    ["pristine", "prior", "occupied", "stash-blocked"], ["exists", "absent", "error"])))
-def test_export_first_is_only_said_when_the_real_export_gets_past_the_worktree(
+    ["pristine", "pristine-later", "prior", "occupied", "stash-blocked", "later-run"],
+    ["exists", "absent", "error"])))
+def test_resume_says_export_first_exactly_when_the_real_export_goes_on(
         tmp_path, monkeypatch, state, volume):
     prior = _seed(tmp_path, monkeypatch, state)
     _docker(monkeypatch)
@@ -191,15 +201,24 @@ def test_export_first_is_only_said_when_the_real_export_gets_past_the_worktree(
         said = None
     except ResumeError as e:
         said = str(e)
-    got_past = export_goes_on("s1", monkeypatch)
-    export_first = {"pristine": EXPORT_FIRST, "prior": _export_first_prior(tmp_path)}.get(state)
-    if said in (EXPORT_FIRST, _export_first_prior(tmp_path)):
-        assert got_past
-    if state in ("occupied", "stash-blocked"):
-        assert said not in (EXPORT_FIRST, _export_first_prior(tmp_path)) and not got_past
-    else:
-        assert got_past
-        assert (said == export_first) == (volume == "exists")
+    assert (said in (EXPORT_FIRST, _export_first_prior(tmp_path))) == (
+        volume == "exists" and export_goes_on("s1", monkeypatch))
+    assert (said == _export_first_later("s2")) == (volume == "exists" and state == "later-run")
+
+
+@pytest.mark.parametrize("own,others,later", LATER_RUNS.values(), ids=LATER_RUNS)
+def test_a_later_run_in_the_worktree(tmp_path, monkeypatch, own, others, later):
+    prior = _prior(tmp_path, started=_day(2), **own)
+    for slug, day, over in others:
+        _docker_run_json(tmp_path / "runs", slug, tmp_path / "repo", tmp_path / "wt", started=_day(day), **over)
+    _fill(tmp_path)
+    _docker(monkeypatch)
+    assert _refusal(prior) == _export_first_later(later)
+    _docker(monkeypatch, _fail(b"[]\n" + DOWN.encode()))
+    assert _refusal(prior) == NO_DOCKER.replace("docker is asleep", DOWN)
+    # Without a volume there is nothing to export: the resume goes on from the files that are there.
+    _docker(monkeypatch, _fail(REAL_ABSENT))
+    assert check_resumable(prior) is None
 
 
 def test_volume_exists_answers_exists_absent_and_cannot_ask(monkeypatch):
@@ -284,6 +303,19 @@ def test_following_the_advice_for_a_resume_ends_with_both_copies_kept(tmp_path, 
     stash.rename(kept)
     assert check_resumable(reload()) is None
     assert (kept / "old.txt").read_text() == "earlier run" and (wt / "new.txt").read_text() == "exported"
+
+
+def test_following_the_advice_after_a_later_run_ends_with_both_copies_kept(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, reload, calls = _export_then_reload(tmp_path, repo, monkeypatch, resumed_by="slug2")
+    (wt / "later.txt").write_text("later run")
+    with pytest.raises(ResumeError, match="export slug1' first: it says what to move out of the worktree"):
+        check_resumable(reload())
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert move_out_text() in capsys.readouterr().err
+    _move_out(wt, tmp_path / "kept")
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert check_resumable(reload()) is None
+    assert (tmp_path / "kept" / "later.txt").exists() and (wt / "new.txt").read_text() == "exported"
 
 
 def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):

@@ -287,17 +287,19 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
 
 def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None:
     """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export
-    is left to `runs export` in the states that command accepts; `volume_exists` is for tests."""
+    is left to `runs export` in the states that command accepts, and while its volume exists also
+    when a later run came into the worktree; `volume_exists` is for tests."""
     preflight_run_worktree(prior, alive=alive)
     volume = prior.get("volume")
     if not volume or prior.get("export_status") == "ok":
         return
     slug = prior["slug"]
     try:
-        state = export_worktree_state(prior, slug)
+        later = later_run_in_worktree(Path(prior["run_dir"]).parent, prior, slug)
+        state = export_worktree_state(prior, slug, later)
     except OSError as e:
-        raise ResumeError(f"cannot read worktree {prior.get('worktree', '')}: {e}")
-    if state not in EXPORT_ACCEPTS:
+        raise ResumeError(f"cannot check worktree {prior['worktree']}: {e}")
+    if state not in (*EXPORT_ACCEPTS, "later-run"):
         return
     try:
         exists = (volume_exists or docker_cli.volume_exists)(volume)
@@ -309,11 +311,16 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> None
         first = f"Run 'dirtywork runs export {slug}' first"
         if state == "pristine":
             raise ResumeError(f"{head}, not in the worktree. {first}, then resume")
+        if state == "later-run":
+            raise ResumeError(f"{head}, and the files in the worktree may be the work of run {later}. "
+                              f"{first}: it says what to move out of the worktree")
         # prior: the export parks the present content in this folder, and the preflight refuses on it
         stash = stash_dir_for(Path(prior["worktree"]), slug)
         raise ResumeError(f"{head}. {first}: it moves what is in the worktree now to {stash}. Compare "
                           f"that folder with the export, then move it to a place you keep, outside "
                           f"{stash.parent}, before you resume")
+    if state == "later-run":
+        return  # nothing to export: go on from the later run's files, as after a finished export
     gone = f"run {slug} has no finished export and its docker volume {volume} does not exist, so "
     if state == "pristine":
         raise ResumeError(f"{gone}there is nothing to resume from: the worktree holds only its .git "
