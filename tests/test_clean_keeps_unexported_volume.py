@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 
 import pytest
 
@@ -12,23 +11,10 @@ from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import docker_args, export
 
 from .docker_fakes import FakeDocker, _fail, _ok
-from .test_runs import _docker_run_json, _export_args
+from .test_runs import _docker_run_json, _export_args, _git, repo  # noqa: F401
 
 _MISSING = object()
 OLD_DEAD = "skip: 'slug1': status is 'running' with a dead host process -- pass --force to confirm cleanup"
-
-
-def _git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
-
-
-@pytest.fixture()
-def repo(tmp_path):
-    r = tmp_path / "repo"
-    r.mkdir()
-    _git(r, "init")
-    _git(r, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "i")
-    return r
 
 
 def _args(slug=None, all=False, force=False):
@@ -111,7 +97,8 @@ def _third(slug, status):
 
 def _kept_dir(run_dir):
     return (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
-            f"(--force skips the check that keeps a volume with no finished export)")
+            f"(--force skips the check that keeps a volume with no finished export, and removes the worktree "
+            f"with any uncommitted changes in it)")
 
 
 def _old_kept_dir(run_dir):
@@ -122,7 +109,8 @@ def _old_kept_dir(run_dir):
 def _dead(volume_text):
     return ("skip: 'slug1': status is 'running' with a dead host process; if docker volume "
             f"dw-slug1-work still exists: {volume_text} (--force confirms the cleanup; it skips "
-            f"the check that keeps a volume with no finished export)")
+            f"the check that keeps a volume with no finished export, and removes the worktree with any "
+            f"uncommitted changes in it)")
 
 
 def _check_kept(run_dir, wt, fake, capsys, rc, expected):

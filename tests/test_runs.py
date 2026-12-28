@@ -778,7 +778,8 @@ def test_clean_keeps_stash_when_worktree_removal_refused_removes_it_with_force(
     })
     rc = runs.cmd_clean(_clean_args("slug1", keep_transcript=True))
     out = capsys.readouterr().out
-    assert "kept-stash" in out
+    assert (f"kept-stash: {stash}: kept -- worktree was not removed. It can hold the only copy of a run's work: "
+            f"look at it or move it first, because --force deletes it too") in out.splitlines()
     assert stash.exists()
     assert rc == 1
 

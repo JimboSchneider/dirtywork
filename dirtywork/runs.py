@@ -1041,7 +1041,7 @@ def _staleness(slug: str, data: dict, force: bool):
     if no_finished_export(data):
         return False, ("status is 'running' with a dead host process; if docker volume "
                        f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
-                       f"confirms the cleanup; it {_FORCE_SKIPS})")
+                       f"confirms the cleanup; it {_FORCE_DOES})")
     return False, ("status is 'running' with a dead host process -- pass --force to "
                    "confirm cleanup")
 
@@ -1307,8 +1307,8 @@ def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, l
             log.append(("removed-stash", str(stash)))
         else:
             log.append(("kept-stash",
-                        f"{stash}: kept -- worktree was not removed (pass --force to "
-                        f"remove it too)"))
+                        f"{stash}: kept -- worktree was not removed. It can hold the only copy of "
+                        f"a run's work: look at it or move it first, because --force deletes it too"))
 
 
 def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
@@ -1329,14 +1329,15 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
         log.append(("removed-rundir", str(run_dir)))
 
 
-_FORCE_SKIPS = "skips the check that keeps a volume with no finished export"
+_FORCE_DOES = ("skips the check that keeps a volume with no finished export, and removes the worktree "
+               "with any uncommitted changes in it")
 
 
 def _kept_run_dir(run_dir: Path, guarded: bool) -> tuple:
     if guarded:
         return ("kept-run-dir",
                 f"{run_dir}: kept because a resource it describes was not removed "
-                f"(--force {_FORCE_SKIPS})")
+                f"(--force {_FORCE_DOES})")
     return ("kept-run-dir",
             f"{run_dir}: kept because a resource it describes was not removed -- re-run with --force")
 
