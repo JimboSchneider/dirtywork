@@ -165,16 +165,21 @@ def test_workspace_failure_before_the_run_is_spelled_out(tmp_path, monkeypatch, 
     _assert_spelled(capsys.readouterr().err)
 
 
-def _export_setup(tmp_path, monkeypatch, artifacts):
+def _docker_record(tmp_path, monkeypatch, *, worktree="wt", **run_json):
+    """The finished docker run s1: its run.json and a worktree folder of that name."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     run_dir = tmp_path / "runs" / "s1"
     run_dir.mkdir(parents=True)
-    wt = tmp_path / "wt"
-    wt.mkdir()
+    wt = tmp_path / worktree
+    wt.mkdir(exist_ok=True)
     (run_dir / "run.json").write_text(json.dumps({
         "status": "completed", "sandbox": "docker", "volume": "v", "worktree": str(wt),
-        "repo": str(tmp_path), "base_commit": "abc", "image": "img"}))
-    monkeypatch.setattr(runs.export, "worktree_is_pristine", lambda p: True)
+        "repo": str(tmp_path), "base_commit": "abc", "image": "img", **run_json}))
+
+
+def _export_setup(tmp_path, monkeypatch, artifacts, *, pristine=True, **record):
+    _docker_record(tmp_path, monkeypatch, **record)
+    monkeypatch.setattr(runs.export, "worktree_is_pristine", lambda p: pristine)
     monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: Captured(0, b"", False, False))
     monkeypatch.setattr(runs.docker_cli, "validate_objects_dir", lambda r: r)
     monkeypatch.setattr(runs.docker_cli, "resolve_image", lambda *a, **k: "img@sha256:x")
@@ -215,6 +220,58 @@ def _assert_lines(text, *starts):
     for line, start in zip(lines, starts):
         assert line.startswith(start), (line, start)
     _assert_spelled(text)
+
+
+# What stops `runs export` -> (the object and the name to replace, the replacement, exit code, the lines).
+EXPORT_STOPS = {
+    "the lock cannot be taken": (
+        (runs.rundir, "export_lock"), _raises(OSError(WITH_NEWLINE)), 2, ["error: cannot lock run 's1'"]),
+    "the worktree cannot be listed": (
+        (runs, "worktree_state_and_later"), _raises(OSError(5, "I/O error")), 2, ["error: cannot check worktree "]),
+    "docker does not answer": (
+        (runs.docker_cli, "volume_exists"), _raises(RuntimeError(WITH_NEWLINE)), 2,
+        ["error: cannot query docker: x\\n"]),
+    "the objects folder is refused": (
+        (runs.docker_cli, "validate_objects_dir"), _raises(WorkspaceError(WITH_NEWLINE)), 2, ["error: x\\n"]),
+    "the earlier content cannot be moved aside": (
+        (runs.export, "stash_worktree_content"), _raises(OSError(WITH_NEWLINE)), 2,
+        ["error: the worktree's earlier content could not be moved aside: x\\n"]),
+    "Ctrl-C in the export": (
+        (runs.export, "export_run"), _raises(KeyboardInterrupt()), 130,
+        ["warning: the worktree's earlier content could not be moved back from ",
+         "interrupted: 'runs export' of 's1' did not finish."]),
+    "Ctrl-C after the export": (
+        (runs.workspace, "host_read_tree"), _raises(KeyboardInterrupt()), 130,
+        ["interrupted: the work of 's1' is exported into "]),
+}
+
+
+@pytest.mark.parametrize("stop", EXPORT_STOPS)
+def test_runs_export_messages_are_spelled_out_on_one_line(stop, tmp_path, monkeypatch, capsys):
+    where, replacement, rc, lines = EXPORT_STOPS[stop]
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), worktree=WITH_NEWLINE,
+                         pristine=False, resumed_from="s0", volume=WITH_NEWLINE)
+    monkeypatch.setattr(runs.export, "stash_worktree_content", lambda worktree, aside: aside.mkdir())
+    monkeypatch.setattr(runs.export, "restore_worktree_content", _raises(OSError(WITH_NEWLINE)))
+    monkeypatch.setattr(*where, replacement)
+    assert runs.cmd_export(args) == rc
+    out, err = capsys.readouterr()
+    _assert_lines(err, *lines)
+    if rc == 0:
+        _assert_lines(out, "earlier content of the worktree is at ", "exported 's1' into ")
+
+
+def _later_run(tmp_path, worktree, name):
+    run_dir = tmp_path / "runs" / name
+    run_dir.mkdir()
+    (run_dir / "run.json").write_text(json.dumps({"worktree": str(worktree), "started": "2026"}))
+
+
+def test_runs_export_names_a_later_run_on_one_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), pristine=False)
+    _later_run(tmp_path, tmp_path / "wt", WITH_NEWLINE)
+    assert runs.cmd_export(args) == 2
+    _assert_lines(capsys.readouterr().err, "error: run 'x\\n")
 
 
 def _snapshot(slug):
@@ -352,3 +409,25 @@ def test_runs_snapshot_line_spells_out_the_branch(tmp_path, monkeypatch, capsys)
 def test_docker_warning_is_spelled_out_on_one_line(capsys):
     docker_cli._warn(WITH_NEWLINE + " is a locally built image")
     _assert_lines(capsys.readouterr().err, "warning: x\\n")
+
+
+def test_an_image_name_cannot_add_a_line_to_the_resolve_error(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), image=WITH_NEWLINE)
+    monkeypatch.setattr(runs.docker_cli, "resolve_image", _raises(RuntimeError("first\nsecond")))
+    assert runs.cmd_export(args) == 2
+    err = capsys.readouterr().err
+    _assert_spelled(err)
+    first, second, end = err.split("\n")
+    assert first.startswith("error: cannot resolve image 'x\\n") and first.endswith("': first"), err
+    assert second == "second" and not end      # docker's own lines are kept
+
+
+def test_the_ways_on_from_a_refused_export_are_on_the_same_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), pristine=False,
+                         worktree=WITH_NEWLINE, volume=WITH_NEWLINE,
+                         export_status="export_failed: too big")
+    monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: True)
+    assert runs.cmd_export(args) == 2
+    err = capsys.readouterr().err
+    _assert_lines(err, "error: worktree ")
+    assert "Either move everything" in err and "volume is in use" in err

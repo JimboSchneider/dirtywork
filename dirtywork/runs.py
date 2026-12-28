@@ -694,28 +694,27 @@ def cmd_export(args) -> int:
         return 2
 
     if data.get("sandbox") != "docker":
-        print(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export",
-              file=sys.stderr)
+        _tell(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export")
         return 2
     if data.get("status") == "running" and process_state(data) == "running":
-        print(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
-              f"wait for it to finish before exporting", file=sys.stderr)
+        _tell(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
+              f"wait for it to finish before exporting")
         return 2
 
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(rundir.export_lock(run_dir))
         except rundir.ExportInProgress:
-            print(f"error: {rundir.export_busy_text(args.slug)}", file=sys.stderr)
+            _tell(f"error: {rundir.export_busy_text(args.slug)}")
             return 2
         except OSError as e:
-            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            _tell(f"error: cannot lock run '{args.slug}' for export: {e}")
             return 2
         # run.json may have changed while another export held the lock
         try:
             run_dir, data = _open_run(args.slug)
         except RunsError as e:
-            print(f"error: {e}", file=sys.stderr)
+            _tell(f"error: {e}")
             return 2
         progress: dict = {}
         try:
@@ -726,12 +725,12 @@ def cmd_export(args) -> int:
             if "exported" in progress:
                 worktree, volume = progress["exported"]
                 note = finish_by_hand_note(worktree, args.slug, None if args.keep_volume else volume)
-                print(f"interrupted: {note}", file=sys.stderr)
+                _tell(f"interrupted: {note}")
             else:
                 note = _and_earlier(Path(data.get("worktree", "")), args.slug)
-                print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
+                _tell(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
                       f"missing the work, run this command again; the docker volume is kept until an "
-                      f"export has finished{note}", file=sys.stderr)
+                      f"export has finished{note}")
             return 130
 
 
@@ -786,7 +785,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
     once the work is in the worktree, for cmd_export's interrupt message."""
     volume = data.get("volume") or ""
     if not volume:
-        print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
+        _tell(f"error: run.json for '{args.slug}' records no volume")
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
@@ -795,11 +794,11 @@ def _export_locked(args, run_dir, data, progress) -> int:
             return 2
         state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
-        print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
+        _tell(f"error: cannot check worktree {worktree}: {e}")
         return 2
     refusal = _export_refusal(data, args.slug, state, later)
     if refusal:
-        print(f"error: {_safe_text(refusal)}", file=sys.stderr)
+        _tell(f"error: {refusal}")
         return 2
     aside = None
     if state == "prior":
@@ -811,14 +810,15 @@ def _export_locked(args, run_dir, data, progress) -> int:
     try:
         objects_dir = docker_cli.validate_objects_dir(repo)
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     image = data.get("image") or docker_args.DEFAULT_IMAGE
     try:
         image_ref = docker_cli.resolve_image(image, pinned_digest=docker_args.pin_for(image))
     except Exception as e:
-        print(f"error: cannot resolve image '{image}': {_safe_text(str(e))}", file=sys.stderr)
+        # not _tell: docker's text here can be several lines
+        print(f"error: cannot resolve image '{_safe_line(image)}': {_safe_text(str(e))}", file=sys.stderr)
         return 2
 
     cfg = docker_args.DockerConfig(image=image, max_patch_mb=args.max_patch_mb,
@@ -827,24 +827,22 @@ def _export_locked(args, run_dir, data, progress) -> int:
                                    max_worktree_files=args.max_worktree_files)
     leftover = _remove_leftover_export_container(data["repo"], args.slug)
     if leftover:
-        print(f"removed leftover export container {leftover} from an interrupted export",
-              file=sys.stderr)
+        _tell(f"removed leftover export container {leftover} from an interrupted export")
     uid, gid = _uid_gid()
 
     def _move_back() -> None:
         try:
             export.restore_worktree_content(worktree, aside)
         except OSError as e:
-            print(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}",
-                  file=sys.stderr)
+            _tell(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}")
 
     if aside is not None:
         try:
             export.stash_worktree_content(worktree, aside)
         except OSError as e:
             left = f". Part of that content is still in {aside}" if aside.exists() else ""
-            print(f"error: the worktree's earlier content could not be moved aside: {_safe_line(str(e))}. Nothing was "
-                  f"exported and docker volume {volume} is kept{left}", file=sys.stderr)
+            _tell(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
+                  f"exported and docker volume {volume} is kept{left}")
             return 2
     try:
         artifacts = export.export_run(
