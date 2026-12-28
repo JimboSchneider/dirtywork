@@ -1,5 +1,7 @@
-"""Shared FakeCaptured double for tests that stub dirtywork.sandbox.docker_cli.run."""
+"""Shared doubles for tests that stub dirtywork.sandbox.docker_cli.run."""
 from __future__ import annotations
+
+from dirtywork.sandbox import docker_cli
 
 
 class FakeCaptured:
@@ -11,3 +13,9 @@ class FakeCaptured:
         self.output = output
         self.truncated = truncated
         self.timed_out = timed_out
+
+
+def no_docker(monkeypatch) -> None:
+    """Every docker_cli.run call answers returncode 1 with no output, as a docker
+    command that failed does. For a test that reaches a Docker query it is not about."""
+    monkeypatch.setattr(docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1))

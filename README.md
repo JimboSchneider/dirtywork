@@ -360,6 +360,10 @@ Issues and PRs welcome. Ground rules:
 - `python3 -m pytest` must be green; if your change touches the model-facing
   path, run the live suite too (`python3 -m pytest -m live -v`, needs a
   running LM Studio).
+- A test reaches a real Docker daemon only when it carries
+  `@pytest.mark.docker`. Any other test that starts a `docker` process fails,
+  and the message names the command (`tests/conftest.py`). Fake the call
+  instead: `tests/fake_docker.py` and `tests/docker_fakes.py` hold the fakes.
 - Tool functions never raise; the client raises `LLMError` only; stdout is
   exactly one JSON object post-preflight. These contracts have tests — keep
   them green.
