@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 // Run the actual renderer; task labels must remain text throughout rendering.
+const presentation = require(path.join(__dirname, '../dirtywork/dashboard_assets/presentation.js'));
 const source = fs.readFileSync(path.join(__dirname, '../dirtywork/dashboard_assets/app.js'), 'utf8');
 class Element {
   constructor(tag, className = '', content = '') {
@@ -211,6 +212,7 @@ function taskTypeHarness(fetchResult, detailResult) {
     reviewBusy: false, reviewFeedback: null, reviewNotes: new Map()},
     $: id => { assert.ok(nodes[id], `unexpected task type element: ${id}`); return nodes[id]; },
     element: (tag, className, content) => new Element(tag, className, content),
+    presentation,
     AbortSignal,
     fetch: async (url, options) => { calls.push({url, options}); return fetchResult(url, options); },
     api: async url => { detailCalls.push(url); return detailResult ? detailResult() : run; },
@@ -410,6 +412,13 @@ test('a task type save failure leaves current evidence intact and exposes a retr
   assert.equal(ui.nodes['task-type'].disabled, false);
   assert.equal(ui.state.taskTypeFeedback.error, true);
   assert.ok(ui.nodes['task-type-feedback'].textContent.includes('<script>Save failed</script>'));
+});
+
+test('failed saves end the server message with a full stop before the advice', async () => {
+  const refused = async () => ({ok: false, json: async () => ({error: 'Disk is full'})});
+  const ui = taskTypeHarness(refused);
+  await ui.performTaskType();
+  assert.equal(ui.state.taskTypeFeedback.message, 'Disk is full. Refresh to check the saved type before retrying.');
 });
 
 test('a late task type response cannot replace the run selected while saving', async () => {

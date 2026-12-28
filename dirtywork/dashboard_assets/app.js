@@ -244,9 +244,20 @@
   }
   tab(stored('view') === 'outcomes' ? 'outcomes' : 'activity');
   async function api(path) {
-    const response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
-    if (!response.ok) throw new Error(`Run records request failed (${response.status}).`);
-    return response.json();
+    // `lost` marks the failures where no answer arrived from the dashboard.
+    const lost = error => { throw Object.assign(error, {lost: true}); };
+    const response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(15000)}).catch(lost);
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.error || `Run records request failed (${response.status}).`);
+    }
+    return response.json().catch(error => { if (error.name === 'SyntaxError') throw error; lost(error); });
+  }
+  const lostContact = 'Lost contact with the dashboard. Start it again with: dirtywork dashboard. This page reconnects by itself.';
+  function showError(error, advice) {
+    set('error', error.lost ? lostContact : presentation.sentences(error.message, advice));
+    $('error').title = error.lost ? error.message : '';
+    $('error').hidden = false;
   }
   function renderTaskType(run) {
     const select = $('task-type');
@@ -291,7 +302,7 @@
         state.detail = payload.run; renderDetail(payload.run);
       }
     } catch (error) {
-      state.taskTypeFeedback = {slug, message: error.message + ' Refresh to check the saved type before retrying.', error: true};
+      state.taskTypeFeedback = {slug, message: presentation.sentences(error.message, 'Refresh to check the saved type before retrying.'), error: true};
     } finally {
       state.detailRevision++;
       state.taskTypeBusy = null;
@@ -362,7 +373,7 @@
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
-      state.reviewFeedback = {slug, message: error.message + ' Refresh to check the saved state before retrying.', error: true};
+      state.reviewFeedback = {slug, message: presentation.sentences(error.message, 'Refresh to check the saved state before retrying.'), error: true};
     } finally {
       state.reviewBusy = false;
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }
@@ -987,8 +998,7 @@
       renderDetail(run);
     } catch (error) {
       if (state.selected === slug && state.detailRevision === revision && !state.reviewBusy && !state.taskTypeBusy) {
-        set('error', error.message + ' Keeping the last available values; retrying automatically.');
-        $('error').hidden = false;
+        showError(error, 'Keeping the last available values; retrying automatically.');
       }
     }
   }
@@ -1017,8 +1027,7 @@
       $('connection-dot').classList.add('offline');
       set('connection', 'Disconnected · last available data shown');
       $('connection').title = 'Connection unavailable · retrying automatically every 3 seconds';
-      set('error', error.message + ' Check that dirtywork dashboard is still running. Retrying automatically.');
-      $('error').hidden = false;
+      showError(error, 'Retrying automatically.');
     } finally { state.busy = false; }
   }
   refresh();
