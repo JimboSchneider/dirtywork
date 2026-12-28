@@ -876,36 +876,35 @@ def _export_locked(args, run_dir, data, progress) -> int:
     try:
         rundir.update_run_json(run_dir, merge_export)
     except (OSError, ValueError) as e:
-        print(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
-              f"{earlier_content_note(worktree, args.slug)}", file=sys.stderr)
+        _tell(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
+              f"{earlier_content_note(worktree, args.slug)}")
         return 2
 
     if artifacts.export_status != "ok":
-        print(f"error: export failed: {_safe_line(artifacts.export_status)}\n"
-              f"the volume was kept, so this command can be retried after raising a limit"
-              f"{_and_earlier(worktree, args.slug)}",
-              file=sys.stderr)
+        _tell(f"error: export failed: {artifacts.export_status}")
+        _tell(f"the volume was kept, so this command can be retried after raising a limit"
+              f"{_and_earlier(worktree, args.slug)}")
         return 1
     try:
         workspace.host_read_tree(worktree)
     except WorkspaceError as e:
-        print(f"warning: the work is exported into {worktree}, but its git index could not be "
-              f"read: {e}; run: git -C {worktree} read-tree HEAD", file=sys.stderr)
+        _tell(f"warning: the work is exported into {worktree}, but its git index could not be "
+              f"read: {e}; run: git -C {worktree} read-tree HEAD")
     if not args.keep_volume:
         # export_run never removes the volume; the work is on the host and run.json
         # says so, so the volume goes last (labels are checked, as in `runs clean`).
         volume_log: list = []
         _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
         if any(kind == "skip-volume" for kind, _ in volume_log):
-            print(f"warning: the work is exported, but docker volume {volume} could not be "
-                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}",
-                  file=sys.stderr)
+            _tell(f"warning: the work is exported, but docker volume {volume} could not be "
+                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}")
     kept = stash_dir_for(worktree, args.slug)
     if kept.exists():
-        print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
-              f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
-              f"it is there, and `runs clean` can delete it")
-    print(f"exported '{args.slug}' into {worktree}")
+        print(_safe_line(
+            f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
+            f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
+            f"it is there, and `runs clean` can delete it"))
+    print(_safe_line(f"exported '{args.slug}' into {worktree}"))
     if artifacts.diff_stat:
         print(_safe_text(artifacts.diff_stat))
     return 0

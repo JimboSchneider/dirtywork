@@ -243,6 +243,12 @@ EXPORT_STOPS = {
     "Ctrl-C after the export": (
         (runs.workspace, "host_read_tree"), _raises(KeyboardInterrupt()), 130,
         ["interrupted: the work of 's1' is exported into "]),
+    "run.json cannot be written": (
+        (runs.rundir, "update_run_json"), _raises(OSError(WITH_NEWLINE)), 2,
+        ["error: cannot update run metadata: x\\n"]),
+    "the index cannot be read": (
+        (runs.workspace, "host_read_tree"), _raises(WorkspaceError(WITH_NEWLINE)), 0,
+        ["warning: the work is exported into "]),
 }
 
 
@@ -259,6 +265,14 @@ def test_runs_export_messages_are_spelled_out_on_one_line(stop, tmp_path, monkey
     _assert_lines(err, *lines)
     if rc == 0:
         _assert_lines(out, "earlier content of the worktree is at ", "exported 's1' into ")
+
+
+def test_runs_export_failure_names_the_earlier_content_on_one_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="export_failed: too big"),
+                         worktree=WITH_NEWLINE)
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
+    assert runs.cmd_export(args) == 1
+    _assert_lines(capsys.readouterr().err, "error: export failed: export_failed: too big", "the volume was kept, ")
 
 
 def _later_run(tmp_path, worktree, name):
@@ -386,6 +400,18 @@ def test_safe_json_round_trips_random_strings():
         assert not any(ch in out for ch in DANGEROUS)
 
 
+def test_runs_export_cleanup_messages_are_spelled_out_on_one_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), volume=WITH_NEWLINE)
+    monkeypatch.setattr(runs.docker_args, "container_name", lambda slug: WITH_NEWLINE)
+    monkeypatch.setattr(runs.workspace, "host_read_tree", lambda worktree: None)
+    monkeypatch.setattr(runs, "_clean_docker_resource",
+                        lambda kind, name, repo, slug, log:
+                        log.append(("removed-container" if kind == "container" else "skip-volume", name)))
+    assert runs.cmd_export(args) == 0
+    _assert_lines(capsys.readouterr().err, "removed leftover export container x\\n",
+                  "warning: the work is exported, but docker volume x\\n")
+
+
 @pytest.mark.parametrize("command", ["show", "verdict", "note", "review_start", "snapshot", "export"])
 def test_a_refused_slug_is_spelled_out_on_one_line(command, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
@@ -420,6 +446,20 @@ def test_an_image_name_cannot_add_a_line_to_the_resolve_error(tmp_path, monkeypa
     first, second, end = err.split("\n")
     assert first.startswith("error: cannot resolve image 'x\\n") and first.endswith("': first"), err
     assert second == "second" and not end      # docker's own lines are kept
+
+
+def test_the_volume_that_stays_after_an_export_is_named_on_one_line(tmp_path, monkeypatch, capsys):
+    args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), volume=WITH_NEWLINE)
+    monkeypatch.setattr(runs.workspace, "host_read_tree", lambda worktree: None)
+
+    def stays(kind, name, repo, slug, log, **kwargs):
+        if kind == "volume":
+            log.append(("skip-volume", name))
+    monkeypatch.setattr(runs, "_clean_docker_resource", stays)
+    assert runs.cmd_export(args) == 0
+    err = capsys.readouterr().err
+    _assert_lines(err, "warning: the work is exported, but docker volume x\\n")
+    assert "volume is in use" in err
 
 
 def test_the_ways_on_from_a_refused_export_are_on_the_same_line(tmp_path, monkeypatch, capsys):
