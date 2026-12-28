@@ -196,14 +196,21 @@ test('identical live snapshots retain the table and chart DOM, while changed evi
   assert.notEqual(points(ui)[0], point);
 });
 
-function taskTypeHarness(fetchResult, detailResult) {
+function sessionStore(entries = new Map()) {
+  return {entries, getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => { entries.set(key, String(value)); },
+    removeItem: key => { entries.delete(key); }};
+}
+
+function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStore()) {
   const start = source.indexOf('  function renderTaskType(run)');
   assert.notEqual(start, -1, 'the editable task type renderer must exist');
   const end = source.indexOf('  function renderReviewControls(run)', start);
   assert.ok(end > start, 'task type controls must precede review controls');
   const nodes = Object.fromEntries(['task-type', 'task-type-source', 'task-type-feedback',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title', 'review-summary-note',
-    'start-review', 'accept-review', 'reject-review', 'review-note', 'review-controls-state', 'review-feedback', 'repository']
+    'start-review', 'accept-review', 'reject-review', 'review-note', 'review-note-details', 'review-controls-state',
+    'review-feedback', 'repository']
     .map(id => [id, new Element(id === 'task-type' ? 'select' : 'div')]));
   const run = {slug: 'run with spaces', verdict: 'accept', review_duration_s: 12,
     task_type: {id: 'code', label: 'Code changes', source: 'suggested'}};
@@ -216,7 +223,7 @@ function taskTypeHarness(fetchResult, detailResult) {
     $: id => { assert.ok(nodes[id], `unexpected task type element: ${id}`); return nodes[id]; },
     element: (tag, className, content) => new Element(tag, className, content),
     presentation,
-    AbortSignal,
+    AbortSignal, sessionStorage,
     fetch: async (url, options) => { calls.push({url, options}); return fetchResult(url, options); },
     api: async url => { detailCalls.push(url); return detailResult ? detailResult() : run; },
     renderDetail: detail => { rendered.push(detail); }, refresh: () => {},
@@ -541,6 +548,81 @@ test('a late review response cannot replace a newer detail revision for the same
   await reviewing;
   assert.equal(ui.state.detail, newer);
   assert.equal(ui.rendered.length, 0);
+});
+
+const draftKey = 'dirtywork.note.run with spaces';
+const reviewable = ui => Object.assign(ui.state.detail,
+  {verdict: null, review_eligible: true, review_in_progress: true});
+function typeNote(ui, text) {
+  ui.nodes['review-note'].value = text;
+  ui.nodes['review-note'].listeners.input();
+}
+
+test('a review note survives a reload and belongs to its run only', () => {
+  const store = sessionStore();
+  const before = taskTypeHarness(undefined, undefined, store);
+  before.renderReviewControls(reviewable(before));
+  typeNote(before, 'Checked the rounding');
+  assert.equal(store.entries.get(draftKey), 'Checked the rounding');
+  const after = taskTypeHarness(undefined, undefined, store);
+  after.renderReviewControls({...reviewable(after), slug: 'another-run'});
+  assert.equal(after.nodes['review-note'].value, '');
+  after.renderReviewControls(reviewable(after));
+  assert.equal(after.nodes['review-note'].value, 'Checked the rounding');
+  typeNote(after, '');
+  assert.equal(store.entries.has(draftKey), false);
+});
+
+test('a note restored after a reload is sent with the decision', async () => {
+  const store = sessionStore(new Map([[draftKey, 'Typed before the reload']]));
+  const ui = taskTypeHarness(async () => ({ok: false, json: async () => ({})}), undefined, store);
+  reviewable(ui);
+  await ui.performReview('accept');
+  assert.equal(JSON.parse(ui.calls[0].options.body).note, 'Typed before the reload');
+});
+
+test('a saved decision drops the draft, while starting a review keeps it', async () => {
+  for (const [action, kept] of [['start', true], ['accept', false], ['reject', false]]) {
+    const store = sessionStore();
+    const ui = taskTypeHarness(async () => ({ok: true, json: async () => ({run: ui.state.detail})}), undefined, store);
+    ui.renderReviewControls(reviewable(ui));
+    typeNote(ui, 'My findings');
+    await ui.performReview(action);
+    assert.equal(store.entries.has(draftKey), kept, action);
+  }
+});
+
+test('a decision that was saved despite a failed request replaces and drops the draft', () => {
+  const store = sessionStore();
+  const ui = taskTypeHarness(undefined, undefined, store);
+  ui.renderReviewControls(reviewable(ui));
+  typeNote(ui, 'My findings');
+  assert.equal(store.entries.get(draftKey), 'My findings');
+  ui.renderReviewControls({...ui.state.detail, verdict: 'accept', note: 'Saved findings'});
+  assert.equal(ui.nodes['review-note'].value, 'Saved findings');
+  assert.equal(store.entries.has(draftKey), false);
+});
+
+test('review notes still work when browser storage throws', () => {
+  const fail = () => { throw new Error('storage is blocked'); };
+  const ui = taskTypeHarness(undefined, undefined, {getItem: fail, setItem: fail, removeItem: fail});
+  const run = reviewable(ui);
+  ui.renderReviewControls(run);
+  typeNote(ui, 'Kept in memory');
+  ui.renderReviewControls({...run, slug: 'another-run'});
+  assert.equal(ui.nodes['review-note'].value, '');
+  ui.renderReviewControls(run);
+  assert.equal(ui.nodes['review-note'].value, 'Kept in memory');
+});
+
+test('a restored note opens its section, so it is not sent unseen', () => {
+  const store = sessionStore(new Map([[draftKey, 'Typed before the reload']]));
+  const ui = taskTypeHarness(undefined, undefined, store);
+  const run = reviewable(ui);
+  ui.renderReviewControls({...run, slug: 'another-run'});
+  assert.ok(!ui.nodes['review-note-details'].open);
+  ui.renderReviewControls(run);
+  assert.equal(ui.nodes['review-note-details'].open, true);
 });
 
 test('the outcome lists are rebuilt only when their data changes', () => {

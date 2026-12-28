@@ -326,6 +326,19 @@
     }
   }
   $('task-type').addEventListener('change', performTaskType);
+  // Unsaved review notes: memory first, copied to session storage so a reload keeps them.
+  const noteKey = slug => 'dirtywork.note.' + slug;
+  function noteDraft(slug) {
+    if (state.reviewNotes.has(slug)) return state.reviewNotes.get(slug);
+    try { return sessionStorage.getItem(noteKey(slug)) || ''; } catch { return ''; }
+  }
+  function keepNoteDraft(slug, text) {
+    state.reviewNotes.set(slug, text);
+    try {
+      if (text) sessionStorage.setItem(noteKey(slug), text);
+      else sessionStorage.removeItem(noteKey(slug));
+    } catch { /* Blocked or full storage leaves the copy in memory. */ }
+  }
   function renderReviewControls(run) {
     $('repository').disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const settled = Boolean(run.verdict);
@@ -352,11 +365,15 @@
     $('reject-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
     $('review-note').disabled = state.reviewBusy || !eligible;
     if (settled) {
+      // The saved note replaces the draft, also when the browser saw the save fail.
+      keepNoteDraft(run.slug, '');
       $('review-note').value = run.note || '';
       $('review-note').dataset.slug = run.slug;
     } else if ($('review-note').dataset.slug !== run.slug) {
-      $('review-note').value = state.reviewNotes.get(run.slug) || '';
+      $('review-note').value = noteDraft(run.slug);
       $('review-note').dataset.slug = run.slug;
+      // A restored note is sent with the decision, so it must be in sight.
+      if ($('review-note').value) $('review-note-details').open = true;
     }
     set('review-controls-state', settled ? 'Review saved' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : run.review_in_progress ? `${duration(run.review_elapsed_s)} · Timer running` : 'Start review to begin timing');
     const feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
@@ -365,13 +382,14 @@
     $('review-feedback').classList.toggle('review-error', Boolean(feedback?.error));
   }
   $('review-note').addEventListener('input', () => {
-    if (state.selected) state.reviewNotes.set(state.selected, $('review-note').value);
+    if (state.selected) keepNoteDraft(state.selected, $('review-note').value);
   });
   async function performReview(action) {
     if (state.reviewBusy || state.taskTypeBusy || !state.detail || state.detail.slug !== state.selected) return;
     const slug = state.selected;
     const token = state.snapshot?.csrf_token;
     if (!token) return;
+    const note = noteDraft(slug);
     state.reviewBusy = true;
     const revision = ++state.detailRevision;
     state.reviewFeedback = {slug, message: 'Saving…', error: false};
@@ -380,11 +398,12 @@
     try {
       const response = await fetch('/api/runs/' + encodeURIComponent(slug) + '/review', {
         method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dirtywork-CSRF': token},
-        body: JSON.stringify({action, note: state.reviewNotes.get(slug) || ''}),
+        body: JSON.stringify({action, note}),
         signal: AbortSignal.timeout(15000),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not save the review.');
+      if (action !== 'start') keepNoteDraft(slug, '');
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
@@ -428,7 +447,7 @@
     const context = all ? 'All repositories' : `Repository: ${state.repository || 'Not recorded'}`;
     const total = state.snapshot.summary.total;
     const description = `${state.repositoryNotice || ''}${context} · ${number(total)} recorded ${total === 1 ? 'run' : 'runs'}`;
-    if ($('repository-context').textContent !== description) set('repository-context', description);
+    set('repository-context', description);
     set('token-scope', `Lifetime · ${scope.toLowerCase()} · including demos`);
     set('outcomes-scope', `${scope} · all runs, including demos`);
     set('funnel-scope', `${scope} · including demos`);
