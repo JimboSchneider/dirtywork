@@ -1352,14 +1352,14 @@ def _keep_volume_why(slug: str, data: dict) -> str:
     state = None
     if data.get("worktree"):  # a run.json without one is not the current directory
         try:
-            state = export_worktree_state(data, slug)
+            state = export_worktree_state(data, slug, later_run_in_worktree(rundir.RUNS_DIR, data, slug))
         except OSError:
             pass
     if state in EXPORT_ACCEPTS:
         return f"{head} -- run 'dirtywork runs export {slug}' first"
-    if state == "occupied" and not data.get("resumed_by"):  # else the files may be a later run's
+    if state == "occupied":
         return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
-                f"not empty -- if the work is already in the worktree, remove the volume with "
+                f"not empty -- if all of the work is already in the worktree, remove the volume with "
                 f"'docker volume rm {data['volume']}'")
     return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
             f"-- run it to see why")

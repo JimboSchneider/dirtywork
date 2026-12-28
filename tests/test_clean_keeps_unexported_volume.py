@@ -78,7 +78,7 @@ def _t1(slug, status):
 
 def _t2(slug, status):
     return (f"{_head(slug, status)}, but 'dirtywork runs export {slug}' would refuse "
-            f"because the worktree is not empty -- if the work is already in the worktree, "
+            f"because the worktree is not empty -- if all of the work is already in the worktree, "
             f"remove the volume with 'docker volume rm dw-{slug}-work'")
 
 
@@ -367,19 +367,23 @@ def export_goes_on(slug, monkeypatch):
     return bool(reached)
 
 
-@pytest.mark.parametrize("state", ["missing", "pristine", "prior", "stash-blocked", "occupied"])
-def test_the_first_text_is_printed_exactly_when_the_real_export_gets_past_the_worktree(
+# later-run: a run that shares the worktree and started later, with no `resumed_by` naming it
+@pytest.mark.parametrize("state", ["missing", "pristine", "prior", "stash-blocked", "occupied", "later-run",
+                                   "pristine-later"])
+def test_the_first_text_is_printed_exactly_when_the_real_export_goes_on(
         tmp_path, repo, monkeypatch, capsys, state):
-    extra = {"resumed_from": "old"} if state in ("prior", "stash-blocked") else {}
+    extra = {"resumed_from": "old"} if state in ("prior", "stash-blocked", "later-run") else {}
     if state == "missing":
         extra["worktree"] = str(tmp_path / "gone")
     wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", **extra)
-    if state in ("prior", "stash-blocked", "occupied"):
+    if state in ("prior", "stash-blocked", "occupied", "later-run"):
         (wt / "work.txt").write_text("x")
     if state == "stash-blocked":
         stash_dir_for(wt, "slug1").mkdir()
+    if state in ("later-run", "pristine-later"):
+        _docker_run_json(tmp_path / "runs", "newer", repo, wt, started="2026-01-02T00:00:00+00:00")
     runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert (_first("slug1", "n/a") in out) == export_goes_on("slug1", monkeypatch)
     assert (_second("slug1", "n/a") in out) == (state == "occupied")
-    assert (_third("slug1", "n/a") in out) == (state in ("missing", "stash-blocked"))
+    assert (_third("slug1", "n/a") in out) == (state in ("missing", "stash-blocked", "later-run"))

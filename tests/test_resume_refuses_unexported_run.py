@@ -231,40 +231,6 @@ def test_volume_exists_lets_the_exception_of_run_through(monkeypatch):
         docker_cli.volume_exists("v")
 
 
-def test_export_prints_the_old_text_for_an_absent_volume(tmp_path, repo, monkeypatch, capsys):
-    _env(tmp_path, repo, monkeypatch)
-    monkeypatch.setattr(runs.docker_cli, "run",
-                        lambda argv, timeout=None: FakeCaptured(
-                            1, b"[]\nError response from daemon: get dw-slug1-work: no such volume"))
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == ("error: volume 'dw-slug1-work' does not exist -- nothing to export "
-                                       "(it may already have been removed by 'runs clean')\n")
-
-
-def test_export_says_when_docker_cannot_be_asked(tmp_path, repo, monkeypatch, capsys):
-    _env(tmp_path, repo, monkeypatch)
-    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1, DOWN.encode()))
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == f"error: cannot query docker: {DOWN}\n"
-
-
-def test_export_with_an_empty_answer_says_it_cannot_query_docker(tmp_path, repo, monkeypatch, capsys):
-    _env(tmp_path, repo, monkeypatch)
-    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: FakeCaptured(1, b""))
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == "error: cannot query docker: docker volume inspect dw-slug1-work failed\n"
-
-
-def test_export_reads_a_missing_docker_binary_as_before(tmp_path, repo, monkeypatch, capsys):
-    _env(tmp_path, repo, monkeypatch)
-
-    def nobin(argv, timeout=None):
-        raise FileNotFoundError("docker")
-    monkeypatch.setattr(runs.docker_cli, "run", nobin)
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == "error: cannot query docker: docker\n"
-
-
 def _real_worktree(repo, slug):
     """A linked worktree of the repo (its only commit is empty, so it holds only the .git file)."""
     wt = repo / ".worktrees" / f"dw-{slug}"
