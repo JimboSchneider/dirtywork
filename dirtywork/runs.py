@@ -42,7 +42,8 @@ SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
-from .termtext import CONTROL_CHARS as _CONTROL_CHARS, safe_line as _safe_line, safe_text as _safe_text
+from .termtext import (CONTROL_CHARS as _CONTROL_CHARS, safe_line as _safe_line, safe_text as _safe_text,
+                       tell as _tell)
 
 
 class RunsError(Exception):
@@ -617,7 +618,7 @@ def cmd_show(args) -> int:
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     # `getattr`, not `args.x`: existing callers build a Namespace with
@@ -689,7 +690,7 @@ def cmd_export(args) -> int:
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     if data.get("sandbox") != "docker":
@@ -920,7 +921,7 @@ def cmd_review_start(args) -> int:
         updated = rundir.update_run_json(
             run_dir, lambda current: start_review(current, now, run_dir=run_dir))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"review timer started for '{args.slug}' at {updated['review_started_at']}")
     return 0
@@ -935,7 +936,7 @@ def cmd_verdict(args) -> int:
             run_dir, lambda current: record_verdict(
                 current, args.verdict, args.note, args.review_seconds, now, run_dir=run_dir))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"recorded verdict '{args.verdict}' for '{args.slug}'")
     return 0
@@ -947,7 +948,7 @@ def cmd_note(args) -> int:
         run_dir, data = _open_run(args.slug)
         rundir.update_run_json(run_dir, lambda current: record_note(current, args.text))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"recorded note for '{args.slug}'")
     return 0
@@ -976,18 +977,18 @@ def cmd_snapshot(args) -> int:
     try:
         run_dir = _existing_run_dir(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     try:
         data = load_prior_run(run_dir)
     except ResumeError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     try:
         preflight_run_worktree(data, action="snapshot")
     except ResumeError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     # load_prior_run already required "branch" to be a str (_REQUIRED_STR_KEYS);
     # only the empty-string case still needs a check here.
@@ -1002,14 +1003,14 @@ def cmd_snapshot(args) -> int:
         sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {args.slug}",
                                 report=report)
     except WorkspaceError as e:
-        print(f"error: {_safe_text(str(e))}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     line = f"snapshot {sha} on {branch}" if sha else "nothing to snapshot"
     skipped = report.get("skipped", 0)
     if skipped:
         noun = "entry" if skipped == 1 else "entries"
         line += f" ({skipped} non-regular {noun} skipped)"
-    print(line)
+    print(_safe_line(line))
     return 0
 
 

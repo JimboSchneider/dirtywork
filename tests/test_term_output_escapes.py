@@ -20,6 +20,7 @@ from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.workspace import WorkspaceError
 
 from .provider_doubles import DictProvider, patch_provider, text_body
+from .test_resume import _prior
 
 # U+009B, U+007F, U+061C, U+200E, U+2028, U+202E, U+2066.
 DANGEROUS = "\u009b\u007f\u061c\u200e\u2028\u202e\u2066"
@@ -38,6 +39,7 @@ def _assert_spelled(text):
 
 
 def test_helpers_are_one_object():
+    assert runs._tell is termtext.tell
     assert runs._safe_text is termtext.safe_text
     assert runs._safe_line is termtext.safe_line
     assert runs._CONTROL_CHARS is termtext.CONTROL_CHARS
@@ -215,6 +217,21 @@ def _assert_lines(text, *starts):
     _assert_spelled(text)
 
 
+def _snapshot(slug):
+    return runs.cmd_snapshot(argparse.Namespace(slug=slug))
+
+
+def _resumable(tmp_path, monkeypatch, **run_json):
+    """The run s1 with a worktree that the resume checks accept."""
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(m, "RUNS_DIR", tmp_path / "runs")
+    prior = _prior(tmp_path, **run_json)
+    run_dir = tmp_path / "runs" / "s1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps(prior))
+    return Path(prior["worktree"])
+
+
 @pytest.mark.parametrize("exported", [False, True])
 def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, tmp_path, capsys):
     sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
@@ -310,6 +327,26 @@ def test_safe_json_round_trips_random_strings():
         out = termtext.safe_json(json.dumps(s, ensure_ascii=False))
         assert json.loads(out) == s
         assert not any(ch in out for ch in DANGEROUS)
+
+
+@pytest.mark.parametrize("command", ["show", "verdict", "note", "review_start", "snapshot", "export"])
+def test_a_refused_slug_is_spelled_out_on_one_line(command, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    args = argparse.Namespace(slug=WITH_NEWLINE, verdict="accept", note=None, review_seconds=1, text="t")
+    assert getattr(runs, "cmd_" + command)(args) == 2
+    _assert_lines(capsys.readouterr().err, "error: ")
+
+
+# Git accepts this as a branch name.
+BRANCH = "dirtywork/a\u009b31m\u202eb"
+BRANCH_SPELLED = "dirtywork/a\\x9b31m\\u202eb"
+
+
+def test_runs_snapshot_line_spells_out_the_branch(tmp_path, monkeypatch, capsys):
+    _resumable(tmp_path, monkeypatch, branch=BRANCH)
+    monkeypatch.setattr(runs, "snapshot_worktree", lambda *a, **k: "abc")
+    assert _snapshot("s1") == 0
+    assert capsys.readouterr().out == f"snapshot abc on {BRANCH_SPELLED}\n"
 
 
 def test_docker_warning_is_spelled_out_on_one_line(capsys):
