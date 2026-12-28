@@ -94,29 +94,30 @@ def _third(slug, status):
     return _skip(_t3(slug, status), slug)
 
 
-def _kept_dir(run_dir):
+SKIPS = "skips the check that keeps a volume with no finished export"
+DOES = f"{SKIPS}, and removes the worktree with any uncommitted changes in it"
+
+
+def _kept_dir(run_dir, does=None):
     return (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
-            f"(--force skips the check that keeps a volume with no finished export, and removes the worktree "
-            f"with any uncommitted changes in it)")
+            f"(--force {does or DOES})")
 
 
 def _old_kept_dir(run_dir):
     return (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
-            f"-- re-run with --force")
+            f"-- fix that first, then re-run")
 
 
-def _dead(volume_text):
+def _dead(volume_text, does):
     return ("skip: 'slug1': status is 'running' with a dead host process; if docker volume "
-            f"dw-slug1-work still exists: {volume_text} (--force confirms the cleanup; it skips "
-            f"the check that keeps a volume with no finished export, and removes the worktree with any "
-            f"uncommitted changes in it)")
+            f"dw-slug1-work still exists: {volume_text} (--force confirms the cleanup; it {does})")
 
 
-def _check_kept(run_dir, wt, fake, capsys, rc, expected):
+def _check_kept(run_dir, wt, fake, capsys, rc, expected, does=None):
     out = capsys.readouterr().out.splitlines()
     assert expected in out
     assert any(line.startswith("kept-worktree: ") for line in out)
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, does) in out
     assert not any("re-run with --force" in line for line in out)
     assert _volume_rms(fake) == []
     assert wt.exists() and run_dir.exists()
@@ -147,9 +148,13 @@ def test_resume_with_its_stash_present_gets_the_third_text(tmp_path, repo, monke
     wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a",
                                resumed_from="old")
     (wt / "work.txt").write_text("x")
-    stash_dir_for(wt, "slug1").mkdir()
+    stash = stash_dir_for(wt, "slug1")
+    stash.mkdir()
     rc = runs.cmd_clean(_args("slug1"))
-    _check_kept(run_dir, wt, fake, capsys, rc, _third("slug1", "n/a"))
+    out = capsys.readouterr().out.splitlines()
+    assert _third("slug1", "n/a") in out and any(line.startswith("kept-stash: ") for line in out)
+    assert f"and deletes {stash} beside the worktree" in out[-1]
+    assert _volume_rms(fake) == [] and wt.exists() and run_dir.exists() and rc == 1
 
 
 def test_late_window_gets_the_second_text(tmp_path, repo, monkeypatch, capsys):
@@ -165,7 +170,7 @@ def test_late_window_of_a_run_a_later_run_resumed_gets_the_third_text(tmp_path, 
                                resumed_by="newer")
     (wt / "work.txt").write_text("x")
     rc = runs.cmd_clean(_args("slug1"))
-    _check_kept(run_dir, wt, fake, capsys, rc, _third("slug1", "n/a"))
+    _check_kept(run_dir, wt, fake, capsys, rc, _third("slug1", "n/a"), SKIPS)
 
 
 def test_missing_worktree_says_it_is_gone_and_the_volume_can_be_read_by_hand(tmp_path, repo, monkeypatch, capsys):
@@ -174,7 +179,7 @@ def test_missing_worktree_says_it_is_gone_and_the_volume_can_be_read_by_hand(tmp
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert _skip(_t4("slug1", "n/a")) in out
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, SKIPS) in out
     assert _volume_rms(fake) == []
     assert run_dir.exists() and rc == 1
 
@@ -196,7 +201,7 @@ def test_no_worktree_recorded_gets_the_third_text(tmp_path, repo, monkeypatch, c
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
     assert _third("slug1", "n/a") in out
-    assert _kept_dir(run_dir) in out
+    assert _kept_dir(run_dir, SKIPS) in out
     assert _volume_rms(fake) == []
     assert run_dir.exists() and rc == 1
 
@@ -321,7 +326,14 @@ def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
     if state == "stash-blocked":
         stash_dir_for(wt, "slug1").mkdir()
     rc = runs.cmd_clean(_args("slug1"))
-    assert capsys.readouterr().out.splitlines() == [_dead(text("slug1", "n/a"))]
+    does = DOES
+    if state in ("occupied-resumed", "missing", "none"):
+        does = SKIPS
+    if state == "stash-blocked":
+        does = (f"{SKIPS}, removes the worktree with any uncommitted changes in it, and deletes "
+                f"{stash_dir_for(wt, 'slug1')} beside the worktree (look at it or move it first: it can hold "
+                f"the only copy of a run's work)")
+    assert capsys.readouterr().out.splitlines() == [_dead(text("slug1", "n/a"), does)]
     assert fake.calls == [] and run_dir.exists()
     assert rc == 1
 

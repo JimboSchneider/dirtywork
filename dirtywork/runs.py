@@ -1048,7 +1048,7 @@ def _staleness(slug: str, data: dict, force: bool):
     if no_finished_export(data):
         return False, ("status is 'running' with a dead host process; if docker volume "
                        f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
-                       f"confirms the cleanup; it {_FORCE_DOES})")
+                       f"confirms the cleanup; it {_force_does(data, slug)})")
     return False, ("status is 'running' with a dead host process -- pass --force to "
                    "confirm cleanup")
 
@@ -1365,17 +1365,28 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
         log.append(("removed-rundir", str(run_dir)))
 
 
-_FORCE_DOES = ("skips the check that keeps a volume with no finished export, and removes the worktree "
-               "with any uncommitted changes in it")
+def _force_does(data: dict, slug: str) -> str:
+    """What --force does beyond a plain clean, said about this run."""
+    fate = _force_clears_worktree(data)
+    does = ["skips the check that keeps a volume with no finished export"]
+    if fate == "removes":
+        does.append("removes the worktree with any uncommitted changes in it")
+    stashes = _stash_targets(data, slug, fate != "keeps")
+    if stashes:
+        does.append(f"deletes {', '.join(str(p) for p in stashes)} beside the worktree (look at it or move "
+                    f"it first: it can hold the only copy of a run's work)")
+    if len(does) == 1:
+        return does[0]
+    return f"{', '.join(does[:-1])}, and {does[-1]}"
 
 
-def _kept_run_dir(run_dir: Path, guarded: bool) -> tuple:
-    if guarded:
-        return ("kept-run-dir",
-                f"{run_dir}: kept because a resource it describes was not removed "
-                f"(--force {_FORCE_DOES})")
-    return ("kept-run-dir",
-            f"{run_dir}: kept because a resource it describes was not removed -- re-run with --force")
+def _kept_run_dir(run_dir: Path, force_does: str | None) -> tuple:
+    """`force_does` is given when the check that keeps an unexported volume applied. Otherwise what
+    stopped the clean is named in its own line, with --force there if that is what helps."""
+    why = f"{run_dir}: kept because a resource it describes was not removed"
+    if force_does:
+        return ("kept-run-dir", f"{why} (--force {force_does})")
+    return ("kept-run-dir", f"{why} -- fix that first, then re-run")
 
 
 def _keep_volume_why(slug: str, data: dict) -> str:
@@ -1436,13 +1447,13 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
                     f"'{data.get('worktree')}': kept because a docker resource of this "
                     f"run was not removed -- fix that first, then re-run"))
         _log_kept_stashes(data, slug, force, log)
-        log.append(_kept_run_dir(run_dir, guarded))
+        log.append(_kept_run_dir(run_dir, _force_does(data, slug) if guarded else None))
         return log
 
     worktree_removed = _clean_worktree_and_branch(data, force, log)
     _clean_stashes(data, slug, worktree_removed, force, log)
     if any(action.startswith("skip") for action, _ in log):
-        log.append(_kept_run_dir(run_dir, guarded))
+        log.append(_kept_run_dir(run_dir, _force_does(data, slug) if guarded else None))
     else:
         _clean_run_dir(run_dir, keep_transcript, log)
     return log
