@@ -1113,7 +1113,14 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
     except Exception as e:
         log.append((f"skip-{kind}", f"'{name}': removal failed: {e}"))
         return
-    log.append((f"removed-{kind}" if rm.returncode == 0 else f"skip-{kind}", name))
+    if rm.returncode == 0:
+        log.append((f"removed-{kind}", name))
+        return
+    said = rm.output.decode("utf-8", errors="replace").strip()
+    why = f"'{name}': docker did not remove it" + (f": {said}" if said else "")
+    if kind == "volume":
+        why += f". {volume_in_use_note(slug)}"
+    log.append((f"skip-{kind}", why))
 
 
 def _worktree_is_dirty(worktree: str) -> bool:

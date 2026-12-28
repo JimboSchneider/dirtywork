@@ -98,8 +98,6 @@ def test_a_failed_then_a_good_export_of_a_killed_run_resumes_without_feedback(
 # ---- what --force says it does ----
 
 SKIPS = "skips the check that keeps a volume with no finished export"
-
-
 LOOK = " (look at it or move it first: it can hold the only copy of a run's work)"
 
 
@@ -271,6 +269,37 @@ def test_a_dead_run_that_force_takes_nothing_from_gets_the_short_line(tmp_path, 
     _, out = _clean(capsys)
     assert out == ["skip: 'slug1': status is 'running' with a dead host process -- pass --force to "
                    "confirm cleanup"]
+
+
+# ---- docker does not remove the volume ----
+
+IN_USE = b"Error response from daemon: remove dw-slug1-work: volume is in use - [abc]\n"
+
+
+def test_skip_volume_line_carries_dockers_reply_and_the_note(tmp_path, repo, monkeypatch, capsys):
+    _, _, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="ok")
+    fake.script(["volume", "rm"], FakeCaptured(1, IN_USE))
+    rc, out = _clean(capsys)
+    assert (f"skip-volume: 'dw-slug1-work': docker did not remove it: {IN_USE.decode().strip()}. "
+            f"{in_use()}") in out
+    assert rc == 1
+
+
+def test_export_warning_for_a_volume_that_stays_has_the_note(tmp_path, repo, monkeypatch, capsys):
+    _env(tmp_path, repo, monkeypatch)
+    inner = runs.docker_cli.run
+    monkeypatch.setattr(runs.docker_cli, "run", lambda argv, timeout=None: (
+        FakeCaptured(1, IN_USE) if argv[:2] == ["volume", "rm"] else inner(argv, timeout)))
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert (f"docker volume dw-slug1-work could not be removed; remove it with: docker volume rm "
+            f"dw-slug1-work. {in_use()}\n") in capsys.readouterr().err
+
+
+def test_the_volume_is_looked_into_with_the_runs_own_image(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", image="mine:1")
+    shutil.rmtree(wt)
+    _, out = _clean(capsys)
+    assert any("docker run --rm -v dw-slug1-work:/work:ro mine:1 ls -la /work" in text for text in out)
 
 
 # ---- a worktree name that reads as a glob pattern ----
