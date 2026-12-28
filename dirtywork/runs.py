@@ -11,6 +11,7 @@ imported by value, so tests can point it at a tmp_path.
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import os
@@ -21,10 +22,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import rundir
+from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, find_stashes, load_prior_run, pid_alive,
-                      preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (ResumeError, earlier_content_note, export_worktree_state, find_stashes,
+                     finish_by_hand_note, later_run_in_worktree, load_prior_run, pid_alive,
+                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -53,18 +55,6 @@ def format_table(columns, rows) -> str:
     for row in rows:
         lines.append(COLUMN_GAP.join(str(row.get(c, "")).ljust(widths[c]) for c in columns).rstrip())
     return "\n".join(lines)
-
-
-def _iter_run_dirs(runs_dir: Path):
-    runs_dir = Path(runs_dir)
-    if not runs_dir.is_dir():
-        return
-    for d in sorted(runs_dir.iterdir()):
-        if d.is_dir() and (d / "run.json").exists():
-            yield d
-
-
-_DOCKER_ABSENT_RE = re.compile(r"no such (?:object|container|volume)\b", re.IGNORECASE)
 
 
 def _run_dir_for(slug: str) -> Path:
@@ -163,7 +153,7 @@ def _resumed_mark(data: dict) -> str:
 def cmd_list(args) -> int:
     containers, volumes = _docker_state()
     rows = []
-    for run_dir in _iter_run_dirs(rundir.RUNS_DIR):
+    for run_dir in rundir.iter_run_dirs(rundir.RUNS_DIR):
         slug = run_dir.name
         try:
             data = rundir.read_run_json(run_dir)
@@ -676,8 +666,17 @@ def cmd_show(args) -> int:
 def cmd_export(args) -> int:
     """Spec SP3 section 4: re-run the SP2 section 7 export for a run whose volume
     still exists (a crash, or `export_failed` after the operator raised a limit).
-    Refuses a non-empty worktree, a still-running run, and anything that is not a
-    docker-sandbox run."""
+    Refuses a non-empty worktree (except that of a resumed run whose export never
+    finished and that no later run came into), a still-running run, and anything that
+    is not a docker-sandbox run.
+
+    One exception to "never remove anything this invocation did not create"
+    (DockerSandbox.check_name_collision): a leftover `<container>-export` from an
+    interrupted export of this same run is removed first. It is the run's own
+    by-product and holds no data (export_create_argv mounts the volume and the
+    objects dir read-only; its tmpfs scratch is rebuilt by every export). The
+    removal goes through _clean_docker_resource, so it only touches that exact
+    name and only when its labels match this run and repo."""
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
@@ -693,33 +692,106 @@ def cmd_export(args) -> int:
               f"wait for it to finish before exporting", file=sys.stderr)
         return 2
 
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(rundir.export_lock(run_dir))
+        except rundir.ExportInProgress:
+            print(f"error: another 'runs export' of '{args.slug}' is in progress; "
+                  f"wait for it to finish", file=sys.stderr)
+            return 2
+        except OSError as e:
+            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            return 2
+        # run.json may have changed while another export held the lock
+        try:
+            run_dir, data = _open_run(args.slug)
+        except RunsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        progress: dict = {}
+        try:
+            return _export_locked(args, run_dir, data, progress)
+        except KeyboardInterrupt:
+            # The volume is removed only after the work is in the worktree (see _export_locked),
+            # so nothing is lost whatever was interrupted: say where things stand, not a traceback.
+            if "exported" in progress:
+                worktree, volume = progress["exported"]
+                note = finish_by_hand_note(worktree, args.slug, None if args.keep_volume else volume)
+                print(f"interrupted: {note}", file=sys.stderr)
+            else:
+                note = _and_earlier(Path(data.get("worktree", "")), args.slug)
+                print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
+                      f"missing the work, run this command again; the docker volume is kept until an "
+                      f"export has finished{note}", file=sys.stderr)
+            return 130
+
+
+def _and_earlier(worktree: Path, slug: str) -> str:
+    """earlier_content_note as the end of a message that has no final period."""
+    note = earlier_content_note(worktree, slug)
+    return f".{note}" if note else ""
+
+
+def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str | None:
+    """Why `runs export` must not go on, or None. Changes nothing, and asks Docker nothing when the
+    worktree alone settles it."""
+    worktree = Path(data.get("worktree", ""))
+    volume = data["volume"]
+    if state == "missing":
+        return f"worktree {worktree} is missing; nothing to export into"
+    if state == "occupied":
+        return (f"worktree {worktree} is not empty (it holds more than the .git file); "
+                f"the export refuses to overwrite work already on disk")
+    try:
+        exists = docker_cli.volume_exists(volume)
+    except Exception as e:
+        return f"cannot query docker: {e}"
+    kept = stash_dir_for(worktree, slug)
+    if not exists:
+        text = (f"volume '{volume}' does not exist -- nothing to export "
+                f"(it may already have been removed by 'runs clean')")
+        if state != "pristine":
+            text += f". Keep what is in worktree {worktree}: it may be the only full copy of a run's work"
+        if kept.exists():
+            too = "" if state == "pristine" else " too"
+            text += f". Keep {kept}{too}: it holds earlier content of the worktree"
+        return text
+    move_out = (f"Docker volume {volume} still exists and may hold the work of '{slug}'. Move everything "
+                f"except the .git file out of the worktree to a place you keep (do not delete it), then "
+                f"run this command again")
+    if state == "stash-blocked":
+        return (f"worktree {worktree} is not empty and earlier content of it is also at {kept}; "
+                f"this command will not merge or replace either. {move_out}")
+    if state == "later-run":
+        return (f"run '{later}' was started in worktree {worktree}, or exported into it, after '{slug}' was "
+                f"started, so the files there may be the work of '{later}', and this command will not "
+                f"replace them. If '{later}' is still running, wait for it first. {move_out}")
+    return None
+
+
+def _export_locked(args, run_dir, data, progress) -> int:
+    """The body of cmd_export, run while the export lock is held. Sets progress["exported"]
+    once the work is in the worktree, for cmd_export's interrupt message."""
     volume = data.get("volume") or ""
     if not volume:
         print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
         return 2
     worktree = Path(data.get("worktree", ""))
-    if not worktree.is_dir():
-        print(f"error: worktree {worktree} is missing; nothing to export into", file=sys.stderr)
-        return 2
     try:
-        pristine = export.worktree_is_pristine(worktree)
+        later = later_run_in_worktree(rundir.RUNS_DIR, data, args.slug)
+        state = export_worktree_state(data, args.slug, later)
     except OSError as e:
-        print(f"error: cannot read worktree {worktree}: {e}", file=sys.stderr)
+        print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
         return 2
-    if not pristine:
-        print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
-              f"the export refuses to overwrite work already on disk", file=sys.stderr)
+    refusal = _export_refusal(data, args.slug, state, later)
+    if refusal:
+        print(f"error: {refusal}", file=sys.stderr)
         return 2
-
-    try:
-        cp = docker_cli.run(["volume", "inspect", volume], timeout=docker_cli.T_QUERY)
-    except Exception as e:
-        print(f"error: cannot query docker: {e}", file=sys.stderr)
-        return 2
-    if cp.returncode != 0:
-        print(f"error: volume '{volume}' does not exist -- nothing to export "
-              f"(it may already have been removed by 'runs clean')", file=sys.stderr)
-        return 2
+    aside = None
+    if state == "prior":
+        # A resume whose export never finished: the worktree holds earlier content, normally the
+        # export the resume started from. It is moved aside just before the export.
+        aside = stash_dir_for(worktree, args.slug)
 
     repo = Path(data["repo"])
     try:
@@ -739,12 +811,43 @@ def cmd_export(args) -> int:
                                    keep_volume=args.keep_volume,
                                    max_worktree_mb=args.max_worktree_mb,
                                    max_worktree_files=args.max_worktree_files)
+    leftover = f"{docker_args.container_name(args.slug)}-export"
+    clean_log: list = []
+    _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
+    if ("removed-container", leftover) in clean_log:
+        print(f"removed leftover export container {leftover} from an interrupted export",
+              file=sys.stderr)
     uid, gid = _uid_gid()
-    artifacts = export.export_run(
-        cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
-        run_dir=run_dir, objects_dir=objects_dir, image_ref=image_ref, uid=uid, gid=gid,
-        repo_label=docker_args.repo_label(repo),
-    )
+
+    def _move_back() -> None:
+        try:
+            export.restore_worktree_content(worktree, aside)
+        except OSError as e:
+            print(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}",
+                  file=sys.stderr)
+
+    if aside is not None:
+        try:
+            export.stash_worktree_content(worktree, aside)
+        except OSError as e:
+            left = f". Part of that content is still in {aside}" if aside.exists() else ""
+            print(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
+                  f"exported and docker volume {volume} is kept{left}", file=sys.stderr)
+            return 2
+    try:
+        artifacts = export.export_run(
+            cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
+            run_dir=run_dir, objects_dir=objects_dir, image_ref=image_ref, uid=uid, gid=gid,
+            repo_label=docker_args.repo_label(repo),
+        )
+    except BaseException:
+        if aside is not None:
+            _move_back()
+        raise
+    if aside is not None and artifacts.export_status != "ok":
+        _move_back()
+    if artifacts.export_status == "ok":
+        progress["exported"] = (worktree, volume)
 
     def merge_export(data):
         data["status"] = _export_status_update(data.get("status"), artifacts.export_status)
@@ -757,18 +860,40 @@ def cmd_export(args) -> int:
         data["dropped_git_entries"] = artifacts.dropped_git_entries
         data["files_changed"] = artifacts.files_changed
         data["files_changed_truncated"] = artifacts.files_changed_truncated
+        if artifacts.export_status == "ok":
+            data["exported_at"] = datetime.now(timezone.utc).isoformat()
         return data
     try:
         rundir.update_run_json(run_dir, merge_export)
     except (OSError, ValueError) as e:
-        print(f"error: cannot update run metadata: {e}", file=sys.stderr)
+        print(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
+              f"{earlier_content_note(worktree, args.slug)}", file=sys.stderr)
         return 2
 
     if artifacts.export_status != "ok":
         print(f"error: export failed: {artifacts.export_status}\n"
-              f"the volume was kept, so this command can be retried after raising a limit",
+              f"the volume was kept, so this command can be retried after raising a limit"
+              f"{_and_earlier(worktree, args.slug)}",
               file=sys.stderr)
         return 1
+    try:
+        workspace.host_read_tree(worktree)
+    except WorkspaceError as e:
+        print(f"warning: the work is exported into {worktree}, but its git index could not be "
+              f"read: {e}; run: git -C {worktree} read-tree HEAD", file=sys.stderr)
+    if not args.keep_volume:
+        # export_run never removes the volume; the work is on the host and run.json
+        # says so, so the volume goes last (labels are checked, as in `runs clean`).
+        volume_log: list = []
+        _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
+        if any(kind == "skip-volume" for kind, _ in volume_log):
+            print(f"warning: the work is exported, but docker volume {volume} could not be "
+                  f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
+    kept = stash_dir_for(worktree, args.slug)
+    if kept.exists():
+        print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
+              f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
+              f"it is there, and `runs clean` can delete it")
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:
         print(artifacts.diff_stat)
@@ -947,11 +1072,7 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
         return
     if cp.returncode != 0:
         text = cp.output.decode("utf-8", errors="replace").strip()
-        # Object-level "gone" only: `Error: No such object: <name>` (container),
-        # `... no such volume` (volume). A bare "no such" would also match a
-        # DAEMON-DOWN message ("dial unix /var/run/docker.sock: connect: no such
-        # file or directory") and misfile an outage as "already removed".
-        if _DOCKER_ABSENT_RE.search(text):
+        if docker_cli.DOCKER_ABSENT_RE.search(text):
             # Not a refusal: a completed docker run already removed its container
             # and volume in sandbox.stop(), so this is the normal end state. It must
             # not count as "skipped" (exit 1 / run dir kept / --force needed).
@@ -1244,7 +1365,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
 
 
 def cmd_clean(args) -> int:
-    slugs = ([d.name for d in _iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
+    slugs = ([d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
     any_skipped = False
     for slug in slugs:
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,

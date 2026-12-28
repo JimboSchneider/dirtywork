@@ -354,6 +354,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `started` | start | UTC ISO-8601 |
 | `sandbox` | start | `"docker"` \| `"none"` |
 | `ended` | end | UTC ISO-8601 |
+| `exported_at` | export | UTC ISO-8601, set by `dirtywork runs export` when it succeeds; absent otherwise |
 | `turns` | end | |
 | `diff_stat` | end, export | rewritten by `dirtywork runs export` when it succeeds |
 | `export_status` | end, export | `"ok"` \| `"export_failed: …"` \| `"n/a"`; rewritten by `dirtywork runs export` |

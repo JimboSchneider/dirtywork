@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -35,6 +36,11 @@ class DockerError(SandboxError):
         self.timed_out = timed_out
 
 
+# Object-level "gone" only. A bare "no such" would also match a daemon-down message
+# ("... connect: no such file or directory") and misfile an outage as "already removed".
+DOCKER_ABSENT_RE = re.compile(r"no such (?:object|container|volume)\b", re.IGNORECASE)
+
+
 def _warn(msg: str) -> None:
     """Non-fatal operator-facing note, distinct from DockerError (which
     always fails the run) -- printed to stderr like main()'s `_err`."""
@@ -57,6 +63,20 @@ def run(argv: list, *, timeout: float, stdin: bytes | None = None,
             f"docker {' '.join(str(a) for a in argv)} timed out after {timeout}s",
             timed_out=True)
     return captured
+
+
+def volume_exists(name: str) -> bool:
+    """True when the volume exists, False when Docker says it does not. Any other failure
+    (a stopped daemon, say) raises DockerError with the last line of Docker's output."""
+    captured = run(["volume", "inspect", name], timeout=T_QUERY)
+    if captured.returncode == 0:
+        return True
+    text = captured.output.decode("utf-8", "replace")
+    if DOCKER_ABSENT_RE.search(text):
+        return False
+    # Docker prints `[]` before the error line, so the first line is not the error.
+    lines = [line.strip() for line in text.splitlines() if line.strip() not in ("", "[]")]
+    raise DockerError(lines[-1] if lines else f"docker volume inspect {name} failed")
 
 
 def docker_version(*, run=run) -> str:

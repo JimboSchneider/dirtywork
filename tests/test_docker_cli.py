@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from dirtywork.procs import Captured, MAX_CAPTURE_BYTES
+from dirtywork.sandbox import docker_cli
 from dirtywork.sandbox.docker_cli import (
     DockerError,
     T_QUERY,
@@ -66,6 +67,18 @@ def test_run_forwards_the_capture_cap(monkeypatch):
 
     run(["version"], timeout=T_QUERY)
     assert seen["cap"] == MAX_CAPTURE_BYTES
+
+
+@pytest.mark.parametrize("output,message", [
+    (b"Cannot connect\n[]\n", "Cannot connect"),
+    (b"[]\nwarning: x\nCannot connect\n", "Cannot connect"),
+    (b"", "docker volume inspect v failed"),
+])
+def test_volume_exists_raises_the_last_line_that_says_something(monkeypatch, output, message):
+    monkeypatch.setattr(docker_cli, "run", lambda argv, **kw: Captured(1, output, False, False))
+    with pytest.raises(DockerError) as raised:
+        docker_cli.volume_exists("v")
+    assert str(raised.value) == message
 
 
 def test_docker_version_returns_string_on_success():

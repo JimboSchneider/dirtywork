@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from dirtywork.rundir import (RunDirError, create_run_dir, ensure_bench_dir, ensure_runs_dir,
-                              read_run_json, write_run_json)
+                              iter_run_dirs, read_run_json, write_run_json)
 
 
 def test_ensure_runs_dir_creates_0700_dirs(tmp_path: Path):
@@ -298,3 +298,11 @@ def test_write_json_atomic_leaves_no_temp_when_the_rename_fails(tmp_path: Path):
     with pytest.raises(OSError):
         rundir.write_json_atomic(target, {"a": 1})
     assert [p.name for p in tmp_path.iterdir()] == ["result.json"]
+
+
+def test_iter_run_dirs_is_in_name_order_and_skips_a_folder_without_run_json(tmp_path: Path):
+    for slug in ("b", "a"):
+        (tmp_path / slug).mkdir()
+        (tmp_path / slug / "run.json").write_text("{}")
+    (tmp_path / "c").mkdir()
+    assert [d.name for d in iter_run_dirs(tmp_path)] == ["a", "b"]

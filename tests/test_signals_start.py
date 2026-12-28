@@ -10,8 +10,12 @@ import json
 import os
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+
+from dirtywork.procs import Captured
+from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
 
 from .provider_doubles import text_body, tool_call_body
 from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
@@ -318,3 +322,83 @@ def test_the_transcript_and_worktree_lines_reach_a_live_stderr(tmp_path, monkeyp
     assert captured.err.splitlines()[:2] == [f"transcript: {payload['transcript']}",
                                              f"worktree:   {payload['worktree']}"]
     assert rc == 0
+
+
+# ---- the volume is kept from the moment the run has started ------------------
+
+def test_a_started_docker_run_marks_its_export_pending(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    made, _ = _docker_fakes(m, monkeypatch)
+    assert m.main(["run", "--repo", str(repo), "some task"]) == 0
+    assert made[0].export_pending is True  # the fake finalize never clears it
+
+
+def _real_sandbox_fakes(m, monkeypatch, start_error=None):
+    """A real DockerSandbox around a start() that only names its volume (then raises `start_error`);
+    returns the recorded docker calls."""
+    calls = []
+
+    def docker_run(argv, **kw):
+        calls.append(list(argv))
+        return Captured(1, b"", False, False)
+
+    class Recording(RealDockerSandbox):
+        """The real finalize() and stop() around a start() that creates nothing."""
+
+        def __init__(self, cfg, **kw):
+            super().__init__(cfg, run=docker_run, popen=None, **kw)  # popen: never reached
+
+        def start(self, worktree, repo, slug, base_commit, **kw):
+            self.volume, self._worktree, self._slug = "dw-fake-work", worktree, slug
+            if start_error:
+                raise start_error
+            self.watchdog = MagicMock(violation=None, **{"is_alive.return_value": False,
+                                                         "take_violation.return_value": None})
+
+        def bash(self, command, timeout):
+            return "exit_code: 1"  # the change guard's fingerprint: off for this run
+
+    monkeypatch.setattr(m.docker_cli, "run", docker_run)
+    monkeypatch.setattr(m, "DockerSandbox", Recording)
+    return calls
+
+
+def test_a_sandbox_that_never_came_up_still_removes_its_volume(tmp_path, monkeypatch, capsys, sentinel):
+    # regression guard
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    calls = _real_sandbox_fakes(m, monkeypatch, start_error=RuntimeError("boom"))
+    m.main(["run", "--repo", str(repo), "some task"])
+    assert ["volume", "rm", "dw-fake-work"] in calls
+
+
+def test_ctrl_c_before_the_sandbox_finalize_runs_keeps_the_volume(tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    calls, fired = _real_sandbox_fakes(m, monkeypatch), []
+    real_hold = m.cancel.hold
+
+    def hold():
+        real_hold()
+        if sys._getframe(1).f_code.co_name == "finalize" and not fired:
+            fired.append(1)
+            raise KeyboardInterrupt  # before DockerSandbox.finalize is entered
+
+    monkeypatch.setattr(m.cancel, "hold", hold)
+    no_escape(m.main)(["run", "--repo", str(repo), "some task"])
+    assert fired == [1]
+    assert ["volume", "rm", "dw-fake-work"] not in calls
+    assert "docker volume dw-fake-work kept: the export did not finish." in capsys.readouterr().err
+
+
+def test_a_failed_run_whose_export_also_fails_says_how_to_recover_the_work(
+        tmp_path, monkeypatch, capsys, sentinel):
+    m, repo = _docker_mode_scaffold(tmp_path, monkeypatch)
+    calls = _real_sandbox_fakes(m, monkeypatch)
+
+    def boom(*a, **kw):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(m, "load_repo_context", boom)          # outside the runner
+    monkeypatch.setattr(RealDockerSandbox, "finalize", boom)
+    assert m.main(["run", "--repo", str(repo), "some task"]) != 0
+    assert ["volume", "rm", "dw-fake-work"] not in calls
+    assert "docker volume dw-fake-work kept: the export did not finish." in capsys.readouterr().err

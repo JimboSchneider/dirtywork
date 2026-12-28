@@ -57,6 +57,7 @@ def test_load_prior_run_reads_run_json(tmp_path):
     run_dir = tmp_path / "run"; run_dir.mkdir()
     write_run_json(run_dir, _prior(tmp_path))
     prior = load_prior_run(run_dir)
+    assert prior["run_dir"] == str(run_dir)
     assert prior["task"] == "do it" and prior["model"] == "m" and prior["turns"] == 40
 
 
@@ -273,6 +274,65 @@ def test_check_resumable_refuses_while_a_stash_exists(tmp_path):
     assert (stash / "precious.txt").exists()      # refusing never touches it
     stash.rename(wt / "restored-by-operator")     # operator moves it back → resume allowed again
     check_resumable(prior)
+
+
+def test_content_split_by_a_cut_off_move_is_whole_again_after_the_advice(tmp_path):
+    prior = _prior(tmp_path)
+    wt = Path(prior["worktree"])
+    stash = stash_dir_for(wt, "older-run")
+    stash.mkdir()
+    (wt / "a.txt").write_text("a")
+    (stash / "b.txt").write_text("b")
+    with pytest.raises(ResumeError, match="has only a part of that content"):
+        check_resumable(prior)
+    (stash / "b.txt").rename(wt / "b.txt")
+    stash.rmdir()
+    check_resumable(prior)
+    assert [(wt / name).read_text() for name in ("a.txt", "b.txt")] == ["a", "b"]
+
+
+def _stash_text(wt, listing, gerund, first=""):
+    return (f"pre-resume stash with earlier content of {wt}: {listing}. {first}Compare the stash with the "
+            f"worktree. If the worktree is empty or has only a part of that content (a move that was cut "
+            f"off), move what is in the stash back into it, never over a file that is already there, and "
+            f"remove the empty stash folder; otherwise move the stash to a place you keep, outside "
+            f"{wt.parent}, before {gerund} again (do not delete it: it can be the only full copy of a "
+            f"run's work)")
+
+
+def _stash_from(prior, slug, run_json):
+    """A stash parked by run `slug`, whose run.json (given as text, None for a run that is gone) sits
+    beside prior's run folder."""
+    stash_dir_for(Path(prior["worktree"]), slug).mkdir()
+    if run_json is None:
+        return
+    run_dir = Path(prior["run_dir"]).parent / slug
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(run_json)
+
+
+EXPORT_FIRST_A = ("Run `dirtywork runs export a` first: if its docker volume still exists, it may have the "
+                  "complete work. ")
+FAILED = '{"export_status": "export_failed: x"}'
+
+
+@pytest.mark.parametrize("stashes,known_run_dir,first", [
+    ({"a": FAILED, "b": '{"export_status": "ok"}'}, True, EXPORT_FIRST_A),
+    ({"a": "{"}, True, ""),
+    ({"a": None}, True, ""),
+    ({"a": FAILED}, False, ""),
+], ids=["one-of-each", "unreadable", "run-gone", "unknown-run-dir"])
+def test_a_stash_refusal_says_to_export_the_unfinished_runs_first(tmp_path, stashes, known_run_dir, first):
+    prior = _prior(tmp_path, run_dir=str(tmp_path / "runs" / "s1"))
+    for slug, run_json in stashes.items():
+        _stash_from(prior, slug, run_json)
+    if not known_run_dir:
+        del prior["run_dir"]
+    wt = Path(prior["worktree"])
+    listing = ", ".join(str(stash_dir_for(wt, slug)) for slug in stashes)
+    with pytest.raises(ResumeError) as raised:
+        check_resumable(prior)
+    assert str(raised.value) == _stash_text(wt, listing, "resuming", first)
 
 
 def test_preflight_run_worktree_action_reads_correctly_for_snapshot(tmp_path):

@@ -742,8 +742,8 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
     """An exception the runner did not itself convert to a terminal status
     (e.g. an LLMError that escapes runner.run()'s own try/except). The
     sandbox has already started here, so — unlike _fail_setup — there may be
-    real agent work sitting in the container; recover it before it is lost
-    to `finally`'s sandbox.stop().
+    real agent work sitting in the container; try to export it now. If that
+    does not finish, `finally`'s sandbox.stop() keeps the docker volume.
 
     Spec #138 §2/§7: when `runner` is not None (it was constructed before
     the exception), the firewall counters it already recorded overwrite the
@@ -766,7 +766,6 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
             artifacts = sandbox.finalize()
             export_status = artifacts.export_status
         except Exception:
-            sandbox.cfg.keep_volume = True
             message += f" (docker volume kept for recovery: {sandbox.volume})"
 
     contract = _contract_fields({}, ctx)
@@ -832,7 +831,6 @@ def _load_resume_target(args) -> dict:
         check_resumable(prior)
     except ResumeError as e:
         raise PreflightFailure(str(e))
-    prior["run_dir"] = str(run_dir)
     args.sandbox = prior["sandbox"]
     prior_provider = prior.get("provider") or "openai"
     if args.provider is None:
@@ -984,6 +982,7 @@ def _execute(ctx: RunContext, args, client) -> int:
         sandbox, cfg = _make_sandbox(args, ctx=ctx, run_dir=run_dir, transcript=transcript)
         sandbox_info = _build_sandbox(sandbox, cfg, args, ctx)
         sandbox_started = True
+        sandbox.export_pending = True  # stop() keeps the volume until an export finishes; unused in host mode
         # Issue #211: a SIGTERM or SIGHUP held since the slug was made is
         # raised here. run.json exists and the sandbox is whole and bound, so
         # the run can end `interrupted` with its JSON and a clean teardown.

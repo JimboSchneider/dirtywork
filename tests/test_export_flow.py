@@ -88,7 +88,8 @@ def test_export_run_happy_path(tmp_path, empty_worktree):
     assert (empty_worktree / "hello.txt").read_bytes() == b"hi there"
     assert artifacts.patch_path == str(run_dir / "diff.patch")
     assert (run_dir / "diff.patch").read_bytes() == b"diff --git a/x b/x\n+hi\n"
-    assert any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
+    # the volume is the caller's to remove, after the export is safe on the host
+    assert not any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
 
     create_argv = next(c[0] for c in fake.calls if c[0][0] == "create")
     assert create_argv[create_argv.index("--network") + 1] == "none"
@@ -932,3 +933,42 @@ def test_export_run_nested_splice_rc128(tmp_path, empty_worktree):
     )
 
     assert artifacts.export_status.startswith("export_failed: nested repository splice failed at a")
+
+
+def _export_interrupted_mid_flow(tmp_path, empty_worktree, *, rm_raises=False):
+    fake = FakeDocker()
+    fake.script(["create"], _ok())
+    fake.script(["exec"], _ok())
+
+    def custom_run(argv, *, timeout, stdin=None):
+        if "add" in argv and "-A" in argv:
+            fake.calls.append((list(argv), timeout, stdin))
+            raise KeyboardInterrupt()
+        if rm_raises and argv[:2] == ["rm", "-f"]:
+            fake.calls.append((list(argv), timeout, stdin))
+            raise RuntimeError("cleanup broke")
+        return fake.run(argv, timeout=timeout, stdin=stdin)
+
+    run_dir = tmp_path / "rundir"
+    run_dir.mkdir()
+    with pytest.raises(KeyboardInterrupt):
+        export_run(
+            DockerConfig(), slug="abc123", base_commit="deadbeef" * 5, worktree=empty_worktree,
+            run_dir=run_dir, objects_dir=Path("/repo/.git/objects"),
+            image_ref="dirtywork/worker@sha256:" + "a" * 64, uid=501, gid=20,
+            repo_label="deadbeef", run=custom_run, popen=fake.popen,
+        )
+    return fake
+
+
+def test_export_run_interrupt_removes_export_container_keeps_volume(tmp_path, empty_worktree):
+    fake = _export_interrupted_mid_flow(tmp_path, empty_worktree)
+    assert any(c[0] == ["rm", "-f", "dw-abc123-export"] for c in fake.calls)
+    assert not any(c[0][:2] == ["volume", "rm"] for c in fake.calls)
+
+
+def test_export_run_interrupt_survives_a_failing_cleanup(tmp_path, empty_worktree):
+    # the KeyboardInterrupt (checked by pytest.raises in the helper) must not
+    # be replaced by the cleanup's own RuntimeError
+    fake = _export_interrupted_mid_flow(tmp_path, empty_worktree, rm_raises=True)
+    assert any(c[0] == ["rm", "-f", "dw-abc123-export"] for c in fake.calls)
