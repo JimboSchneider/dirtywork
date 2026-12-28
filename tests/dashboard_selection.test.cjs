@@ -255,3 +255,18 @@ test('the loaded document provides the selection and review nodes before their c
   assert.ok(review < files && review < verify, 'review actions precede detailed file and verification evidence');
   assert.ok(files < timeline && verify < timeline, 'file and verification evidence precede the worker timeline');
 });
+
+test('choosing another run clears the failure mark on the verdict card while it loads', () => {
+  const start = source.indexOf('  function selectRun(slug)');
+  const end = source.indexOf('  function renderList()', start);
+  assert.ok(start !== -1 && end > start, 'the real run chooser must exist');
+  const nothing = () => {};
+  const tones = [];
+  const context = {state: {selected: 'rejected', detailRevision: 0}, $: () => ({}), set: nothing,
+    setTone: (id, bad) => tones.push([id, bad]), remember: nothing, renderList: nothing,
+    renderWoprRun: nothing, loadDetail: nothing};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end) + '\nthis.choose = selectRun;', context);
+  context.choose('other');
+  assert.deepEqual(tones, [['verdict', false]]);
+});

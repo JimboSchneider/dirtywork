@@ -136,6 +136,7 @@ function harness(overrides = {}) {
     number: value => value == null ? '—' : String(value),
     remember: (key, value) => remembered.push([key, value]),
     renderWoprRun: run => woprRuns.push(run),
+    setTone: (id, bad) => { if (bad) context.$(id).dataset.tone = 'bad'; else delete context.$(id).dataset.tone; },
     renderList: () => lists.push(state.snapshot.runs),
     renderOutcomes: () => outcomes.push({summary: state.snapshot.summary,
       models: state.snapshot.models, offloading: state.snapshot.offloading}),
@@ -243,6 +244,14 @@ test('a matching slug cannot show detail recorded for another repository', () =>
   for (const id of writeControls) assert.equal(ui.nodes[id].disabled, true, id);
   assert.equal(ui.nodes['worker-time'].textContent, '—');
   assert.equal(ui.nodes.verdict.textContent, '—');
+});
+
+test('clearing the selected run also clears the failure mark on the verdict card', () => {
+  const ui = harness({repository: firstRepo, selected: 'first-live', detail: null});
+  ui.nodes.verdict.dataset.tone = 'bad';
+  ui.apply();
+  assert.equal(ui.nodes.verdict.textContent, '—');
+  assert.equal(ui.nodes.verdict.dataset.tone, undefined);
 });
 
 test('All and an unknown recorded repository have distinct choices and selected data', async () => {

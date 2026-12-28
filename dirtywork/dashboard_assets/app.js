@@ -141,6 +141,11 @@
     const list = $(id);
     if (changed(list, items)) list.replaceChildren(...items.map(row));
   }
+  // Failures are marked from run data, never from the words shown.
+  function setTone(id, bad) {
+    if (bad) $(id).dataset.tone = 'bad';
+    else delete $(id).dataset.tone;
+  }
   const explanations = {
     'repository-scope': ['Repository scope', 'Choose a recorded repository to scope runs, token totals, and Outcomes together; search and run filters only narrow the run list.'],
     offloaded: ['Tokens offloaded', 'Recorded worker tokens measure offloaded work, rather than exact token savings.'],
@@ -487,6 +492,7 @@
       for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
       renderWoprRun(null);
       for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', state.selected ? 'Loading selected run' : 'No run selected'], ['verdict-note', 'No verdict recorded']]) set(id, text);
+      setTone('verdict', false);
       set('run-task', 'Loading selected run…');
     }
     renderRepositoryScope();
@@ -522,6 +528,7 @@
     $('run-loading').hidden = false;
     renderWoprRun(null);
     for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', 'Loading selected run'], ['verdict-note', 'No verdict recorded']]) set(id, text);
+    setTone('verdict', false);
     set('run-task', 'Loading selected run…');
     loadDetail();
   }
@@ -846,6 +853,11 @@
     set('run-worktree', run.worktree || 'Not recorded');
     set('run-branch', run.branch || 'Not recorded');
     set('run-status', label(run));
+    setTone('verdict', run.verdict === 'reject');
+    setTone('verification', run.verify?.passed === false);
+    // While the run is going, a failed check round is not yet its final check.
+    setTone('run-status', run.verdict === 'reject' ||
+      (!run.verdict && run.status !== 'running' && run.verify?.passed === false));
     $('run-status').classList.toggle('warning', run.verdict === 'reject' || ['inactive', 'unconfirmed', 'unknown'].includes(run.activity_state) || !['running', 'completed'].includes(run.status));
     const verification = run.verify?.passed === true ? 'Passed' : run.verify?.passed === false ? 'Failed' : 'Not recorded';
     set('verification', verification);

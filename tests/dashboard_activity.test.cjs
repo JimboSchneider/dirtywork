@@ -81,3 +81,48 @@ test('the shared renderer preserves the empty or binary file explanation', () =>
   const code = renderers().diffCode({path: 'image.png', rows: []});
   assert.match(code.children[0].textContent, /metadata or binary/);
 });
+
+function detailRenderer() {
+  const start = source.indexOf('  function renderDetail(run)');
+  const end = source.indexOf('  function renderOffloading()', start);
+  assert.ok(start !== -1 && end > start, 'the real detail renderer must exist');
+  const toneStart = source.indexOf('  function setTone(id, bad)');
+  const toneEnd = source.indexOf('  const explanations =', toneStart);
+  assert.ok(toneStart !== -1 && toneEnd > toneStart, 'the real tone helper must exist');
+  const nodes = {};
+  const $ = id => nodes[id] ||= {dataset: {}, classList: {toggle: () => {}},
+    querySelectorAll: () => [], replaceChildren: () => {}};
+  const nothing = () => {};
+  const context = {$, set: (id, value) => { $(id).textContent = value; },
+    renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing,
+    renderTimeline: nothing, loadChanges: nothing, duration: String, number: String, words: String,
+    label: () => '', element: (tag, className, content) => new Element(tag, className, content),
+    presentation: {taskTitle: () => 'Task'}, document: {activeElement: null}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(toneStart, toneEnd) + source.slice(start, end)
+    + '\nthis.render = renderDetail;', context);
+  const render = overrides => context.render({slug: 'run', status: 'completed', activity_state: 'ended',
+    warnings: [], activity: [], ...overrides});
+  const bad = () => ['verdict', 'verification', 'run-status'].filter(id => $(id).dataset.tone === 'bad');
+  return {render, bad};
+}
+
+test('only a rejection or a failed check marks a result as bad', () => {
+  const ui = detailRenderer();
+  const failed = {status: 'verify_failed', verify: {passed: false}};
+  for (const [run, expected] of [
+    [{verdict: 'reject', verify: {passed: true}}, ['verdict', 'run-status']],
+    [failed, ['verification', 'run-status']],
+    [{...failed, verdict: 'accept'}, ['verification']],
+    [{...failed, verdict: 'cleanup'}, ['verification']],
+    [{verdict: 'accept', verify: {passed: true}}, []],
+    [{status: 'running', activity_state: 'running', verify: {passed: false}}, ['verification']],
+    [{status: 'running', activity_state: 'inactive', verify: {passed: false}}, ['verification']],
+    [{verify: null}, []],
+  ]) {
+    // One page shows run after run, so an earlier mark must not stay.
+    ui.render({verdict: 'reject', ...failed});
+    ui.render(run);
+    assert.deepEqual(ui.bad(), expected, JSON.stringify(run));
+  }
+});
