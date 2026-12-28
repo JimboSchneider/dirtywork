@@ -24,9 +24,9 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, export_worktree_state,
-                     find_stashes, finish_by_hand_note, later_run_in_worktree, load_prior_run,
-                     pid_alive, preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
+                     load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
+                     worktree_belongs_to_repo, worktree_state_and_later)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -778,8 +778,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
-        later = later_run_in_worktree(rundir.RUNS_DIR, data, args.slug)
-        state = export_worktree_state(data, args.slug, later)
+        state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
         print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
         return 2
@@ -1036,7 +1035,7 @@ def _staleness(slug: str, data: dict, force: bool):
         return False, f"status is 'running' and its host process ({host_pid}) is alive"
     if force:
         return True, None
-    if _unexported(data):
+    if no_finished_export(data):
         return False, ("status is 'running' with a dead host process; if docker volume "
                        f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
                        f"confirms the cleanup; it {_FORCE_SKIPS})")
@@ -1330,10 +1329,6 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
 _FORCE_SKIPS = "skips the check that keeps a volume with no finished export"
 
 
-def _unexported(data: dict) -> bool:
-    return bool(data.get("volume")) and data.get("export_status") != "ok"
-
-
 def _kept_run_dir(run_dir: Path, guarded: bool) -> tuple:
     if guarded:
         return ("kept-run-dir",
@@ -1352,7 +1347,7 @@ def _keep_volume_why(slug: str, data: dict) -> str:
     state = None
     if data.get("worktree"):  # a run.json without one is not the current directory
         try:
-            state = export_worktree_state(data, slug, later_run_in_worktree(rundir.RUNS_DIR, data, slug))
+            state, _ = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
         except OSError:
             pass
     if state in EXPORT_ACCEPTS:
@@ -1385,7 +1380,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     repo = data.get("repo", "")
     if data.get("container"):
         _clean_docker_resource("container", data["container"], repo, slug, log)
-    guarded = _unexported(data) and not force
+    guarded = no_finished_export(data) and not force
     if data.get("volume"):
         _clean_docker_resource("volume", data["volume"], repo, slug, log,
                                keep_why=_keep_volume_why(slug, data) if guarded else None)

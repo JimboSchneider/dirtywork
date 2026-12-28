@@ -12,7 +12,7 @@ from tests.test_runs import _export_args, repo  # noqa: F401
 
 
 def _run(wt, **over):
-    data = {"worktree": str(wt)}
+    data = {"worktree": str(wt), "volume": "dw-slug1-work"}
     data.update(over)
     return data
 

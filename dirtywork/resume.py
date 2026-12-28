@@ -63,6 +63,11 @@ def _run_json_or_none(run_dir: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def no_finished_export(run: dict) -> bool:
+    """A Docker run whose export never finished: its volume may hold the only copy of its work."""
+    return bool(run.get("volume")) and run.get("export_status") != "ok"
+
+
 def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     """The slug of the run whose work came into this run's worktree last, when that was after this run
     started; else `resumed_by`, which counts when that run's record is gone; else None. A run's work comes
@@ -92,12 +97,19 @@ def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str
         return "missing"
     if export.worktree_is_pristine(worktree):
         return "pristine"
-    if run.get("export_status") != "ok":
+    if no_finished_export(run):
         if later:
             return "later-run"
         if run.get("resumed_from"):
             return "stash-blocked" if stash_dir_for(worktree, slug).exists() else "prior"
     return "occupied"
+
+
+def worktree_state_and_later(runs_dir: Path, run: dict, slug: str) -> tuple[str, str | None]:
+    """(export_worktree_state, later_run_in_worktree) of run `slug`: the state is only right when it is
+    told about the later run, so both are asked here. Raises OSError as export_worktree_state does."""
+    later = later_run_in_worktree(runs_dir, run, slug)
+    return export_worktree_state(run, slug, later), later
 
 
 def find_stashes(worktree: Path) -> list:
@@ -250,7 +262,7 @@ def _stash_refusal(prior: dict, stashes: list, gerund: str) -> str:
     for stash in stashes:
         slug = stash.name.removeprefix(stash_dir_for(worktree, "").name)
         run = _run_json_or_none(Path(prior["run_dir"]).parent / slug) if prior.get("run_dir") else None
-        if run is not None and run.get("export_status") != "ok":
+        if run is not None and no_finished_export(run):
             text += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
                      f"it may have the complete work. ")
     return text + (f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
