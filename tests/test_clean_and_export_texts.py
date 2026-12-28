@@ -2,8 +2,17 @@
 says what --force does, the stash folders `runs clean` takes, and the two ways on for a first run."""
 from __future__ import annotations
 
+import json
+
+import pytest
+
+from dirtywork import runs
 from dirtywork.resume import finish_by_hand_note, occupied_ways_on
-from dirtywork.sandbox import docker_args
+from dirtywork.sandbox import RunArtifacts, docker_args
+from tests.test_export_finishes_interrupted_resume import _exporting
+from tests.test_export_lock_and_index import _env
+from tests.test_resume_refuses_unexported_run import _resume_through_main
+from tests.test_runs import _export_args, repo  # noqa: F401
 
 
 def in_use(slug="slug1"):
@@ -16,3 +25,59 @@ def test_the_in_use_advice_names_the_export_container(tmp_path):
     assert in_use() in finish_by_hand_note(tmp_path, "slug1", "dw-slug1-work")
     assert in_use() not in finish_by_hand_note(tmp_path, "slug1", None)
     assert occupied_ways_on("slug1", "dw-slug1-work").endswith(in_use())
+
+
+# ---- the status after an export of a run left "running" ----
+
+
+def _end(run_dir, status):
+    (run_dir / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": status}) + "\n")
+
+
+def _record(run_dir):
+    return json.loads((run_dir / "run.json").read_text())
+
+
+def _failing(cfg, **kw):
+    return RunArtifacts(export_status="export_failed: docker broke")
+
+
+@pytest.mark.parametrize("end,status", [(None, "interrupted"), ("completed", "completed"),
+                                        ("max_turns", "max_turns")])
+@pytest.mark.parametrize("export_fn", [None, _failing], ids=["good", "failed"])
+def test_a_run_left_running_takes_its_real_end_whatever_the_export_does(
+        tmp_path, repo, monkeypatch, end, status, export_fn):
+    _, run_dir, _ = _env(tmp_path, repo, monkeypatch, export_fn, status="running")
+    if end:
+        _end(run_dir, end)
+    runs.cmd_export(_export_args("slug1"))
+    record = _record(run_dir)
+    assert record["status"] == status
+    assert record["export_status"] == ("export_failed: docker broke" if export_fn else "ok")
+
+
+@pytest.mark.parametrize("status", ["", None])
+@pytest.mark.parametrize("export_fn,after", [(None, "completed"), (_failing, "export_failed")],
+                         ids=["good", "failed"])
+def test_an_empty_or_missing_status_is_handled_as_before(tmp_path, repo, monkeypatch, status, export_fn,
+                                                         after):
+    _, run_dir, _ = _env(tmp_path, repo, monkeypatch, export_fn, status=status)
+    if status is None:
+        record = _record(run_dir)
+        del record["status"]
+        (run_dir / "run.json").write_text(json.dumps(record))
+    _end(run_dir, "max_turns")  # not asked: the status was not "running"
+    runs.cmd_export(_export_args("slug1"))
+    assert _record(run_dir)["status"] == after
+
+
+def test_a_failed_then_a_good_export_of_a_killed_run_resumes_without_feedback(
+        tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _env(tmp_path, repo, monkeypatch, _failing, status="running",
+                          branch="dirtywork/slug1", task="t", model="m")
+    (wt / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / wt.name}\n")
+    assert runs.cmd_export(_export_args("slug1")) == 1
+    monkeypatch.setattr(runs.export, "export_run", _exporting())
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    capsys.readouterr()
+    assert _resume_through_main(tmp_path, monkeypatch, capsys) == "error: far enough\n"

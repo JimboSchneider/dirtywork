@@ -198,17 +198,19 @@ def _uid_gid():
     return (os.getuid(), os.getgid()) if os.name == "posix" else (1000, 1000)
 
 
-def _export_status_update(previous: str, export_status: str) -> str:
+def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
     """What `status` becomes after a re-export, mirroring `__main__._final_status`:
-    an export result only ever replaces a status that was ABOUT the export (or a
-    run left marked 'running' by a crash). A run that ended `budget_exceeded` or
-    `timeout` keeps that status — the export is not why it ended. A run left
-    'running' did not end by itself, so a good export makes it 'interrupted'."""
+    an export result only ever replaces a status that was ABOUT the export. A run
+    that ended `budget_exceeded` or `timeout` keeps that status — the export is not
+    why it ended. A run left 'running' by a crash gets the end its transcript
+    records, or 'interrupted', whatever the export does: `export_status` has that."""
+    previous = data.get("status")
+    if previous == "running":
+        status, _ = effective_run_status(data, run_dir=run_dir)
+        return "interrupted" if status == "running" else status
     if export_status == "ok":
-        if previous == "running":
-            return "interrupted"
         return "completed" if previous in (None, "", "export_failed") else previous
-    return "export_failed" if previous in (None, "", "running", "completed") else previous
+    return "export_failed" if previous in (None, "", "completed") else previous
 
 
 def _summary_value(key: str, data: dict) -> str:
@@ -853,7 +855,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         progress["exported"] = (worktree, volume)
 
     def merge_export(data):
-        data["status"] = _export_status_update(data.get("status"), artifacts.export_status)
+        data["status"] = _export_status_update(data, run_dir, artifacts.export_status)
         data["export_status"] = artifacts.export_status
         data["diff_stat"] = artifacts.diff_stat
         data["patch_path"] = artifacts.patch_path
