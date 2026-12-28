@@ -30,7 +30,7 @@ from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
 from .review import final_status
-from .termtext import safe_line, safe_text
+from .termtext import safe_line, safe_text, tell
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
                      run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
@@ -242,6 +242,11 @@ _DEFAULT_MODEL_HINT = "Pick one of the models listed above with --model."
 _MODEL_ABSENT_WORD = {"ollama": "not available"}
 
 
+def _refusal(message: str) -> PreflightFailure:
+    """A refusal that names text from a run record or the disk: all of it on one line."""
+    return PreflightFailure(safe_line(message))
+
+
 def _preflight_llm(args):
     """Resolve --base-url against the chosen provider's default (recorded on
     args so run_start/run.json report the endpoint actually used), then prove
@@ -339,7 +344,7 @@ def _resolve_branch_from(args) -> tuple:
     try:
         prior = load_prior_run(run_dir)
     except ResumeError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     branch = prior.get("branch")
     if not isinstance(branch, str) or not branch:
         raise PreflightFailure(f"run '{slug}' records no branch to branch from")
@@ -348,7 +353,7 @@ def _resolve_branch_from(args) -> tuple:
         try:
             preflight_run_worktree(prior, action="snapshot")
         except ResumeError as e:
-            raise PreflightFailure(str(e))
+            raise _refusal(str(e))
         if host_worktree_dirty(worktree):
             # Issue #211: the snapshot moves the source branch and then
             # refreshes its index. A cancel must not land between the two: it
@@ -357,9 +362,9 @@ def _resolve_branch_from(args) -> tuple:
             try:
                 sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
             except WorkspaceError as e:
-                raise PreflightFailure(str(e))
+                raise _refusal(str(e))
             if sha:
-                print(f"snapshot {sha} on {branch} (from @{slug})", file=sys.stderr)
+                tell(f"snapshot {sha} on {branch} (from @{slug})")
             cancel.release()
     return branch, slug
 
@@ -397,7 +402,7 @@ def _workspace_new(args, repo: Path, context_window: int,
         worktree = create_worktree(repo, slug, branch_from,
                                     no_checkout=(args.sandbox == "docker"))
     except WorkspaceError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     return RunContext(
         repo=repo, slug=slug, branch=branch, worktree=worktree,
         base_commit=worktree_base_commit(worktree), task=args.task,
@@ -833,9 +838,9 @@ def _load_resume_target(args) -> dict:
         prior = load_prior_run(run_dir)
         notice = check_resumable(prior)
     except ResumeError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     if notice:
-        print(f"warning: {notice}", file=sys.stderr)
+        tell(f"warning: {notice}")
     args.sandbox = prior["sandbox"]
     prior_provider = prior.get("provider") or "openai"
     if args.provider is None:

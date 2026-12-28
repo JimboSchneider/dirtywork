@@ -293,6 +293,22 @@ def _snapshot(slug):
     return runs.cmd_snapshot(argparse.Namespace(slug=slug))
 
 
+def _main_refuses(call):
+    """A command's exit code when `call` refuses, printed as main() prints it."""
+    with pytest.raises(m.PreflightFailure) as exc:
+        call()
+    m._err(str(exc.value))
+    return 2
+
+
+COMMANDS = {
+    "runs snapshot": _snapshot,
+    "run --branch-from": lambda slug: _main_refuses(
+        lambda: m._resolve_branch_from(argparse.Namespace(branch_from=f"@{slug}"))),
+    "resume": lambda slug: _main_refuses(lambda: m._load_resume_target(argparse.Namespace(run=slug))),
+}
+
+
 def _resumable(tmp_path, monkeypatch, **run_json):
     """The run s1 with a worktree that the resume checks accept."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
@@ -302,6 +318,22 @@ def _resumable(tmp_path, monkeypatch, **run_json):
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text(json.dumps(prior))
     return Path(prior["worktree"])
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_stash_refusal_is_spelled_out_on_one_line(command, tmp_path, monkeypatch, capsys):
+    worktree = _resumable(tmp_path, monkeypatch)
+    runs.stash_dir_for(worktree, WITH_NEWLINE).mkdir()
+    assert COMMANDS[command]("s1") == 2
+    _assert_lines(capsys.readouterr().err, "error: pre-resume stash with earlier content of ")
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_an_unreadable_run_record_is_spelled_out_on_one_line(command, tmp_path, monkeypatch, capsys):
+    _resumable(tmp_path, monkeypatch)
+    monkeypatch.setattr("dirtywork.resume.read_run_json", _raises(OSError(WITH_NEWLINE)))
+    assert COMMANDS[command]("s1") == 2
+    _assert_lines(capsys.readouterr().err, "error: cannot read ")
 
 
 @pytest.mark.parametrize("exported", [False, True])
@@ -533,9 +565,27 @@ def test_runs_snapshot_line_spells_out_the_branch(tmp_path, monkeypatch, capsys)
     assert capsys.readouterr().out == f"snapshot abc on {BRANCH_SPELLED}\n"
 
 
+def test_branch_from_snapshot_line_spells_out_the_branch(tmp_path, monkeypatch, capsys):
+    _resumable(tmp_path, monkeypatch, branch=BRANCH)
+    monkeypatch.setattr(m, "host_worktree_dirty", lambda w: True)
+    monkeypatch.setattr(m, "snapshot_worktree", lambda *a, **k: "abc")
+    m._resolve_branch_from(argparse.Namespace(branch_from="@s1"))
+    assert capsys.readouterr().err == f"snapshot abc on {BRANCH_SPELLED} (from @s1)\n"
+
+
 def test_docker_warning_is_spelled_out_on_one_line(capsys):
     docker_cli._warn(WITH_NEWLINE + " is a locally built image")
     _assert_lines(capsys.readouterr().err, "warning: x\\n")
+
+
+@pytest.mark.parametrize("command", ["runs snapshot", "run --branch-from"])
+def test_a_failed_snapshot_is_one_line(command, tmp_path, monkeypatch, capsys):
+    _resumable(tmp_path, monkeypatch)
+    for module in (runs, m):
+        monkeypatch.setattr(module, "snapshot_worktree", _raises(WorkspaceError(WITH_NEWLINE)))
+    monkeypatch.setattr(m, "host_worktree_dirty", lambda w: True)
+    assert COMMANDS[command]("s1") == 2
+    _assert_lines(capsys.readouterr().err, "error: x\\n")
 
 
 def test_an_image_name_cannot_add_a_line_to_the_resolve_error(tmp_path, monkeypatch, capsys):
