@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from ..procs import Captured, MAX_CAPTURE_BYTES, run_capped
+from ..termtext import tell
 from ..workspace import WorkspaceError
 from . import SandboxError
 
@@ -43,8 +44,8 @@ DOCKER_ABSENT_RE = re.compile(r"no such (?:object|container|volume)\b", re.IGNOR
 
 def _warn(msg: str) -> None:
     """Non-fatal operator-facing note, distinct from DockerError (which
-    always fails the run) -- printed to stderr like main()'s `_err`."""
-    print(f"warning: {msg}", file=sys.stderr)
+    always fails the run), as one line on stderr."""
+    tell(f"warning: {msg}")
 
 
 def run(argv: list, *, timeout: float, stdin: bytes | None = None,

@@ -3,6 +3,7 @@ from the package)."""
 from __future__ import annotations
 
 import re
+import sys
 
 # Never sent raw: the C0 controls except tab, line feed and carriage return, DEL, the C1
 # controls, the bidirectional controls and the line and paragraph separators (they reorder
@@ -26,6 +27,12 @@ def safe_line(text: str) -> str:
     """safe_text with every line break spelled out as backslash and n, for values that
     must stay on one line."""
     return safe_text(text).replace("\r\n", "\\n").replace("\n", "\\n")
+
+
+def tell(message: str) -> None:
+    """One message as one line on stderr: a path, a slug or error text in it cannot end the line
+    or steer the terminal."""
+    print(safe_line(message), file=sys.stderr)
 
 
 def safe_json(text: str) -> str:

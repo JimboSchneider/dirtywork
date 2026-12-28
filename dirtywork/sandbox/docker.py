@@ -16,6 +16,7 @@ from ..budget import BudgetExceeded
 from ..firewall.paths import is_git_component
 from ..guardrails import check_bash_command
 from ..procs import Captured, run_capped
+from ..termtext import tell
 from ..tools import (
     MAX_BASH_CHARS,
     MAX_LIST_ENTRIES,
@@ -472,7 +473,7 @@ class DockerSandbox:
     def _say_volume_note(self) -> None:
         note = self._volume_note()
         if note:
-            print(note, file=sys.stderr)
+            tell(note)
 
     def finalize(self) -> export.RunArtifacts:
         """Spec §2 steps 10-11: stop the worker container (but NOT the

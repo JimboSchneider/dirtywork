@@ -14,8 +14,9 @@ import dirtywork.__main__ as m
 from dirtywork import rundir, runs, termtext
 from dirtywork.llm import LLMError
 from dirtywork.procs import Captured
-from dirtywork.sandbox import RunArtifacts, SandboxError, export
+from dirtywork.sandbox import RunArtifacts, SandboxError, docker_cli, export
 from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
+from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.workspace import WorkspaceError
 
 from .provider_doubles import DictProvider, patch_provider, text_body
@@ -198,6 +199,33 @@ def test_runs_export_diff_stat_is_spelled_out(tmp_path, monkeypatch, capsys):
     _assert_spelled(capsys.readouterr().out)
 
 
+def _raises(exc):
+    def boom(*a, **k):
+        raise exc
+    return boom
+
+
+def _assert_lines(text, *starts):
+    """`text` is exactly these messages, one line each: nothing in them adds a line or reaches the
+    terminal raw."""
+    lines = text.split("\n")
+    assert lines.pop() == "" and len(lines) == len(starts), text
+    for line, start in zip(lines, starts):
+        assert line.startswith(start), (line, start)
+    _assert_spelled(text)
+
+
+@pytest.mark.parametrize("exported", [False, True])
+def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, tmp_path, capsys):
+    sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
+    sandbox.volume, sandbox._slug, sandbox._worktree = "v", "s1", tmp_path / WITH_NEWLINE
+    runs.stash_dir_for(sandbox._worktree, "s1").mkdir()
+    sandbox.export_pending = True
+    sandbox._exported = (RunArtifacts(export_status="ok"), None) if exported else None
+    sandbox._say_volume_note()
+    _assert_lines(capsys.readouterr().err, "docker volume v kept: the ")
+
+
 def test_runs_snapshot_error_is_spelled_out(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     (tmp_path / "runs" / "s1").mkdir(parents=True)
@@ -282,3 +310,8 @@ def test_safe_json_round_trips_random_strings():
         out = termtext.safe_json(json.dumps(s, ensure_ascii=False))
         assert json.loads(out) == s
         assert not any(ch in out for ch in DANGEROUS)
+
+
+def test_docker_warning_is_spelled_out_on_one_line(capsys):
+    docker_cli._warn(WITH_NEWLINE + " is a locally built image")
+    _assert_lines(capsys.readouterr().err, "warning: x\\n")
