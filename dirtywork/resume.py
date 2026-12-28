@@ -3,6 +3,7 @@ whether it can be resumed, and build the resumed task text from the prior
 transcript. No sandbox or LLM access here — the CLI wires these in."""
 from __future__ import annotations
 
+import glob
 import json
 import os
 from pathlib import Path
@@ -41,10 +42,11 @@ def earlier_content_note(worktree: Path, slug: str) -> str:
 
 
 def volume_in_use_note(slug: str) -> str:
-    """Follows every advice to remove a run's volume by hand (no final period): an export that was
-    killed leaves its container behind, and docker does not remove a volume that a container uses."""
-    return (f"If docker says that the volume is in use, first remove the leftover container with "
-            f"'docker rm -f {docker_args.export_container_name(slug)}'")
+    """Follows every advice to remove a run's volume by hand (no final period): a run or an export that
+    was killed leaves its container behind, and docker does not remove a volume that a container uses."""
+    containers = f"{docker_args.container_name(slug)} {docker_args.export_container_name(slug)}"
+    return (f"If docker says that the volume is in use, first remove the leftover containers with "
+            f"'docker rm -f {containers}'")
 
 
 def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
@@ -131,7 +133,7 @@ def worktree_state_and_later(runs_dir: Path, run: dict, slug: str) -> tuple[str,
 
 def find_stashes(worktree: Path) -> list:
     """Every pre-resume stash left beside `worktree` (any slug), sorted."""
-    return sorted(worktree.parent.glob(f"{worktree.name}{PRE_RESUME_SUFFIX}-*"))
+    return sorted(worktree.parent.glob(f"{glob.escape(worktree.name)}{PRE_RESUME_SUFFIX}-*"))
 
 
 class ResumeError(Exception):

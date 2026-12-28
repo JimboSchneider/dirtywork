@@ -202,12 +202,15 @@ def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
     """What `status` becomes after a re-export, mirroring `__main__._final_status`:
     an export result only ever replaces a status that was ABOUT the export. A run
     that ended `budget_exceeded` or `timeout` keeps that status — the export is not
-    why it ended. A run left 'running' by a crash gets the end its transcript
-    records, or 'interrupted', whatever the export does: `export_status` has that."""
+    why it ended. A run left 'running' by a crash first gets the end its transcript
+    records, and the export result then applies to that end as to any other; with no
+    recorded end it is 'interrupted', whatever the export does."""
     previous = data.get("status")
     if previous == "running":
         status, _ = effective_run_status(data, run_dir=run_dir)
-        return "interrupted" if status == "running" else status
+        if status == "running":
+            return "interrupted"
+        previous = status
     if export_status == "ok":
         return "completed" if previous in (None, "", "export_failed") else previous
     return "export_failed" if previous in (None, "", "completed") else previous

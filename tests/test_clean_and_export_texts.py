@@ -7,7 +7,7 @@ import json
 import pytest
 
 from dirtywork import runs
-from dirtywork.resume import finish_by_hand_note, occupied_ways_on, stash_dir_for
+from dirtywork.resume import find_stashes, finish_by_hand_note, occupied_ways_on, stash_dir_for
 from dirtywork.sandbox import RunArtifacts, docker_args
 from tests.test_clean_keeps_unexported_volume import _args, _setup
 from tests.test_export_finishes_interrupted_resume import _exporting, _prior
@@ -17,11 +17,12 @@ from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
 
 
 def in_use(slug="slug1"):
-    return (f"If docker says that the volume is in use, first remove the leftover container with "
-            f"'docker rm -f dw-{slug}-export'")
+    return (f"If docker says that the volume is in use, first remove the leftover containers with "
+            f"'docker rm -f dw-{slug} dw-{slug}-export'")
 
 
-def test_the_in_use_advice_names_the_export_container(tmp_path):
+def test_the_in_use_advice_names_both_containers(tmp_path):
+    assert docker_args.container_name("slug1") == "dw-slug1"
     assert docker_args.export_container_name("slug1") == "dw-slug1-export"
     assert in_use() in finish_by_hand_note(tmp_path, "slug1", "dw-slug1-work")
     assert in_use() not in finish_by_hand_note(tmp_path, "slug1", None)
@@ -43,18 +44,27 @@ def _failing(cfg, **kw):
     return RunArtifacts(export_status="export_failed: docker broke")
 
 
-@pytest.mark.parametrize("end,status", [(None, "interrupted"), ("completed", "completed"),
-                                        ("max_turns", "max_turns")])
+@pytest.mark.parametrize("end,good,failed", [
+    (None, "interrupted", "interrupted"), ("completed", "completed", "export_failed"),
+    ("export_failed", "completed", "export_failed"), ("max_turns", "max_turns", "max_turns")])
 @pytest.mark.parametrize("export_fn", [None, _failing], ids=["good", "failed"])
-def test_a_run_left_running_takes_its_real_end_whatever_the_export_does(
-        tmp_path, repo, monkeypatch, end, status, export_fn):
+def test_a_run_left_running_takes_its_real_end_and_then_the_export_result(
+        tmp_path, repo, monkeypatch, end, good, failed, export_fn):
     _, run_dir, _ = _env(tmp_path, repo, monkeypatch, export_fn, status="running")
     if end:
         _end(run_dir, end)
     runs.cmd_export(_export_args("slug1"))
     record = _record(run_dir)
-    assert record["status"] == status
+    assert record["status"] == (failed if export_fn else good)
     assert record["export_status"] == ("export_failed: docker broke" if export_fn else "ok")
+
+
+def test_a_killed_completed_run_keeps_one_status_over_two_failed_exports(tmp_path, repo, monkeypatch):
+    _, run_dir, _ = _env(tmp_path, repo, monkeypatch, _failing, status="running")
+    _end(run_dir, "completed")
+    for _ in range(2):
+        runs.cmd_export(_export_args("slug1"))
+        assert _record(run_dir)["status"] == "export_failed"
 
 
 @pytest.mark.parametrize("status", ["", None])
@@ -203,3 +213,16 @@ def test_export_of_an_exported_run_with_files_keeps_the_short_refusal(tmp_path, 
     assert runs.cmd_export(_export_args("slug1")) == 2
     assert capsys.readouterr().err == _refusal_of_export(wt) + "\n"
     assert calls == []
+
+
+# ---- a worktree name that reads as a glob pattern ----
+
+
+@pytest.mark.parametrize("name,like", [("dw-[a]", "dw-a"), ("dw-a?", "dw-ab"), ("dw-a*", "dw-abc"),
+                                       ("a[31m]*?", "a3xx")])
+def test_stashes_are_found_beside_a_worktree_with_such_a_name(tmp_path, name, like):
+    worktree = tmp_path / name
+    stash = stash_dir_for(worktree, "s1")
+    stash.mkdir()
+    stash_dir_for(tmp_path / like, "s1").mkdir()  # another worktree's, which the pattern would take
+    assert find_stashes(worktree) == [stash]
