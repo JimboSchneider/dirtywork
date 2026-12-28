@@ -7,8 +7,9 @@ import json
 import pytest
 
 from dirtywork import runs
-from dirtywork.resume import finish_by_hand_note, occupied_ways_on
+from dirtywork.resume import finish_by_hand_note, occupied_ways_on, stash_dir_for
 from dirtywork.sandbox import RunArtifacts, docker_args
+from tests.test_clean_keeps_unexported_volume import _args, _setup
 from tests.test_export_finishes_interrupted_resume import _exporting, _prior
 from tests.test_export_lock_and_index import _env
 from tests.test_resume_refuses_unexported_run import _resume_through_main
@@ -81,6 +82,36 @@ def test_a_failed_then_a_good_export_of_a_killed_run_resumes_without_feedback(
     assert runs.cmd_export(_export_args("slug1")) == 0
     capsys.readouterr()
     assert _resume_through_main(tmp_path, monkeypatch, capsys) == "error: far enough\n"
+
+
+def _kept_stash(stash, *, forced_too):
+    tail = ", because --force deletes it too" if forced_too else " before you delete it"
+    return (f"kept-stash: {stash}: kept -- worktree was not removed. It can hold the only copy of a run's "
+            f"work: look at it or move it first{tail}")
+
+
+def _stash(wt, slug):
+    path = stash_dir_for(wt, slug)
+    path.mkdir()
+    (path / "a.txt").write_text(slug)
+    return path
+
+
+def _clean(capsys, **kw):
+    rc = runs.cmd_clean(_args("slug1", **kw))
+    return rc, capsys.readouterr().out.splitlines()
+
+
+# ---- the stash folders of other runs ----
+
+
+def test_force_keeps_other_runs_stash_when_the_worktree_stays(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="ok", resumed_by="newer")
+    own, other = _stash(wt, "slug1"), _stash(wt, "newer")
+    rc, out = _clean(capsys, force=True)
+    assert f"removed-stash: {own}" in out and f"removed-stash: {other}" not in out
+    assert _kept_stash(other, forced_too=False) in out
+    assert other.exists() and not own.exists() and not run_dir.exists() and rc == 0
 
 
 # ---- the two ways on for a first run with files in its worktree ----

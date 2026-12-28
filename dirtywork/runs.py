@@ -1203,6 +1203,33 @@ def _delete_orphaned_branch(repo: str, branch, log: list) -> None:
         log.append(("skip-branch", f"'{branch}': {e}"))
 
 
+def _foreign_worktree(worktree: str, repo: str) -> str | None:
+    """Why an existing worktree is not one `runs clean` may remove, with or without --force; else None.
+    Same trust boundary as resume, tightened: run.json is data, not authority.
+    `git worktree remove --force` may only ever target the worktree dirtywork
+    itself created for a run: <repo>/.worktrees/dw-<slug> (create_worktree's
+    naming) that is a linked worktree of the recorded repo (a `.git` FILE whose
+    gitdir resolves under <repo>/.git). Any other linked worktree of the repo
+    (the operator's own, or another tool's) is refused."""
+    if not _is_dirtywork_worktree(worktree, repo):
+        return f"not a dirtywork-managed worktree ({repo}/.worktrees/dw-*) -- refusing to remove"
+    if not worktree_belongs_to_repo(Path(worktree), Path(repo)):
+        return f"not a linked worktree of {repo} (refusing to remove)"
+    return None
+
+
+def _force_clears_worktree(data: dict) -> str:
+    """What `runs clean --force` does to the run's worktree: "removes" it, finds it "gone", or
+    "keeps" it. The same rules as _clean_worktree_and_branch, asked without changing anything."""
+    worktree = data.get("worktree")
+    repo = data.get("repo", "")
+    if not worktree or not repo or data.get("resumed_by"):
+        return "keeps"
+    if not Path(worktree).exists():
+        return "gone"
+    return "keeps" if _foreign_worktree(worktree, repo) else "removes"
+
+
 def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
     """Returns True when the worktree was actually removed. A run whose worktree
     was taken over by a later resume (resumed_by set) keeps both the worktree and
@@ -1226,20 +1253,9 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
         log.append(("absent-worktree", f"'{worktree}': already gone"))
         _delete_orphaned_branch(repo, data.get("branch"), log)
         return True
-    # Same trust boundary as resume, tightened: run.json is data, not authority.
-    # `git worktree remove --force` may only ever target the worktree dirtywork
-    # itself created for a run: <repo>/.worktrees/dw-<slug> (create_worktree's
-    # naming) that is a linked worktree of the recorded repo (a `.git` FILE whose
-    # gitdir resolves under <repo>/.git). Any other linked worktree of the repo
-    # (the operator's own, or another tool's) is refused.
-    if not _is_dirtywork_worktree(worktree, repo):
-        log.append(("skip-worktree",
-                    f"'{worktree}': not a dirtywork-managed worktree "
-                    f"({repo}/.worktrees/dw-*) -- refusing to remove"))
-        return False
-    if not worktree_belongs_to_repo(Path(worktree), Path(repo)):
-        log.append(("skip-worktree",
-                    f"'{worktree}': not a linked worktree of {repo} (refusing to remove)"))
+    foreign = _foreign_worktree(worktree, repo)
+    if foreign:
+        log.append(("skip-worktree", f"'{worktree}': {foreign}"))
         return False
     if _worktree_is_dirty(worktree) and not force:
         log.append(("skip-worktree",
@@ -1291,31 +1307,44 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
     return True
 
 
-def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, log: list) -> None:
-    """A docker resume parks the pre-resume worktree content in
-    `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). Cleaning a run removes
-    the stash that run created; once the worktree itself is gone, every remaining
-    stash beside it is orphaned and goes too. A stash is only ever removed when
-    the worktree it belongs beside was actually removed in this invocation, or
-    --force was given -- otherwise it is left in place (it may still be needed
-    to recover the worktree's pre-resume content)."""
-    worktree = data.get("worktree")
-    if not worktree:
-        return
-    worktree = Path(worktree)
+def _stash_targets(data: dict, slug: str, worktree_cleared: bool) -> list:
+    """The stash folders a clean of run `slug` takes when it takes any: the one that run made and,
+    only when the worktree itself is cleared (removed, or already gone), every other one beside it."""
+    if not data.get("worktree"):
+        return []
+    worktree = Path(data["worktree"])
     targets = [stash_dir_for(worktree, slug)]
-    if worktree_removed or force:
+    if worktree_cleared:
         targets += [p for p in find_stashes(worktree) if p not in targets]
-    for stash in targets:
+    return [p for p in targets if p.is_dir()]
+
+
+def _log_kept_stashes(data: dict, slug: str, force: bool, log: list) -> None:
+    """A `kept-stash` line for every stash folder left beside a worktree that stays."""
+    if not data.get("worktree"):
+        return
+    at_risk = [] if force else _stash_targets(data, slug, _force_clears_worktree(data) != "keeps")
+    for stash in find_stashes(Path(data["worktree"])):
         if not stash.is_dir():
             continue
-        if worktree_removed or force:
+        tail = ", because --force deletes it too" if stash in at_risk else " before you delete it"
+        log.append(("kept-stash",
+                    f"{stash}: kept -- worktree was not removed. It can hold the only copy of "
+                    f"a run's work: look at it or move it first{tail}"))
+
+
+def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, log: list) -> None:
+    """A docker resume parks the pre-resume worktree content in
+    `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). A stash is only ever
+    removed when the worktree it belongs beside was removed (or was already gone),
+    or, for the one this run made, when --force was given. Every other one is left
+    in place and named: it may be the only copy of a run's work."""
+    if worktree_removed or force:
+        for stash in _stash_targets(data, slug, worktree_removed):
             shutil.rmtree(stash, ignore_errors=True)
             log.append(("removed-stash", str(stash)))
-        else:
-            log.append(("kept-stash",
-                        f"{stash}: kept -- worktree was not removed. It can hold the only copy of "
-                        f"a run's work: look at it or move it first, because --force deletes it too"))
+    if not worktree_removed:
+        _log_kept_stashes(data, slug, force, log)
 
 
 def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
@@ -1406,6 +1435,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(("kept-worktree",
                     f"'{data.get('worktree')}': kept because a docker resource of this "
                     f"run was not removed -- fix that first, then re-run"))
+        _log_kept_stashes(data, slug, force, log)
         log.append(_kept_run_dir(run_dir, guarded))
         return log
 
