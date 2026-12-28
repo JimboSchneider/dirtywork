@@ -78,6 +78,16 @@ def create_run_dir(runs_dir: Path, slug: str) -> Path:
 _SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
+def iter_run_dirs(runs_dir: Path):
+    """Every folder under `runs_dir` that holds a run.json, in name order."""
+    runs_dir = Path(runs_dir)
+    if not runs_dir.is_dir():
+        return
+    for d in sorted(runs_dir.iterdir()):
+        if d.is_dir() and (d / "run.json").exists():
+            yield d
+
+
 def run_dir_for(slug: str, runs_dir: Path) -> Path:
     """`<runs_dir>/<slug>` for a plain slug ONLY. Raises RunDirError.
 

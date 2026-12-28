@@ -288,7 +288,8 @@ def test_cmd_export_missing_volume_exits_2(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     wt = _empty_worktree(repo, "slug1")
     _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
-    monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: FakeCaptured(1))
+    monkeypatch.setattr(runs.docker_cli, "run",
+                        lambda *a, **k: FakeCaptured(1, b"Error: No such volume: dw-slug1-work"))
     rc = runs.cmd_export(_export_args("slug1"))
     assert rc == 2
     assert "does not exist" in capsys.readouterr().err

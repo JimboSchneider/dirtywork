@@ -56,18 +56,6 @@ def format_table(columns, rows) -> str:
     return "\n".join(lines)
 
 
-def _iter_run_dirs(runs_dir: Path):
-    runs_dir = Path(runs_dir)
-    if not runs_dir.is_dir():
-        return
-    for d in sorted(runs_dir.iterdir()):
-        if d.is_dir() and (d / "run.json").exists():
-            yield d
-
-
-_DOCKER_ABSENT_RE = re.compile(r"no such (?:object|container|volume)\b", re.IGNORECASE)
-
-
 def _run_dir_for(slug: str) -> Path:
     """`<RUNS_DIR>/<slug>` via the ONE shared rule (rundir.run_dir_for, spec
     §4.1), re-raised as the RunsError every `dirtywork runs` subcommand
@@ -164,7 +152,7 @@ def _resumed_mark(data: dict) -> str:
 def cmd_list(args) -> int:
     containers, volumes = _docker_state()
     rows = []
-    for run_dir in _iter_run_dirs(rundir.RUNS_DIR):
+    for run_dir in rundir.iter_run_dirs(rundir.RUNS_DIR):
         slug = run_dir.name
         try:
             data = rundir.read_run_json(run_dir)
@@ -1045,11 +1033,7 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
         return
     if cp.returncode != 0:
         text = cp.output.decode("utf-8", errors="replace").strip()
-        # Object-level "gone" only: `Error: No such object: <name>` (container),
-        # `... no such volume` (volume). A bare "no such" would also match a
-        # DAEMON-DOWN message ("dial unix /var/run/docker.sock: connect: no such
-        # file or directory") and misfile an outage as "already removed".
-        if _DOCKER_ABSENT_RE.search(text):
+        if docker_cli.DOCKER_ABSENT_RE.search(text):
             # Not a refusal: a completed docker run already removed its container
             # and volume in sandbox.stop(), so this is the normal end state. It must
             # not count as "skipped" (exit 1 / run dir kept / --force needed).
@@ -1342,7 +1326,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
 
 
 def cmd_clean(args) -> int:
-    slugs = ([d.name for d in _iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
+    slugs = ([d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
     any_skipped = False
     for slug in slugs:
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
