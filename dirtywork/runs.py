@@ -1052,8 +1052,8 @@ def _staleness(slug: str, data: dict, force: bool):
         return False, ("status is 'running' with a dead host process; if docker volume "
                        f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
                        f"confirms the cleanup; it {_force_does(data, slug, guarded=True)})")
-    return False, ("status is 'running' with a dead host process -- pass --force to "
-                   "confirm cleanup")
+    return False, ("status is 'running' with a dead host process -- "
+                   f"{_pass_force(data, slug, 'confirm cleanup')}")
 
 
 def _run_json_owned_by_current_user(run_dir: Path) -> bool:
@@ -1242,7 +1242,7 @@ def _worktree_fate(data: dict) -> tuple[str, tuple | None]:
     return "removes", None
 
 
-def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
+def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) -> bool:
     """Returns True when the worktree was actually removed. A run whose worktree
     was taken over by a later resume (resumed_by set) keeps both the worktree and
     the branch -- they belong to the newest run in the chain."""
@@ -1263,7 +1263,7 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
         return False
     if _worktree_is_dirty(worktree) and not force:
         log.append(("skip-worktree",
-                    f"'{worktree}': has uncommitted changes (pass --force to remove anyway)"))
+                    f"'{worktree}': has uncommitted changes ({_pass_force(data, slug)})"))
         return False
     branch = data.get("branch")
     # A dirty-worktree check alone misses an --allow-commit run: the worker
@@ -1274,14 +1274,13 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
         if beyond is None:
             log.append(("skip-worktree",
                         f"'{branch}': cannot determine commits beyond base "
-                        f"{data.get('base_commit') or '?'} (unknown -- pass --force to "
-                        f"remove anyway)"))
+                        f"{data.get('base_commit') or '?'} (unknown -- {_pass_force(data, slug)})"))
             return False
         if beyond > 0:
             short_base = str(data.get("base_commit"))[:7]
             log.append(("skip-worktree",
                         f"'{branch}': has {beyond} commit(s) beyond base {short_base} "
-                        f"(pass --force to remove anyway)"))
+                        f"({_pass_force(data, slug)})"))
             return False
     # Read BEFORE removal: once the worktree is gone, git can no longer say
     # which branch it had checked out.
@@ -1387,6 +1386,12 @@ def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
     return text
 
 
+def _pass_force(data: dict, slug: str, to: str = "remove anyway") -> str:
+    """The advice to use --force in a line that is not about the volume check."""
+    does = _force_does(data, slug, guarded=False)
+    return f"pass --force to {to}" + (f"; it {does}" if does else "")
+
+
 def _kept_run_dir(run_dir: Path, force_does: str | None) -> tuple:
     """`force_does` is given when the check that keeps an unexported volume applied. Otherwise what
     stopped the clean is named in its own line, with --force there if that is what helps."""
@@ -1457,7 +1462,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
         return log
 
-    worktree_removed = _clean_worktree_and_branch(data, force, log)
+    worktree_removed = _clean_worktree_and_branch(data, slug, force, log)
     _clean_stashes(data, slug, worktree_removed, force, log)
     if any(action.startswith("skip") for action, _ in log):
         log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))

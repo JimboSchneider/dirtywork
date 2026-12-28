@@ -288,7 +288,8 @@ def test_absent_volume_and_a_dirty_worktree_print_the_new_line(tmp_path, repo, m
     (wt / "work.txt").write_text("x")
     rc = runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
-    assert f"skip-worktree: '{wt}': has uncommitted changes (pass --force to remove anyway)" in out
+    assert (f"skip-worktree: '{wt}': has uncommitted changes (pass --force to remove anyway; it "
+            f"{_removes(wt)}{LOOK})") in out
     assert _kept_dir(run_dir, _does(wt)) in out
     assert _old_kept_dir(run_dir) not in out
     assert rc == 1
@@ -358,7 +359,7 @@ def test_dead_running_run_without_the_risk_keeps_the_old_refusal(tmp_path, repo,
     wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", status="running",
                                host_pid=999999, **extra)
     rc = runs.cmd_clean(_args("slug1"))
-    assert capsys.readouterr().out.splitlines() == [OLD_DEAD]
+    assert capsys.readouterr().out.splitlines() == [f"{OLD_DEAD}; it {_removes(wt)}{LOOK}"]
     assert rc == 1
 
 

@@ -248,6 +248,31 @@ def test_force_text_of_a_worktree_dirtywork_does_not_manage(tmp_path, repo, monk
     assert _kept_dir_line(run_dir, SKIPS) in out
 
 
+@pytest.mark.parametrize("why", ["dirty", "commits", "unknown", "dead"])
+def test_every_line_that_asks_for_force_says_what_it_removes(tmp_path, repo, monkeypatch, capsys, why):
+    extra = {"unknown": {"base_commit": None},
+             "dead": {"status": "running", "host_pid": 999999}}.get(why, {})
+    wt, _, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="ok", **extra)
+    if why == "dirty":
+        (wt / "new.txt").write_text("x")
+    if why == "commits":
+        _git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "w")
+    own = _stash(wt, "slug1")
+    rc, out = _clean(capsys)
+    line = next(text for text in out if "pass --force" in text)
+    end = "" if why == "dead" else ")"
+    assert line.endswith(f"; it {_removes(wt)}, and {_deletes(own)}{LOOK}{end}") and SKIPS not in line
+    assert rc == 1 and own.exists()
+
+
+def test_a_dead_run_that_force_takes_nothing_from_gets_the_short_line(tmp_path, repo, monkeypatch, capsys):
+    _setup(tmp_path, repo, monkeypatch, "slug1", export_status="ok", resumed_by="newer",
+           status="running", host_pid=999999)
+    _, out = _clean(capsys)
+    assert out == ["skip: 'slug1': status is 'running' with a dead host process -- pass --force to "
+                   "confirm cleanup"]
+
+
 # ---- a worktree name that reads as a glob pattern ----
 
 
