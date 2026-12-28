@@ -1221,16 +1221,25 @@ def _foreign_worktree(worktree: str, repo: str) -> str | None:
     return None
 
 
-def _force_clears_worktree(data: dict) -> str:
-    """What `runs clean --force` does to the run's worktree: "removes" it, finds it "gone", or
-    "keeps" it. The same rules as _clean_worktree_and_branch, asked without changing anything."""
+def _worktree_fate(data: dict) -> tuple[str, tuple | None]:
+    """What a clean does to the run's worktree, changing nothing: it "removes" it, finds it "gone" or
+    "keeps" it, with the line that says why when there is one. `--force` does not change this answer."""
     worktree = data.get("worktree")
     repo = data.get("repo", "")
-    if not worktree or not repo or data.get("resumed_by"):
-        return "keeps"
+    if not worktree or not repo:
+        return "keeps", None
+    resumed_by = data.get("resumed_by")
+    if resumed_by:
+        return "keeps", ("kept-worktree",
+                         f"'{worktree}': shared with the later resume run '{resumed_by}' -- "
+                         f"the worktree and branch belong to the newest run in the chain; "
+                         f"run `dirtywork runs clean {resumed_by}` to remove them")
     if not Path(worktree).exists():
-        return "gone"
-    return "keeps" if _foreign_worktree(worktree, repo) else "removes"
+        return "gone", ("absent-worktree", f"'{worktree}': already gone")
+    foreign = _foreign_worktree(worktree, repo)
+    if foreign:
+        return "keeps", ("skip-worktree", f"'{worktree}': {foreign}")
+    return "removes", None
 
 
 def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
@@ -1239,26 +1248,18 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
     the branch -- they belong to the newest run in the chain."""
     worktree = data.get("worktree")
     repo = data.get("repo", "")
-    if not worktree or not repo:
-        return False
-    resumed_by = data.get("resumed_by")
-    if resumed_by:
-        log.append(("kept-worktree",
-                    f"'{worktree}': shared with the later resume run '{resumed_by}' -- "
-                    f"the worktree and branch belong to the newest run in the chain; "
-                    f"run `dirtywork runs clean {resumed_by}` to remove them"))
-        return False
-    if not Path(worktree).exists():
+    fate, line = _worktree_fate(data)
+    if fate == "gone":
         # Already gone (removed by hand, or by an earlier partial clean): not a
         # refusal. Prune git's bookkeeping and let the run finish cleaning up.
         subprocess.run(["git", "-C", str(repo), "worktree", "prune"],
                        capture_output=True, text=True, timeout=30)
-        log.append(("absent-worktree", f"'{worktree}': already gone"))
+        log.append(line)
         _delete_orphaned_branch(repo, data.get("branch"), log)
         return True
-    foreign = _foreign_worktree(worktree, repo)
-    if foreign:
-        log.append(("skip-worktree", f"'{worktree}': {foreign}"))
+    if fate == "keeps":
+        if line:
+            log.append(line)
         return False
     if _worktree_is_dirty(worktree) and not force:
         log.append(("skip-worktree",
@@ -1322,18 +1323,18 @@ def _stash_targets(data: dict, slug: str, worktree_cleared: bool) -> list:
     return [p for p in targets if p.is_dir()]
 
 
-def _log_kept_stashes(data: dict, slug: str, force: bool, log: list) -> None:
+def _log_kept_stashes(data: dict, slug: str, log: list) -> None:
     """A `kept-stash` line for every stash folder left beside a worktree that stays."""
     if not data.get("worktree"):
         return
-    at_risk = [] if force else _stash_targets(data, slug, _force_clears_worktree(data) != "keeps")
+    at_risk = _stash_targets(data, slug, _worktree_fate(data)[0] != "keeps")
     for stash in find_stashes(Path(data["worktree"])):
         if not stash.is_dir():
             continue
-        tail = ", because --force deletes it too" if stash in at_risk else " before you delete it"
+        then = "first, because --force deletes it too" if stash in at_risk else "before you delete it"
         log.append(("kept-stash",
                     f"{stash}: kept -- worktree was not removed. It can hold the only copy of "
-                    f"a run's work: look at it or move it first{tail}"))
+                    f"a run's work: look at it or move it {then}"))
 
 
 def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, log: list) -> None:
@@ -1347,7 +1348,7 @@ def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, l
             shutil.rmtree(stash, ignore_errors=True)
             log.append(("removed-stash", str(stash)))
     if not worktree_removed:
-        _log_kept_stashes(data, slug, force, log)
+        _log_kept_stashes(data, slug, log)
 
 
 def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
@@ -1370,7 +1371,7 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
 
 def _force_does(data: dict, slug: str) -> str:
     """What --force does beyond a plain clean, said about this run."""
-    fate = _force_clears_worktree(data)
+    fate = _worktree_fate(data)[0]
     does = ["skips the check that keeps a volume with no finished export"]
     if fate == "removes":
         does.append("removes the worktree with any uncommitted changes in it")
@@ -1449,7 +1450,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(("kept-worktree",
                     f"'{data.get('worktree')}': kept because a docker resource of this "
                     f"run was not removed -- fix that first, then re-run"))
-        _log_kept_stashes(data, slug, force, log)
+        _log_kept_stashes(data, slug, log)
         log.append(_kept_run_dir(run_dir, _force_does(data, slug) if guarded else None))
         return log
 

@@ -110,9 +110,9 @@ def _kept_dir_line(run_dir, does):
 
 
 def _kept_stash(stash, *, forced_too):
-    tail = ", because --force deletes it too" if forced_too else " before you delete it"
+    tail = "first, because --force deletes it too" if forced_too else "before you delete it"
     return (f"kept-stash: {stash}: kept -- worktree was not removed. It can hold the only copy of a run's "
-            f"work: look at it or move it first{tail}")
+            f"work: look at it or move it {tail}")
 
 
 def _stash(wt, slug):
@@ -175,7 +175,7 @@ def test_force_stopped_by_docker_names_the_stash_and_says_fix_that_first(tmp_pat
     fake.script(["volume", "inspect"], FakeCaptured(1, b"Cannot connect to the Docker daemon"))
     own = _stash(wt, "slug1")
     _, out = _clean(capsys, force=True)
-    assert _kept_stash(own, forced_too=False) in out
+    assert _kept_stash(own, forced_too=True) in out
     assert (f"kept-run-dir: {run_dir}: kept because a resource it describes was not removed "
             f"-- fix that first, then re-run") in out
 
