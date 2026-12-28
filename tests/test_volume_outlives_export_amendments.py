@@ -13,6 +13,8 @@ from dirtywork.sandbox import export as export_mod
 from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.sandbox.export import export_run, worktree_is_pristine
 from tests.docker_fakes import FakeDocker, _ok
+from tests.test_export_finishes_interrupted_resume import _failing_renames
+from tests.test_export_interrupt_message import finish_text
 from tests.test_docker_sandbox import docker  # noqa: F401
 from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
 from tests.test_volume_outlives_export import (SLUG, XNAME, BASE, _cmd_export_env, _script_export, _started, _tar,
@@ -121,6 +123,48 @@ def test_interrupt_after_export_run_returned_puts_the_prior_content_back_and_a_s
     assert artifacts.export_status == "ok"
     assert (wt / "new.txt").read_text() == "NEW WORK" and not (wt / "old.txt").exists()
     assert not stash_dir_for(wt, SLUG).exists()
+
+
+def test_a_finalize_whose_stash_fails_changes_nothing_and_keeps_the_volume(docker, tmp_path, monkeypatch):
+    sb, fake, wt = _started(docker, tmp_path, seeded=True)
+    (wt / "more.txt").write_text("MORE")
+    _failing_renames(monkeypatch, {2: OSError("disk on fire")})
+    with pytest.raises(OSError, match="disk on fire"):
+        sb.finalize()
+    assert (wt / "old.txt").read_text() == "PRIOR WORK" and (wt / "more.txt").read_text() == "MORE"
+    assert not stash_dir_for(wt, SLUG).exists()
+    sb.stop()
+    assert _volume_rms(fake) == []
+
+
+@pytest.mark.parametrize("step,seeded", [("rmtree", True), ("read_tree", True), ("read_tree", False)])
+def test_interrupt_in_the_last_steps_keeps_the_volume_and_says_how_to_finish(
+        docker, tmp_path, monkeypatch, capsys, step, seeded):
+    sb, fake, wt = _started(docker, tmp_path, seeded=seeded)
+    aside = stash_dir_for(wt, SLUG)
+    real_rmtree = docker_mod.shutil.rmtree
+
+    def interrupted_rmtree(path, *a, **kw):
+        if path == aside:
+            (path / "old.txt").unlink()  # part of the stash is really gone
+            raise KeyboardInterrupt
+        real_rmtree(path, *a, **kw)
+
+    def interrupted_read_tree(w):
+        if step == "read_tree":
+            raise KeyboardInterrupt
+
+    if step == "rmtree":
+        monkeypatch.setattr(docker_mod.shutil, "rmtree", interrupted_rmtree)
+    monkeypatch.setattr(docker_mod, "host_read_tree", interrupted_read_tree)
+    with pytest.raises(KeyboardInterrupt):
+        sb.finalize()
+    capsys.readouterr()
+    sb.stop()
+    assert _volume_rms(fake) == []
+    assert (wt / "new.txt").read_text() == "NEW WORK"
+    text = finish_text(SLUG, wt, sb.volume, aside if step == "rmtree" else None)
+    assert capsys.readouterr().err == f"docker volume {sb.volume} kept: {text}\n"
 
 
 def _inspect_says_absent(monkeypatch):

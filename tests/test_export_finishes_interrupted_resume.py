@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
 from dirtywork import runs
 from dirtywork.resume import stash_dir_for
-from dirtywork.sandbox import RunArtifacts
+from dirtywork.sandbox import RunArtifacts, export
 from tests.test_export_lock_and_index import _env
 from tests.test_runs import _export_args, repo  # noqa: F401
 
@@ -132,3 +133,70 @@ def test_interrupt_with_a_move_back_that_fails_warns_and_returns_130(tmp_path, r
     err = capsys.readouterr().err
     assert f"warning: the worktree's earlier content could not be moved back from {aside}: disk on fire\n" in err
     assert err.splitlines()[-1].startswith("interrupted: 'runs export' of 'slug1' did not finish.")
+
+
+def _failing_renames(monkeypatch, failures):
+    """os.rename raises failures[n] on its n-th call (from 1); every other call really renames."""
+    real, calls = os.rename, []
+
+    def rename(src, dst):
+        calls.append(src)
+        if len(calls) in failures:
+            raise failures[len(calls)]
+        real(src, dst)
+
+    monkeypatch.setattr(export.os, "rename", rename)
+    return calls
+
+
+def _to_stash(tmp_path):
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text("gitdir: /x\n")
+    _prior(wt)
+    return wt, stash_dir_for(wt, "slug1")
+
+
+@pytest.mark.parametrize("error", [OSError("disk on fire"), KeyboardInterrupt()], ids=["oserror", "ctrl-c"])
+def test_a_stash_that_fails_half_way_is_undone(tmp_path, monkeypatch, error):
+    wt, aside = _to_stash(tmp_path)
+    _failing_renames(monkeypatch, {2: error})
+    with pytest.raises(type(error)) as raised:
+        export.stash_worktree_content(wt, aside)
+    assert raised.value is error
+    assert _prior_is_back(wt) and not aside.exists()
+
+
+def test_a_stash_undo_that_fails_too_raises_the_first_error_and_loses_nothing(tmp_path, monkeypatch):
+    wt, aside = _to_stash(tmp_path)
+    first = OSError("first")
+    calls = _failing_renames(monkeypatch, {2: first, 3: OSError("second")})
+    with pytest.raises(OSError) as raised:
+        export.stash_worktree_content(wt, aside)
+    assert raised.value is first and len(calls) == 3  # the third is the undo
+    in_both = sorted(p.name for p in [*wt.iterdir(), *aside.iterdir()])
+    assert in_both == [".git", "old.txt", "sub"] and len(list(aside.iterdir())) == 1
+
+
+def test_stash_never_reuses_a_folder(tmp_path):
+    # regression guard
+    wt, aside = _to_stash(tmp_path)
+    aside.mkdir()
+    (aside / "old.txt").write_text("older stash")
+    with pytest.raises(FileExistsError):
+        export.stash_worktree_content(wt, aside)
+    assert (wt / "old.txt").read_text() == "prior" and (aside / "old.txt").read_text() == "older stash"
+
+
+@pytest.mark.parametrize("kind", ["folder", "symlink"])
+def test_stash_leaves_only_a_regular_git_file(tmp_path, kind):
+    # regression guard
+    wt, aside = tmp_path / "wt", tmp_path / "aside"
+    wt.mkdir()
+    if kind == "folder":
+        (wt / ".git").mkdir()
+    else:
+        (tmp_path / "gitfile").write_text("gitdir: /x")
+        (wt / ".git").symlink_to(tmp_path / "gitfile")
+    export.stash_worktree_content(wt, aside)
+    assert os.listdir(aside) == [".git"] and os.listdir(wt) == []
