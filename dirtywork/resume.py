@@ -54,6 +54,15 @@ def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
 EXPORT_ACCEPTS = ("pristine", "prior")
 
 
+def _run_json_or_none(run_dir: Path) -> dict | None:
+    """run.json as a dict; None when it cannot be read or is not one."""
+    try:
+        data = read_run_json(run_dir)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def export_worktree_state(run: dict, slug: str) -> str:
     """How `runs export <slug>` finds the run's worktree: missing, pristine (only the .git
     file), prior (a resume's earlier export, moved aside first), stash-blocked (same, but its
@@ -138,7 +147,7 @@ def _find_event(transcript_path: Path, name: str, *, last: bool = False):
 
 def load_prior_run(run_dir: Path) -> dict:
     """run.json plus task/model/turns filled from the transcript for runs
-    that predate SP2.5 (which started recording them in run.json)."""
+    that predate SP2.5 (which started recording them in run.json), plus `run_dir`."""
     run_dir = Path(run_dir)
     try:
         data = read_run_json(run_dir)
@@ -164,6 +173,7 @@ def load_prior_run(run_dir: Path) -> dict:
         end = _find_event(transcript_path, "run_end", last=True)
         turns = end.get("turns") if end is not None else None
         data["turns"] = turns if isinstance(turns, int) else None
+    data["run_dir"] = str(run_dir)
     return data
 
 
@@ -209,6 +219,24 @@ def _gerund(action: str) -> str:
     return action + "ing"
 
 
+def _stash_refusal(prior: dict, stashes: list, gerund: str) -> str:
+    """Why a parked pre-resume stash stops `preflight_run_worktree`, and what to do about it."""
+    worktree = Path(prior["worktree"])
+    listing = ", ".join(str(p) for p in stashes)
+    text = f"pre-resume stash with earlier content of {worktree}: {listing}. "
+    for stash in stashes:
+        slug = stash.name.removeprefix(stash_dir_for(worktree, "").name)
+        run = _run_json_or_none(Path(prior["run_dir"]).parent / slug) if prior.get("run_dir") else None
+        if run is not None and run.get("export_status") != "ok":
+            text += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
+                     f"it may have the complete work. ")
+    return text + (f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
+                   f"content (a move that was cut off), move what is in the stash back into it, never over a "
+                   f"file that is already there, and remove the empty stash folder; otherwise move the stash "
+                   f"to a place you keep, outside {worktree.parent}, before {gerund} again (do not delete it: "
+                   f"it can be the only full copy of a run's work)")
+
+
 def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resume") -> None:
     """The four guards a run's worktree must clear before dirtywork touches its
     content again: a live host process, a missing worktree, a worktree that is
@@ -218,8 +246,7 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
     run's worktree and must refuse the same unsafe states the same way.
     `action` names the verb the messages read correctly with ('resume' for
     `dirtywork resume`, the default; 'snapshot' for `runs snapshot`, which
-    passes it explicitly) -- the default reproduces the original resume
-    wording byte-for-byte. Raises ResumeError; the message says why."""
+    passes it explicitly). Raises ResumeError; the message says why."""
     gerund = _gerund(action)
     if prior.get("status") == "running" and alive(prior.get("host_pid")):
         raise ResumeError(f"run {prior['slug']} is still in progress (pid {prior['host_pid']}); "
@@ -232,12 +259,7 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
                           f"refusing to {action} into a directory dirtywork did not create")
     stashes = find_stashes(worktree)
     if stashes:
-        listing = ", ".join(str(p) for p in stashes)
-        raise ResumeError(
-            f"an earlier resume of this run was interrupted and left its pre-resume stash at "
-            f"{listing}; that stash holds the worktree content from before that resume. Move "
-            f"its contents back into {worktree} (or delete the stash if you no longer need it) "
-            f"before {gerund} again")
+        raise ResumeError(_stash_refusal(prior, stashes, gerund))
 
 
 def check_resumable(prior: dict, *, alive=pid_alive) -> None:

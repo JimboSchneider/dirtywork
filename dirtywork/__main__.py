@@ -831,7 +831,6 @@ def _load_resume_target(args) -> dict:
         check_resumable(prior)
     except ResumeError as e:
         raise PreflightFailure(str(e))
-    prior["run_dir"] = str(run_dir)
     args.sandbox = prior["sandbox"]
     prior_provider = prior.get("provider") or "openai"
     if args.provider is None:
