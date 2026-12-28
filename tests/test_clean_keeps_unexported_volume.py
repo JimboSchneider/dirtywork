@@ -12,7 +12,7 @@ from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import docker_args, export
 
 from .docker_fakes import FakeDocker, _fail, _ok
-from .test_runs import _export_args
+from .test_runs import _docker_run_json, _export_args
 
 _MISSING = object()
 OLD_DEAD = "skip: 'slug1': status is 'running' with a dead host process -- pass --force to confirm cleanup"
@@ -355,6 +355,18 @@ def test_clean_all_skips_only_the_unexported_run(tmp_path, repo, monkeypatch, ca
     assert rc == 1
 
 
+def export_goes_on(slug, monkeypatch):
+    """Whether the real `runs export` accepts the worktree and the volume; it is stopped right after."""
+    reached = []
+
+    def stop(repo):
+        reached.append(repo)
+        raise RuntimeError("far enough")
+    monkeypatch.setattr(runs.docker_cli, "validate_objects_dir", stop)
+    assert runs.cmd_export(_export_args(slug)) == 2
+    return bool(reached)
+
+
 @pytest.mark.parametrize("state", ["missing", "pristine", "prior", "stash-blocked", "occupied"])
 def test_the_first_text_is_printed_exactly_when_the_real_export_gets_past_the_worktree(
         tmp_path, repo, monkeypatch, capsys, state):
@@ -368,13 +380,6 @@ def test_the_first_text_is_printed_exactly_when_the_real_export_gets_past_the_wo
         stash_dir_for(wt, "slug1").mkdir()
     runs.cmd_clean(_args("slug1"))
     out = capsys.readouterr().out.splitlines()
-    fake.calls.clear()
-    # The volume question ends the export: nothing after it may reach real docker.
-    fake.script(["volume", "inspect"],
-                _fail(b"[]\nError response from daemon: get dw-slug1-work: no such volume"))
-    runs.cmd_export(_export_args("slug1"))
-    capsys.readouterr()
-    got_past = any(c[0][:2] == ["volume", "inspect"] for c in fake.calls)
-    assert (_first("slug1", "n/a") in out) == got_past
+    assert (_first("slug1", "n/a") in out) == export_goes_on("slug1", monkeypatch)
     assert (_second("slug1", "n/a") in out) == (state == "occupied")
     assert (_third("slug1", "n/a") in out) == (state in ("missing", "stash-blocked"))

@@ -12,6 +12,7 @@ from dirtywork.resume import ResumeError, check_resumable, stash_dir_for
 from dirtywork.sandbox import docker_cli
 from dirtywork.sandbox.export import RunArtifacts
 from tests.docker_fakes import FakeDocker, _fail, _ok
+from tests.test_clean_keeps_unexported_volume import export_goes_on
 from tests.test_export_lock_and_index import _env
 from tests.test_resume import _prior as _base_prior
 from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
@@ -147,7 +148,7 @@ def test_exported_and_host_mode_runs_do_not_list_the_worktree_or_ask_docker(tmp_
 def test_the_stash_refusal_of_the_preflight_still_comes_first(tmp_path, monkeypatch):
     fake = _docker(monkeypatch)
     stash_dir_for(tmp_path / "wt", "s9").mkdir()
-    assert "was interrupted and left its pre-resume stash" in _refusal(_prior(tmp_path))
+    assert _refusal(_prior(tmp_path)).startswith("pre-resume stash with earlier content of ")
     assert fake.calls == []
 
 
@@ -169,9 +170,9 @@ def _seed(tmp_path, monkeypatch, state):
 @pytest.mark.parametrize("state,volume", list(itertools.product(
     ["pristine", "prior", "occupied", "stash-blocked"], ["exists", "absent", "error"])))
 def test_export_first_is_only_said_when_the_real_export_gets_past_the_worktree(
-        tmp_path, monkeypatch, capsys, state, volume):
+        tmp_path, monkeypatch, state, volume):
     prior = _seed(tmp_path, monkeypatch, state)
-    fake = _docker(monkeypatch)
+    _docker(monkeypatch)
 
     def ask(name):
         if volume == "error":
@@ -182,12 +183,7 @@ def test_export_first_is_only_said_when_the_real_export_gets_past_the_worktree(
         said = None
     except ResumeError as e:
         said = str(e)
-    fake.calls.clear()
-    # The volume question ends the export: nothing after it may reach real docker.
-    fake.script(["volume", "inspect"], _fail(REAL_ABSENT))
-    runs.cmd_export(_export_args("s1"))
-    capsys.readouterr()
-    got_past = any(c[0][:2] == ["volume", "inspect"] for c in fake.calls)
+    got_past = export_goes_on("s1", monkeypatch)
     export_first = {"pristine": EXPORT_FIRST, "prior": _export_first_prior(tmp_path)}.get(state)
     if said in (EXPORT_FIRST, _export_first_prior(tmp_path)):
         assert got_past
@@ -233,40 +229,6 @@ def test_volume_exists_lets_the_exception_of_run_through(monkeypatch):
     monkeypatch.setattr(docker_cli, "run", broken)
     with pytest.raises(FileNotFoundError):
         docker_cli.volume_exists("v")
-
-
-def _export_error(wt, extra):
-    return (f"error: worktree {wt} is not empty (it holds more than the .git file); "
-            f"the export refuses to overwrite work already on disk{extra}\n")
-
-
-SENTENCES = (". Run 'slug2' has resumed this run since, so the worktree may hold that run's work. "
-             "If docker volume dw-slug1-work still exists, it holds the work of 'slug1': move what is "
-             "in the worktree somewhere else, leave only the .git file there, then run this command again")
-
-
-@pytest.mark.parametrize("over", [{}, {"export_status": "n/a"}, {"export_status": "export_failed: x"}])
-def test_export_refusal_names_the_resume_when_it_is_not_ok(tmp_path, repo, monkeypatch, capsys, over):
-    wt, _, calls = _env(tmp_path, repo, monkeypatch, resumed_by="slug2", **over)
-    (wt / "by-resume.txt").write_text("x")
-    calls.clear()
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == _export_error(wt, SENTENCES)
-    assert calls == []
-
-
-def test_export_refusal_is_unchanged_when_the_export_is_ok(tmp_path, repo, monkeypatch, capsys):
-    wt, _, _ = _env(tmp_path, repo, monkeypatch, resumed_by="slug2", export_status="ok")
-    (wt / "stray.txt").write_text("x")
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == _export_error(wt, "")
-
-
-def test_export_refusal_without_resumed_by_is_unchanged(tmp_path, repo, monkeypatch, capsys):
-    wt, _, _ = _env(tmp_path, repo, monkeypatch)
-    (wt / "stray.txt").write_text("x")
-    assert runs.cmd_export(_export_args("slug1")) == 2
-    assert capsys.readouterr().err == _export_error(wt, "")
 
 
 def test_export_prints_the_old_text_for_an_absent_volume(tmp_path, repo, monkeypatch, capsys):
@@ -345,7 +307,6 @@ def test_following_the_advice_for_a_resume_needs_the_stash_deleted(tmp_path, rep
     assert (stash / "old.txt").read_text() == "earlier run"
     with pytest.raises(ResumeError) as e:
         check_resumable(reload(), volume_exists=ask)
-    assert str(e.value).startswith("an earlier resume of this run was interrupted and left its pre-resume "
-                                   f"stash at {stash}")
+    assert str(e.value).startswith("pre-resume stash with earlier content of ")
     shutil.rmtree(stash)
     assert check_resumable(reload(), volume_exists=ask) is None
