@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
-from .rundir import read_run_json
+from .rundir import iter_run_dirs, read_run_json
 from .sandbox import export
 from ctypes import byref, c_uint32
 
@@ -50,7 +50,7 @@ def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     return note + earlier_content_note(worktree, slug)
 
 
-# The states of export_worktree_state in which `runs export` goes on to the volume.
+# The states of export_worktree_state from which `runs export` exports.
 EXPORT_ACCEPTS = ("pristine", "prior")
 
 
@@ -63,17 +63,40 @@ def _run_json_or_none(run_dir: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def export_worktree_state(run: dict, slug: str) -> str:
+def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
+    """The slug of the run whose work came into this run's worktree last, when that was after this run
+    started; else `resumed_by`, which counts when that run's record is gone; else None. A run's work comes
+    in from its start and, with a finished export, as late as that export: `runs export` of an earlier run
+    can be after this one started. Times are UTC ISO text, so text order is time order."""
+    worktree = run.get("worktree")
+    last_time, last = str(run.get("started") or ""), None
+    for run_dir in iter_run_dirs(runs_dir) if worktree else ():
+        other = None if run_dir.name == slug else _run_json_or_none(run_dir)
+        if other is None or other.get("worktree") != worktree:
+            continue
+        keys = ("started", "ended", "exported_at") if other.get("export_status") == "ok" else ("started",)
+        came_in = max(str(other.get(key) or "") for key in keys)
+        if came_in > last_time:
+            last_time, last = came_in, run_dir.name
+    return last or run.get("resumed_by")
+
+
+def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str:
     """How `runs export <slug>` finds the run's worktree: missing, pristine (only the .git
     file), prior (a resume's earlier export, moved aside first), stash-blocked (same, but its
-    stash folder exists) or occupied (refused). Raises OSError if it cannot be listed."""
+    stash folder exists), occupied (refused) or later-run (refused: a non-empty worktree without a
+    finished export of its own when there is a `later` run, see later_run_in_worktree).
+    Raises OSError if it cannot be listed."""
     worktree = Path(run.get("worktree", ""))
     if not worktree.is_dir():
         return "missing"
     if export.worktree_is_pristine(worktree):
         return "pristine"
-    if run.get("resumed_from") and run.get("export_status") != "ok":
-        return "stash-blocked" if stash_dir_for(worktree, slug).exists() else "prior"
+    if run.get("export_status") != "ok":
+        if later:
+            return "later-run"
+        if run.get("resumed_from"):
+            return "stash-blocked" if stash_dir_for(worktree, slug).exists() else "prior"
     return "occupied"
 
 

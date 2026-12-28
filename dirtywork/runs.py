@@ -24,8 +24,9 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, export_worktree_state, find_stashes, finish_by_hand_note, load_prior_run,
-                     pid_alive, preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (ResumeError, earlier_content_note, export_worktree_state, find_stashes,
+                     finish_by_hand_note, later_run_in_worktree, load_prior_run, pid_alive,
+                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -665,8 +666,9 @@ def cmd_show(args) -> int:
 def cmd_export(args) -> int:
     """Spec SP3 section 4: re-run the SP2 section 7 export for a run whose volume
     still exists (a crash, or `export_failed` after the operator raised a limit).
-    Refuses a non-empty worktree, a still-running run, and anything that is not a
-    docker-sandbox run.
+    Refuses a non-empty worktree (except that of a resumed run whose export never
+    finished and that no later run came into), a still-running run, and anything that
+    is not a docker-sandbox run.
 
     One exception to "never remove anything this invocation did not create"
     (DockerSandbox.check_name_collision): a leftover `<container>-export` from an
@@ -717,10 +719,54 @@ def cmd_export(args) -> int:
                 note = finish_by_hand_note(worktree, args.slug, None if args.keep_volume else volume)
                 print(f"interrupted: {note}", file=sys.stderr)
             else:
+                note = _and_earlier(Path(data.get("worktree", "")), args.slug)
                 print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
                       f"missing the work, run this command again; the docker volume is kept until an "
-                      f"export has finished", file=sys.stderr)
+                      f"export has finished{note}", file=sys.stderr)
             return 130
+
+
+def _and_earlier(worktree: Path, slug: str) -> str:
+    """earlier_content_note as the end of a message that has no final period."""
+    note = earlier_content_note(worktree, slug)
+    return f".{note}" if note else ""
+
+
+def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str | None:
+    """Why `runs export` must not go on, or None. Changes nothing, and asks Docker nothing when the
+    worktree alone settles it."""
+    worktree = Path(data.get("worktree", ""))
+    volume = data["volume"]
+    if state == "missing":
+        return f"worktree {worktree} is missing; nothing to export into"
+    if state == "occupied":
+        return (f"worktree {worktree} is not empty (it holds more than the .git file); "
+                f"the export refuses to overwrite work already on disk")
+    try:
+        exists = docker_cli.volume_exists(volume)
+    except Exception as e:
+        return f"cannot query docker: {e}"
+    kept = stash_dir_for(worktree, slug)
+    if not exists:
+        text = (f"volume '{volume}' does not exist -- nothing to export "
+                f"(it may already have been removed by 'runs clean')")
+        if state != "pristine":
+            text += f". Keep what is in worktree {worktree}: it may be the only full copy of a run's work"
+        if kept.exists():
+            too = "" if state == "pristine" else " too"
+            text += f". Keep {kept}{too}: it holds earlier content of the worktree"
+        return text
+    move_out = (f"Docker volume {volume} still exists and may hold the work of '{slug}'. Move everything "
+                f"except the .git file out of the worktree to a place you keep (do not delete it), then "
+                f"run this command again")
+    if state == "stash-blocked":
+        return (f"worktree {worktree} is not empty and earlier content of it is also at {kept}; "
+                f"this command will not merge or replace either. {move_out}")
+    if state == "later-run":
+        return (f"run '{later}' was started in worktree {worktree}, or exported into it, after '{slug}' was "
+                f"started, so the files there may be the work of '{later}', and this command will not "
+                f"replace them. If '{later}' is still running, wait for it first. {move_out}")
+    return None
 
 
 def _export_locked(args, run_dir, data, progress) -> int:
@@ -732,38 +778,20 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
-        state = export_worktree_state(data, args.slug)
+        later = later_run_in_worktree(rundir.RUNS_DIR, data, args.slug)
+        state = export_worktree_state(data, args.slug, later)
     except OSError as e:
-        print(f"error: cannot read worktree {worktree}: {e}", file=sys.stderr)
+        print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
         return 2
-    if state == "missing":
-        print(f"error: worktree {worktree} is missing; nothing to export into", file=sys.stderr)
+    refusal = _export_refusal(data, args.slug, state, later)
+    if refusal:
+        print(f"error: {refusal}", file=sys.stderr)
         return 2
     aside = None
-    if state == "stash-blocked":
-        print(f"error: worktree {worktree} is not empty and a stash from the interrupted run "
-              f"is still at {stash_dir_for(worktree, args.slug)}; dirtywork will not guess which "
-              f"one is newer. Check both, leave only the .git file in the worktree, then run "
-              f"this command again", file=sys.stderr)
-        return 2
-    if state == "occupied":
-        print(f"error: worktree {worktree} is not empty (it holds more than the .git file); "
-              f"the export refuses to overwrite work already on disk", file=sys.stderr)
-        return 2
     if state == "prior":
-        # A resume whose export never finished: the worktree still holds the prior
+        # A resume whose export never finished: the worktree holds earlier content, normally the
         # export the resume started from. It is moved aside just before the export.
         aside = stash_dir_for(worktree, args.slug)
-
-    try:
-        cp = docker_cli.run(["volume", "inspect", volume], timeout=docker_cli.T_QUERY)
-    except Exception as e:
-        print(f"error: cannot query docker: {e}", file=sys.stderr)
-        return 2
-    if cp.returncode != 0:
-        print(f"error: volume '{volume}' does not exist -- nothing to export "
-              f"(it may already have been removed by 'runs clean')", file=sys.stderr)
-        return 2
 
     repo = Path(data["repo"])
     try:
@@ -799,7 +827,13 @@ def _export_locked(args, run_dir, data, progress) -> int:
                   file=sys.stderr)
 
     if aside is not None:
-        export.stash_worktree_content(worktree, aside)
+        try:
+            export.stash_worktree_content(worktree, aside)
+        except OSError as e:
+            left = f". Part of that content is still in {aside}" if aside.exists() else ""
+            print(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
+                  f"exported and docker volume {volume} is kept{left}", file=sys.stderr)
+            return 2
     try:
         artifacts = export.export_run(
             cfg, slug=args.slug, base_commit=data["base_commit"], worktree=worktree,
@@ -826,16 +860,20 @@ def _export_locked(args, run_dir, data, progress) -> int:
         data["dropped_git_entries"] = artifacts.dropped_git_entries
         data["files_changed"] = artifacts.files_changed
         data["files_changed_truncated"] = artifacts.files_changed_truncated
+        if artifacts.export_status == "ok":
+            data["exported_at"] = datetime.now(timezone.utc).isoformat()
         return data
     try:
         rundir.update_run_json(run_dir, merge_export)
     except (OSError, ValueError) as e:
-        print(f"error: cannot update run metadata: {e}", file=sys.stderr)
+        print(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
+              f"{earlier_content_note(worktree, args.slug)}", file=sys.stderr)
         return 2
 
     if artifacts.export_status != "ok":
         print(f"error: export failed: {artifacts.export_status}\n"
-              f"the volume was kept, so this command can be retried after raising a limit",
+              f"the volume was kept, so this command can be retried after raising a limit"
+              f"{_and_earlier(worktree, args.slug)}",
               file=sys.stderr)
         return 1
     try:
@@ -853,8 +891,9 @@ def _export_locked(args, run_dir, data, progress) -> int:
                   f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
     kept = stash_dir_for(worktree, args.slug)
     if kept.exists():
-        print(f"the worktree's earlier content is kept at {kept}; delete it once you have checked "
-              f"the export (resume and snapshot refuse while it is there)")
+        print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
+              f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
+              f"it is there, and `runs clean` can delete it")
     print(f"exported '{args.slug}' into {worktree}")
     if artifacts.diff_stat:
         print(artifacts.diff_stat)

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from dirtywork import rundir, runs, workspace
-from dirtywork.sandbox import RunArtifacts, export
+from dirtywork.sandbox import RunArtifacts, docker_args, export
 from tests.test_runs import FakeCaptured, _docker_run_json, _empty_worktree, _export_args, repo  # noqa: F401
 
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
@@ -34,15 +34,22 @@ def _tar(files) -> bytes:
     return buf.getvalue()
 
 
-def _env(tmp_path, repo, monkeypatch, export_fn=None, *, wt=None, fake_read_tree=True, **run_json):
-    """A docker run whose worktree is the fake `.git`-file one; docker is faked and every call recorded."""
+def _env(tmp_path, repo, monkeypatch, export_fn=None, *, wt=None, fake_read_tree=True, volume_reply=None,
+         **run_json):
+    """A docker run whose worktree is the fake `.git`-file one; docker is faked and every call recorded.
+    The volume exists with this run's labels unless `volume_reply` answers `volume inspect` instead."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     wt = wt or _empty_worktree(repo, "slug1")
     run_dir = _docker_run_json(tmp_path / "runs", "slug1", repo, wt, **run_json)
+    label = f"slug1\t{docker_args.repo_label(Path(repo))}".encode()
     calls = []
 
     def fake_run(argv, timeout=None):
         calls.append(list(argv))
+        if argv[:2] == ["volume", "inspect"]:
+            return volume_reply or FakeCaptured(0, label)
+        if argv[:1] == ["inspect"]:  # no leftover export container
+            return FakeCaptured(1, b"Error: No such object: " + argv[-1].encode())
         return FakeCaptured(0)
 
     monkeypatch.setattr(runs.docker_cli, "run", fake_run)
@@ -52,6 +59,14 @@ def _env(tmp_path, repo, monkeypatch, export_fn=None, *, wt=None, fake_read_tree
     if fake_read_tree:
         monkeypatch.setattr(runs.workspace, "host_read_tree", lambda w: None)
     return wt, run_dir, calls
+
+
+def test_a_good_export_removes_the_volume_once(tmp_path, repo, monkeypatch, capsys):
+    # regression guard: the control for every "no `volume rm`" assertion made through _env
+    _, _, calls = _env(tmp_path, repo, monkeypatch)
+    assert runs.cmd_export(_export_args("slug1")) == 0
+    assert [c for c in calls if c[:2] == ["volume", "rm"]] == [["volume", "rm", "dw-slug1-work"]]
+    assert "earlier content" not in capsys.readouterr().out  # no stash, no stash notice
 
 
 def test_second_export_while_the_first_runs_is_refused_without_touching_docker(tmp_path, repo, monkeypatch, capsys):

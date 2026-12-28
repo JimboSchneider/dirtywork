@@ -1,10 +1,12 @@
 """M1-W6 step 4: Ctrl-C on `runs export` ends with one message on stderr and exit 130, not a traceback."""
 from __future__ import annotations
 
+import pytest
+
 from dirtywork import rundir, runs
 from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import RunArtifacts
-from tests.test_export_finishes_interrupted_resume import _exporting, _prior, _prior_is_back
+from tests.test_export_finishes_interrupted_resume import _exporting, _prior, _prior_is_back, kept_notice
 from tests.test_export_lock_and_index import _env
 from tests.test_runs import _export_args, repo  # noqa: F401
 
@@ -109,6 +111,37 @@ def test_a_leftover_stash_folder_is_named_in_the_notice_and_left_alone(tmp_path,
     (kept / "old.txt").write_text("prior")
     assert runs.cmd_export(_export_args("slug1")) == 0
     out = capsys.readouterr().out
-    assert (f"the worktree's earlier content is kept at {kept}; delete it once you have checked the export "
-            f"(resume and snapshot refuse while it is there)") in out.splitlines()
+    assert kept_notice(kept) in out.splitlines()
     assert (kept / "old.txt").read_text() == "prior" and (wt / "new.txt").read_text() == "exported"
+
+
+def _disk_full(*a, **kw):
+    raise OSError("disk full")
+
+
+# target, fake, exit code, stderr without the note, what goes before the note, whether "." stays without one
+NOTE_CASES = {
+    "interrupted": (runs.export, "export_run", _interrupted, 130, MESSAGE.rstrip("\n"), "."),
+    "run-json": (rundir, "update_run_json", _disk_full, 2,
+                 "error: cannot update run metadata: disk full; docker volume dw-slug1-work is kept.", ""),
+    "export-failed": (runs.export, "export_run",
+                      lambda cfg, **kw: RunArtifacts(export_status="export_failed: x"), 1,
+                      "error: export failed: export_failed: x\n"
+                      "the volume was kept, so this command can be retried after raising a limit", "."),
+}
+
+
+# regression guard: without a stash the interrupted and the export-failed texts are unchanged
+@pytest.mark.parametrize("stash", [False, True])
+@pytest.mark.parametrize("module,name,fake,rc,text,period", NOTE_CASES.values(), ids=NOTE_CASES)
+def test_a_message_that_can_leave_the_stash_behind_names_it(
+        tmp_path, repo, monkeypatch, capsys, module, name, fake, rc, text, period, stash):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch)
+    monkeypatch.setattr(module, name, fake)
+    kept = stash_dir_for(wt, "slug1")
+    if stash:
+        kept.mkdir()
+        text += f"{period} Earlier content of the worktree is at {kept}."
+    assert runs.cmd_export(_export_args("slug1")) == rc
+    assert capsys.readouterr().err == text + "\n"
+    assert _volume_rms(calls) == []

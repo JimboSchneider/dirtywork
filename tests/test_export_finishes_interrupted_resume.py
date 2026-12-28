@@ -3,14 +3,37 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sys
+import time
 
 import pytest
 
 from dirtywork import runs
-from dirtywork.resume import stash_dir_for
+from dirtywork.resume import (check_resumable, later_run_in_worktree, load_prior_run, preflight_run_worktree,
+                              ResumeError, stash_dir_for)
 from dirtywork.sandbox import RunArtifacts, export
 from tests.test_export_lock_and_index import _env
-from tests.test_runs import _export_args, repo  # noqa: F401
+from tests.test_resume import _stash_text
+from tests.test_runs import FakeCaptured, _docker_run_json, _export_args, repo  # noqa: F401
+
+
+def move_out_text(slug="slug1"):
+    return (f"Docker volume dw-{slug}-work still exists and may hold the work of '{slug}'. Move everything "
+            f"except the .git file out of the worktree to a place you keep (do not delete it), then run this "
+            f"command again")
+
+
+def kept_notice(kept):
+    return (f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to "
+            f"a place you keep, outside {kept.parent}: resume, snapshot and --branch-from refuse while it is "
+            f"there, and `runs clean` can delete it")
+
+
+def _later_refusal(later, wt, slug="slug1"):
+    return (f"error: run '{later}' was started in worktree {wt}, or exported into it, after '{slug}' was "
+            f"started, so the files there may be the work of '{later}', and this command will not replace "
+            f"them. If '{later}' is still running, wait for it first. {move_out_text(slug)}\n")
 
 
 def _prior(wt):
@@ -43,9 +66,7 @@ def test_interrupted_resume_is_finished_and_the_prior_content_is_kept_in_the_sta
     assert seen == [[".git"]]
     assert (wt / "new.txt").read_text() == "exported" and not (wt / "old.txt").exists()
     assert (aside / "old.txt").read_text() == "prior" and (aside / "sub" / "deep.txt").read_text() == "deep"
-    notice = (f"the worktree's earlier content is kept at {aside}; delete it once you have checked the export "
-              f"(resume and snapshot refuse while it is there)")
-    exported = f"exported 'slug1' into {wt}"
+    notice, exported = kept_notice(aside), f"exported 'slug1' into {wt}"
     assert notice in out.splitlines() and exported in out.splitlines()
     assert out.index(notice) < out.index(exported)
 
@@ -55,11 +76,13 @@ def test_failed_export_in_stash_mode_puts_the_prior_content_back(tmp_path, repo,
         (worktree / "partial.txt").write_text("x")
         return RunArtifacts(export_status="export_failed: too many files")
 
-    wt, _, _ = _env(tmp_path, repo, monkeypatch, failing, resumed_from="prev")
+    wt, run_dir, calls = _env(tmp_path, repo, monkeypatch, failing, resumed_from="prev")
     _prior(wt)
     assert runs.cmd_export(_export_args("slug1")) == 1
     assert "error: export failed:" in capsys.readouterr().err
     assert _prior_is_back(wt) and not (wt / "partial.txt").exists()
+    assert not any(c[:2] == ["volume", "rm"] for c in calls)
+    assert "exported_at" not in (run_dir / "run.json").read_text()
 
 
 def test_interrupt_in_stash_mode_puts_the_prior_content_back(tmp_path, repo, monkeypatch):
@@ -93,9 +116,8 @@ def test_existing_stash_is_refused_and_nothing_is_moved(tmp_path, repo, monkeypa
     (aside / "mine.txt").write_text("keep")
     assert runs.cmd_export(_export_args("slug1")) == 2
     err = capsys.readouterr().err
-    assert (f"error: worktree {wt} is not empty and a stash from the interrupted run is still at {aside}; "
-            f"dirtywork will not guess which one is newer. Check both, leave only the .git file in the worktree, "
-            f"then run this command again\n") == err
+    assert (f"error: worktree {wt} is not empty and earlier content of it is also at {aside}; "
+            f"this command will not merge or replace either. {move_out_text()}\n") == err
     assert (wt / "old.txt").read_text() == "prior" and (aside / "mine.txt").read_text() == "keep"
     assert ran == [] and not any(c[:2] == ["volume", "rm"] for c in calls)
 

@@ -6,6 +6,7 @@ import pytest
 
 from dirtywork import runs
 from dirtywork.resume import EXPORT_ACCEPTS, export_worktree_state, stash_dir_for
+from dirtywork.sandbox import RunArtifacts
 from tests.test_export_lock_and_index import _env
 from tests.test_runs import _export_args, repo  # noqa: F401
 
@@ -94,7 +95,9 @@ def test_cmd_export_gets_past_the_worktree_checks_exactly_when_accepted(
         over["resumed_from"] = resumed_from
     if status is not None:
         over["export_status"] = status
-    wt, run_dir, calls = _env(tmp_path, repo, monkeypatch, **over)
+    exported = []
+    wt, run_dir, _ = _env(tmp_path, repo, monkeypatch,
+                          lambda cfg, **kw: exported.append(1) or RunArtifacts(export_status="ok"), **over)
     if not pristine:
         (wt / "x.txt").write_text("x")
     if stash:
@@ -107,7 +110,5 @@ def test_cmd_export_gets_past_the_worktree_checks_exactly_when_accepted(
     else:
         expected = "occupied"
     assert state == expected
-    calls.clear()
     runs.cmd_export(_export_args("slug1"))
-    got_past = any(c[:2] == ["volume", "inspect"] for c in calls)
-    assert got_past == (state in EXPORT_ACCEPTS)
+    assert bool(exported) == (state in EXPORT_ACCEPTS)
