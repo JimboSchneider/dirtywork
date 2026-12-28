@@ -285,6 +285,7 @@ def test_cmd_export_non_empty_worktree_rejected(tmp_path, repo, monkeypatch, cap
     wt = _empty_worktree(repo, "slug1")
     (wt / "already-exported.txt").write_text("x")
     _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: FakeCaptured(0))  # the volume is asked about
     rc = runs.cmd_export(_export_args("slug1"))
     assert rc == 2
     assert "not empty" in capsys.readouterr().err

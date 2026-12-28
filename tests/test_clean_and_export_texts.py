@@ -9,10 +9,10 @@ import pytest
 from dirtywork import runs
 from dirtywork.resume import finish_by_hand_note, occupied_ways_on
 from dirtywork.sandbox import RunArtifacts, docker_args
-from tests.test_export_finishes_interrupted_resume import _exporting
+from tests.test_export_finishes_interrupted_resume import _exporting, _prior
 from tests.test_export_lock_and_index import _env
 from tests.test_resume_refuses_unexported_run import _resume_through_main
-from tests.test_runs import _export_args, repo  # noqa: F401
+from tests.test_runs import FakeCaptured, _export_args, repo  # noqa: F401
 
 
 def in_use(slug="slug1"):
@@ -81,3 +81,38 @@ def test_a_failed_then_a_good_export_of_a_killed_run_resumes_without_feedback(
     assert runs.cmd_export(_export_args("slug1")) == 0
     capsys.readouterr()
     assert _resume_through_main(tmp_path, monkeypatch, capsys) == "error: far enough\n"
+
+
+# ---- the two ways on for a first run with files in its worktree ----
+
+
+def _refusal_of_export(wt):
+    return (f"error: worktree {wt} is not empty (it holds more than the .git file); "
+            f"the export refuses to overwrite work already on disk")
+
+
+def test_export_of_a_first_run_with_files_gives_both_ways_on(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch)
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == (f"{_refusal_of_export(wt)}. "
+                                       f"{occupied_ways_on('slug1', 'dw-slug1-work')}\n")
+    assert [c[:2] for c in calls] == [["volume", "inspect"]] and (wt / "old.txt").exists()
+
+
+def test_export_of_a_first_run_with_files_and_no_volume_says_what_to_keep(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch,
+                    volume_reply=FakeCaptured(1, b"Error: No such volume: dw-slug1-work"))
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    err = capsys.readouterr().err
+    assert "does not exist -- nothing to export" in err and f"Keep what is in worktree {wt}" in err
+    assert "docker volume rm" not in err
+
+
+def test_export_of_an_exported_run_with_files_keeps_the_short_refusal(tmp_path, repo, monkeypatch, capsys):
+    wt, _, calls = _env(tmp_path, repo, monkeypatch, export_status="ok")
+    _prior(wt)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == _refusal_of_export(wt) + "\n"
+    assert calls == []

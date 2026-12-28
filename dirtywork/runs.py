@@ -27,7 +27,7 @@ from .review import effective_run_status, record_note, record_verdict, start_rev
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
-                     volume_in_use_note)
+                     occupied_ways_on, volume_in_use_note)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -745,9 +745,10 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
     volume = data["volume"]
     if state == "missing":
         return f"worktree {worktree} is missing; nothing to export into"
-    if state == "occupied":
-        return (f"worktree {worktree} is not empty (it holds more than the .git file); "
+    occupied = (f"worktree {worktree} is not empty (it holds more than the .git file); "
                 f"the export refuses to overwrite work already on disk")
+    if state == "occupied" and not no_finished_export(data):
+        return occupied
     try:
         exists = docker_cli.volume_exists(volume)
     except Exception as e:
@@ -762,6 +763,8 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
             too = "" if state == "pristine" else " too"
             text += f". Keep {kept}{too}: it holds earlier content of the worktree"
         return text
+    if state == "occupied":
+        return f"{occupied}. {occupied_ways_on(slug, volume)}"
     move_out = (f"Docker volume {volume} still exists and may hold the work of '{slug}'. Move everything "
                 f"except the .git file out of the worktree to a place you keep (do not delete it), then "
                 f"run this command again")
@@ -1362,11 +1365,11 @@ def _keep_volume_why(slug: str, data: dict) -> str:
         return f"{head} -- run 'dirtywork runs export {slug}' first"
     if state == "occupied":
         return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
-                f"not empty -- if all of the work is already in the worktree, remove the volume with "
-                f"'docker volume rm {data['volume']}'")
+                f"not empty. {occupied_ways_on(slug, data['volume'])}")
     if state == "missing":
         return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
-                f"into; the volume can be read by hand, as the operating guide (docs/operating.md) describes")
+                f"into; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+                f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
     return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
             f"-- run it to see why")
 

@@ -104,7 +104,9 @@ def test_other_runs_with_content_in_the_worktree_are_refused_unchanged(tmp_path,
     calls.clear()
     assert runs.cmd_export(_export_args("slug1")) == 2
     assert f"error: worktree {wt} is not empty (it holds more than the .git file); " in capsys.readouterr().err
-    assert _prior_is_back(wt) and calls == []
+    assert _prior_is_back(wt)
+    # only a run with no finished export has a volume to ask about
+    assert calls == ([] if run_json else [["volume", "inspect", "dw-slug1-work"]])
 
 
 def test_existing_stash_is_refused_and_nothing_is_moved(tmp_path, repo, monkeypatch, capsys):

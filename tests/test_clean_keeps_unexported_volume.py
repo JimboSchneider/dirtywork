@@ -7,7 +7,7 @@ import json
 import pytest
 
 from dirtywork import rundir, runs
-from dirtywork.resume import stash_dir_for
+from dirtywork.resume import occupied_ways_on, stash_dir_for
 from dirtywork.sandbox import docker_args, export
 
 from .docker_fakes import FakeDocker, _fail, _ok
@@ -64,14 +64,13 @@ def _t1(slug, status):
 
 def _t2(slug, status):
     return (f"{_head(slug, status)}, but 'dirtywork runs export {slug}' would refuse "
-            f"because the worktree is not empty -- if all of the work is already in the worktree, "
-            f"remove the volume with 'docker volume rm dw-{slug}-work'")
+            f"because the worktree is not empty. {occupied_ways_on(slug, f'dw-{slug}-work')}")
 
 
 def _t4(slug, status):
     return (f"{_head(slug, status)}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to "
-            f"export into; the volume can be read by hand, as the operating guide (docs/operating.md) "
-            f"describes")
+            f"export into; the volume can be looked into with 'docker run --rm -v dw-{slug}-work:/work:ro "
+            f"{docker_args.DEFAULT_IMAGE} ls -la /work'")
 
 
 def _t3(slug, status):
