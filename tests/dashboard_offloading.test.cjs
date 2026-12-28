@@ -31,6 +31,8 @@ function harness(offloading) {
   const start = source.indexOf('  function renderOffloading(');
   assert.notEqual(start, -1, 'the offloading renderer must exist');
   const end = source.indexOf('  function renderOutcomes(', start);
+  const changedStart = source.indexOf('  function changed(node, data)');
+  const changedEnd = source.indexOf('  const explanations =', changedStart);
   assert.ok(end > start, 'the offloading renderer must precede outcomes');
   const nodes = Object.fromEntries(['offload-fit-summary', 'offload-fit-empty', 'offload-fit-chart',
     'offload-fit-types', 'offload-fit-selection'].map(id => [id, new Element('div')]));
@@ -46,7 +48,8 @@ function harness(offloading) {
   context.set = (id, value) => { context.$(id).textContent = value; };
   context.document = {createElement: tag => new Element(tag)};
   vm.createContext(context);
-  vm.runInContext(source.slice(start, end) + '\nthis.render = renderOffloading;', context);
+  vm.runInContext(source.slice(changedStart, changedEnd) + source.slice(start, end)
+    + '\nthis.render = renderOffloading;', context);
   return {nodes, state: context.state, render: context.render};
 }
 
@@ -538,4 +541,33 @@ test('a late review response cannot replace a newer detail revision for the same
   await reviewing;
   assert.equal(ui.state.detail, newer);
   assert.equal(ui.rendered.length, 0);
+});
+
+test('the outcome lists are rebuilt only when their data changes', () => {
+  const nodes = {};
+  const $ = id => nodes[id] ||= new Element('div');
+  const slice = (from, to) => {
+    const start = source.indexOf(from), end = source.indexOf(to, start);
+    assert.ok(start !== -1 && end > start, `the real region from ${from.trim()} must exist`);
+    return source.slice(start, end);
+  };
+  const context = {$, element: (tag, className, content) => new Element(tag, className, content),
+    set: (id, value) => { $(id).textContent = value; }, number: String, compactNumber: String, duration: String,
+    renderOffloading: () => {}, state: {snapshot: {summary: {total: 2, completed: 1, reviewed: 1, accepted: 1},
+      models: [{model: 'Local', total: 2}]}}};
+  vm.createContext(context);
+  vm.runInContext(slice('  function changed(node, data)', '  const explanations =')
+    + slice('  function renderOutcomes()', '  async function loadDetail()') + '\nthis.render = renderOutcomes;', context);
+  context.render();
+  const rows = () => [nodes.funnel.children[0], nodes.models.children[0]];
+  const first = rows();
+  context.state.snapshot = JSON.parse(JSON.stringify(context.state.snapshot));
+  context.render();
+  assert.equal(rows()[0], first[0]);
+  assert.equal(rows()[1], first[1]);
+  context.state.snapshot.summary.total = 3;
+  context.state.snapshot.models[0].total = 3;
+  context.render();
+  assert.notEqual(rows()[0], first[0]);
+  assert.notEqual(rows()[1], first[1]);
 });

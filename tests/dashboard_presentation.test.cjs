@@ -113,3 +113,28 @@ test('sentences joins messages with one full stop each and leaves no gap', () =>
   assert.equal(sentences(' Saved. ', 'Really?', 'Stop!', 'Loading…'), 'Saved. Really? Stop! Loading…');
   assert.equal(sentences('', undefined, null, '  ', 'Retrying'), 'Retrying.');
 });
+
+test('a refresh writes an element only when its text changes', () => {
+  const source = fs.readFileSync(path.join(path.dirname(helperPath), 'app.js'), 'utf8');
+  const start = source.indexOf('  function set(id, value)');
+  const end = source.indexOf('  const explanations =', start);
+  assert.ok(start !== -1 && end > start, 'the real text writer must exist');
+  let text = '', writes = 0;
+  const node = {get textContent() { return text; },
+    set textContent(value) { text = String(value ?? ''); writes++; }};
+  const context = {$: () => node};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end) + '\nthis.set = set;', context);
+  context.set('id', null);
+  context.set('id', undefined);
+  assert.equal(writes, 0);
+  context.set('id', 'Ready');
+  context.set('id', 'Ready');
+  assert.equal(writes, 1);
+  context.set('id', 7);
+  context.set('id', 7);
+  assert.equal(writes, 2);
+  context.set('id', null);
+  assert.equal(writes, 3);
+  assert.equal(text, '');
+});

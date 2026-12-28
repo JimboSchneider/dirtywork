@@ -125,7 +125,22 @@
     if (content != null) node.textContent = content;
     return node;
   }
-  function set(id, value) { $(id).textContent = value; }
+  // Writing unchanged text would drop the reader's text selection on every refresh.
+  function set(id, value) {
+    const node = $(id), text = String(value ?? '');
+    if (node.textContent !== text) node.textContent = text;
+  }
+  // Rebuilt rows drop the selection too, so a list is rebuilt only when its data changes.
+  function changed(node, data) {
+    const signature = JSON.stringify(data);
+    if (node.dataset.signature === signature) return false;
+    node.dataset.signature = signature;
+    return true;
+  }
+  function replaceRows(id, items, row) {
+    const list = $(id);
+    if (changed(list, items)) list.replaceChildren(...items.map(row));
+  }
   const explanations = {
     'repository-scope': ['Repository scope', 'Choose a recorded repository to scope runs, token totals, and Outcomes together; search and run filters only narrow the run list.'],
     offloaded: ['Tokens offloaded', 'Recorded worker tokens measure offloaded work, rather than exact token savings.'],
@@ -454,7 +469,7 @@
     renderOutcomes();
     const summary = snapshot.summary;
     const connection = `Live · ${number(summary.active)} active · ${summary.reviewing ? number(summary.reviewing) + ' in review · ' : ''}${number(summary.total)} recorded`;
-    if ($('connection').textContent !== connection) set('connection', connection);
+    set('connection', connection);
   }
   $('repository').addEventListener('change', () => {
     if (state.reviewBusy || state.taskTypeBusy) {
@@ -685,7 +700,7 @@
       set('timeline-selection', 'Selected event is outside the retained timeline.');
     } else if (timelineSelection) {
       const selectedLabel = timelineNodes.get(timelineSelection).getAttribute('aria-label');
-      if ($('timeline-selection').textContent !== selectedLabel) set('timeline-selection', selectedLabel);
+      set('timeline-selection', selectedLabel);
     } else if (!wanted.size && $('timeline-selection').textContent !== 'No timestamped events to select.') {
       set('timeline-selection', 'No timestamped events to select.');
     } else if (wanted.size && $('timeline-selection').textContent === 'No timestamped events to select.') {
@@ -760,7 +775,7 @@
     try {
       const data = await api(`/api/runs/${encodeURIComponent(slug)}/changes`);
       if (state.selected !== slug || state.detailRevision !== revision) return;
-      if ($('files-status').textContent !== data.message) set('files-status', data.message);
+      set('files-status', data.message);
       $('files-status').title = data.captured_at ? `Captured ${new Date(data.captured_at).toLocaleString()}` : '';
       const output = $('files-output');
       const signature = JSON.stringify([slug, data.files]);
@@ -859,9 +874,7 @@
   function renderOffloading() {
     const data = state.snapshot.offloading || {groups: [], reviewed: 0, review_samples: 0, excluded_demos: 0, unclassified: 0};
     const output = $('offload-fit-types');
-    const signature = JSON.stringify(data);
-    if (output.dataset.signature === signature) return;
-    output.dataset.signature = signature;
+    if (!changed(output, data)) return;
     set('offload-fit-summary', `${number(data.reviewed)} reviewed real-work attempts · ${number(data.review_samples)} timed reviews · ${number(data.excluded_demos)} demo or benchmark runs excluded`);
     const groups = data.groups;
     const hasTiming = groups.some(group => Number.isFinite(group.median_review_s) && group.median_review_s >= 0);
@@ -964,7 +977,7 @@
     set('median-worker-note', `${number(summary.duration_samples)} ended runs with duration`);
     set('median-review', duration(summary.median_review_s));
     set('median-review-note', `${number(summary.review_samples)} accept/reject runs with review time`);
-    $('funnel').replaceChildren(...[['Recorded', summary.total], ['Completed', summary.completed], ['Reviewed', summary.reviewed], ['Accepted', summary.accepted]].map(([name, value]) => {
+    replaceRows('funnel', [['Recorded', summary.total], ['Completed', summary.completed], ['Reviewed', summary.reviewed], ['Accepted', summary.accepted]], ([name, value]) => {
       const row = element('div', 'funnel-row');
       const track = element('div', 'funnel-track');
       const fill = element('div', 'funnel-fill');
@@ -972,9 +985,9 @@
       track.append(fill);
       row.append(element('span', '', name), track, element('strong', '', number(value)));
       return row;
-    }));
+    });
     set('outcome-note', `${number(summary.awaiting_review)} ended runs without a verdict · ${number(summary.cleanup)} cleanup verdicts · ${number(summary.rejected)} rejected. Reviewed runs can include failed worker runs.`);
-    $('models').replaceChildren(...state.snapshot.models.map(model => {
+    replaceRows('models', state.snapshot.models, model => {
       const row = element('tr');
       row.append(element('td', '', model.model));
       const accepted = element('td', '', `${number(model.accepted)} / ${number(model.reviewed)}`);
@@ -983,7 +996,7 @@
       time.append(element('small', '', `${number(model.duration_samples)} duration samples`));
       row.append(accepted, time);
       return row;
-    }));
+    });
   }
   async function loadDetail() {
     if (state.reviewBusy || state.taskTypeBusy) return;
@@ -1019,7 +1032,7 @@
       applyRepositoryScope();
       $('data-warnings').hidden = !snapshot.warnings.length;
       set('warning-summary', `All repositories · ${number(snapshot.warnings.length)} run data notices`);
-      $('warnings-list').replaceChildren(...snapshot.warnings.map(warning => element('li', '', warning)));
+      replaceRows('warnings-list', snapshot.warnings, warning => element('li', '', warning));
       await loadDetail();
     } catch (error) {
       clearTimeout(syncIndicatorTimer);
