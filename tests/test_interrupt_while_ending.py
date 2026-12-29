@@ -368,3 +368,20 @@ def test_ctrl_c_while_a_failed_host_run_is_ending(tmp_path, monkeypatch, capsys,
     _before(monkeypatch, m, "_contract_fields", ctrl_c)
     assert m.main(["run", "--repo", str(repo), "--sandbox", "none", "t"]) == 1
     assert run_json(tmp_path)["status"] == "model_error" == json.loads(capsys.readouterr().out)["status"]
+
+
+@no_escape
+def test_a_second_ctrl_c_just_before_the_volume_line_does_not_lose_it(tmp_path, monkeypatch, capsys, sentinel,
+                                                                     ctrl_c):
+    m, argv, _ = docker_run(tmp_path, monkeypatch, at=lambda argv, calls: _press(1) if is_volume_rm(argv) else None)
+    real, pressed = DockerSandbox._volume_note, []
+
+    def note(self):
+        if not pressed:
+            pressed.append(True)
+            ctrl_c()
+        return real(self)
+
+    monkeypatch.setattr(DockerSandbox, "_volume_note", note)
+    assert m.main(argv) == 130
+    assert left_line(run_json(tmp_path)) in capsys.readouterr().err

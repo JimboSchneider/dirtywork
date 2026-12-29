@@ -462,9 +462,17 @@ class DockerSandbox:
         except KeyboardInterrupt:
             pass
         finally:
-            note = self._volume_note()
-            if note:
-                print(note, file=sys.stderr)
+            # The second Ctrl-C is raised once, so the line that it cut off gets out on the second try.
+            try:
+                self._say_volume_note()
+            except cancel.RunCancelled:
+                self._say_volume_note()
+                raise
+
+    def _say_volume_note(self) -> None:
+        note = self._volume_note()
+        if note:
+            print(note, file=sys.stderr)
 
     def finalize(self) -> export.RunArtifacts:
         """Spec §2 steps 10-11: stop the worker container (but NOT the
