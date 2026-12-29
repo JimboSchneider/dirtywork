@@ -3,8 +3,10 @@ DockerSandbox with a start() that only sets names, a replaced export, and every
 docker call recorded. Shared by the tests of how a run ends."""
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
+from dirtywork import resume
 from dirtywork.procs import Captured
 from dirtywork.sandbox import docker as docker_mod
 from dirtywork.sandbox.docker import DockerSandbox
@@ -26,6 +28,12 @@ def is_container_rm(argv) -> bool:
 
 def is_volume_rm(argv) -> bool:
     return argv[:2] == ["volume", "rm"]
+
+
+def left_line(data: dict, *, worktree: bool = True) -> str:
+    """The line about a volume that may be left, for this run.json."""
+    return resume.volume_left_note(data["slug"], data["volume"],
+                                   Path(data["worktree"]) if worktree else None)
 
 
 def docker_run(tmp_path, monkeypatch, *, at=None, export=exported, start=None):
