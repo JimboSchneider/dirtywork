@@ -673,7 +673,7 @@ test('the outcome lists are rebuilt only when their data changes', () => {
     assert.ok(start !== -1 && end > start, `the real region from ${from.trim()} must exist`);
     return source.slice(start, end);
   };
-  const context = {$, element: (tag, className, content) => new Element(tag, className, content),
+  const context = {$, element: (tag, className, content) => new Element(tag, className, content), presentation,
     set: (id, value) => { $(id).textContent = value; }, number: String, compactNumber: String, duration: String,
     renderOffloading: () => {}, state: {snapshot: {summary: {total: 2, completed: 1, reviewed: 1, accepted: 1},
       models: [{model: 'Local', total: 2}]}}};

@@ -85,7 +85,7 @@ def test_repository_summaries_isolate_usage_outcomes_models_and_offloading(tmp_p
     assert scopes[repo_a]["summary"] == {
         "total": 3, "active": 0, "reviewing": 0, "completed": 1,
         "reviewed": 2, "accepted": 1, "rejected": 1, "cleanup": 1,
-        "awaiting_review": 0, "acceptance_rate": 0.5,
+        "awaiting_review": 0, "demos_without_verdict": 0, "acceptance_rate": 0.5,
         "median_duration_s": 26, "duration_samples": 2,
         "median_review_s": 7, "review_samples": 2,
         "offloaded_tokens": 350, "offloaded_prompt_tokens": 300,

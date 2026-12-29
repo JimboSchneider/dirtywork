@@ -25,7 +25,7 @@
   }
 
   function needsReview(run) {
-    return run.review_eligible === true && !run.verdict && !run.resumed_by;
+    return run.needs_review === true;
   }
 
   function scopeSnapshot(snapshot, repository = null) {
@@ -56,11 +56,25 @@
       review: runs.filter(needsReview).length};
   }
 
+  // Made once: the list formats hundreds of runs on each key press.
+  const whole = new Intl.NumberFormat(undefined, {maximumFractionDigits: 0});
+
+  function counted(count, one, many) {
+    return `${whole.format(count)} ${count === 1 ? one : many}`;
+  }
+
+  function outcomeNote({awaiting_review, demos_without_verdict, cleanup, rejected}) {
+    return [`${counted(awaiting_review, 'run', 'runs')} waiting for review`,
+      `${counted(demos_without_verdict, 'benchmark or demo', 'benchmarks and demos')} without a verdict (not counted as waiting)`,
+      counted(cleanup, 'cleanup verdict', 'cleanup verdicts'),
+      `${whole.format(rejected)} rejected. Reviewed runs can include failed worker runs.`].join(' · ');
+  }
+
   // Join message parts so each one reads as its own sentence.
   function sentences(...parts) {
     return parts.map(part => String(part ?? '').trim()).filter(Boolean)
       .map(part => /[.!?…]$/.test(part) ? part : part + '.').join(' ');
   }
 
-  return {taskTitle, scopeSnapshot, filterRuns, runCounts, sentences};
+  return {taskTitle, scopeSnapshot, filterRuns, runCounts, outcomeNote, sentences};
 });

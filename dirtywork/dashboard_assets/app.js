@@ -1023,7 +1023,7 @@
       row.append(element('span', '', name), track, element('strong', '', number(value)));
       return row;
     });
-    set('outcome-note', `${number(summary.awaiting_review)} ended runs without a verdict · ${number(summary.cleanup)} cleanup verdicts · ${number(summary.rejected)} rejected. Reviewed runs can include failed worker runs.`);
+    set('outcome-note', presentation.outcomeNote(summary));
     replaceRows('models', state.snapshot.models, model => {
       const row = element('tr');
       row.append(element('td', '', model.model));

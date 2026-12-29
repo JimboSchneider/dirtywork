@@ -82,17 +82,17 @@ class Element {
 function fixture() {
   const runs = [
     {slug: 'second-ended', repo: secondRepo, task: 'Second repo saved task',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'first-unconfirmed', repo: firstRepo, task: 'Unconfirmed worker',
       status: 'running', activity_state: 'unconfirmed', review_eligible: false, verdict: null},
     {slug: 'first-live', repo: firstRepo, task: 'Confirmed worker',
       status: 'running', activity_state: 'running', review_eligible: false, verdict: null},
     {slug: 'first-ended', repo: firstRepo, task: 'First repo saved task',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'unknown', task: 'Legacy metadata',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'literal', repo: literalRepo, task: '<img src=x onerror=alert(1)>',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
   ];
   const first = {repo: firstRepo,
     summary: {total: 3, active: 1, reviewing: 1, median_duration_s: 40,
