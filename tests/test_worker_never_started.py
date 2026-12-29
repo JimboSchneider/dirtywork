@@ -379,7 +379,7 @@ def test_the_force_text_names_the_branch_and_its_commits(tmp_path, repo, monkeyp
     base = _git(wt, "rev-parse", "HEAD").stdout.strip()
     (wt / "a.txt").write_text("a")
     _git(wt, "add", "a.txt")
-    _git(wt, "commit", "-m", "snapshot")
+    _git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "snapshot")
     said = f"deletes branch dirtywork/slug1, which has 1 commit(s) beyond base {base[:7]}"
     rc, out = _clean(capsys)
     assert said in out and LOOK in out
