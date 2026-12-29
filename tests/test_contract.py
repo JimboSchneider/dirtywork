@@ -363,3 +363,10 @@ def test_machine_contract_has_the_issue_211_needles():
     text = contract.read("machine-contract.md")
     for needle in needles:
         assert needle in text, needle
+
+
+def test_machine_contract_names_runs_end_and_130():
+    text = contract.read("machine-contract.md")
+    assert "`dirtywork runs end <slug>`" in text and "- `130`: a second Ctrl-C" in text
+    assert "two short windows" not in text
+    assert "no `--result-file` is written" not in text      # one that came before the second Ctrl-C stays

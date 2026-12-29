@@ -252,3 +252,65 @@ def test_end_and_export_agree_in_either_order(store, end_first, export, recorded
             assert _end("a") == 2       # the export closed the run already
     expected = {"ok": "completed", "export_failed: x": "export_failed"}[export] if recorded else "interrupted"
     assert _record(run_dir)["status"] == expected
+
+
+def test_the_lock_is_asked_before_the_record_is_written(store, monkeypatch, capsys):
+    run_dir, _ = store("a")
+
+    def an_export_that_just_finishes(d):
+        rundir.update_run_json(d, lambda c: {**c, "status": "completed", "export_status": "ok"})
+        return True
+
+    monkeypatch.setattr(rundir, "export_lock_held", an_export_that_just_finishes)
+    assert _end("a") == 2
+    assert capsys.readouterr().out == ""
+    assert _record(run_dir)["status"] == "completed"
+
+
+def test_end_all_leaves_no_lock_file_for_a_run_that_is_not_running(store):
+    done, _ = store("a", status="completed")
+    assert _end("--all") == 0
+    assert not (done / ".export.lock").exists()
+
+
+@pytest.mark.parametrize("fields", [{}, {"resumed_from": "s0"}], ids=["first-run", "resume"])
+@pytest.mark.parametrize("there", [True, False], ids=["worktree", "gone"])
+def test_the_note_of_a_run_that_never_started_does_not_name_runs_export(tmp_path, store, capsys, fields, there):
+    store("a", events=(), **fields)
+    if not there:
+        shutil.rmtree(tmp_path / "wt" / "a")
+    assert _end("a") == 0
+    note = capsys.readouterr().out.splitlines()[1]
+    assert note.startswith("note: 'a': if docker volume dw-a-work still exists: the worker of this run never started")
+    assert "runs export" not in note
+    assert "--force" not in note.replace("'dirtywork runs clean a --force'", "")     # runs end has no --force
+
+
+def test_the_note_of_a_run_that_never_started_and_names_no_worktree(store, capsys):
+    store("a", events=(), worktree="")
+    assert _end("a") == 0
+    assert capsys.readouterr().out == (
+        "ended 'a' as interrupted\nnote: 'a': if docker volume dw-a-work still exists: the worker of this run "
+        "never started, so this volume can hold only a copy of the repository\n")
+
+
+@pytest.mark.parametrize("target", ["a", "--all"])
+def test_runs_that_cannot_be_listed_give_one_error_line(store, monkeypatch, capsys, target):
+    def denied(*_args):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(runs, "_chosen_slugs", denied)
+    assert _end(target) == 2
+    out = capsys.readouterr()
+    assert out.out == "" and out.err.startswith("error: cannot list the runs: ") and out.err.count("\n") == 1
+
+
+def test_end_all_goes_on_after_a_field_with_a_wrong_type(store, capsys):
+    store("a", worktree=7)
+    other, _ = store("b")
+    assert _end("--all") == 2
+    assert _record(other)["status"] == "interrupted"
+    out = capsys.readouterr()
+    assert "ended 'a' as interrupted" in out.out
+    assert out.err.count("\n") == 1
+    assert out.err.startswith("error: 'a' is ended, but what to do with docker volume dw-a-work cannot be worked out")

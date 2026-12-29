@@ -1481,12 +1481,15 @@ def _keep_volume_why(slug: str, data: dict) -> str:
             state, later = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
         except OSError:
             pass
-    if worker_never_started(Path(rundir.RUNS_DIR) / slug, data):
+    never_started = worker_never_started(Path(rundir.RUNS_DIR) / slug, data)
+    if never_started:
         earlier = data.get("resumed_from")
         holds = (f"a copy, maybe a part, of what was in the worktree after run {earlier}" if earlier
                  else "only a copy of the repository")
         head = f"the worker of this run never started, so this volume can hold {holds}"
-        if state not in (None, "missing"):  # the worktree is there
+        if state is None:  # no worktree to look at, and `runs export` refuses this run anyway
+            return head
+        if state != "missing":  # the worktree is there
             way_on = never_started_way_on(rundir.RUNS_DIR, data, slug)
             look = "" if state == "pristine" else ", but the worktree is not empty: look at it or move it first"
             return f"{head}; " + (way_on or f"this run may be removed with 'dirtywork runs clean {slug} --force'{look}")
@@ -1496,8 +1499,8 @@ def _keep_volume_why(slug: str, data: dict) -> str:
         return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
                 f"not empty. {occupied_ways_on(slug, data['volume'])}")
     if state == "missing":
-        return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
-                f"into; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+        no_export = "" if never_started else f", so 'dirtywork runs export {slug}' has nothing to export into"
+        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
                 f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
     if state == "later-run":
         return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
@@ -1516,7 +1519,12 @@ def cmd_end(args) -> int:
     Docker nothing, and does not wait for an export of the same run: that writes other fields, and the
     status comes out the same whichever is first (closed_status)."""
     failed = said = False
-    for slug in _chosen_slugs(args):
+    try:
+        slugs = _chosen_slugs(args)
+    except OSError as e:
+        print(f"error: cannot list the runs: {e}", file=sys.stderr)
+        return 2
+    for slug in slugs:
         try:
             run_dir, data = _open_run(slug)
             if args.all and data.get("status") != "running":
@@ -1524,7 +1532,7 @@ def cmd_end(args) -> int:
             # Asked first: an export that finishes before run.json is read again has closed the run itself.
             busy = rundir.export_lock_held(run_dir)
             data = rundir.update_run_json(run_dir, lambda current: end_dead_run(current, run_dir=run_dir))
-        except (RunsError, OSError, ValueError) as e:
+        except (RunsError, OSError, TypeError, ValueError) as e:
             if args.all and isinstance(e, NotRunning):
                 continue                # it ended between the look and the write: nothing to close
             if args.all and isinstance(e, StillRunning):
@@ -1536,12 +1544,17 @@ def cmd_end(args) -> int:
             continue
         said = True
         print(f"ended '{slug}' as {data['status']}")
-        if busy:
-            print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
-                  f"volume or the worktree")
-        elif no_finished_export(data):
-            print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
-                  f"{_keep_volume_why(slug, data)}")
+        try:
+            if busy:
+                print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
+                      f"volume or the worktree")
+            elif no_finished_export(data):
+                print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
+                      f"{_keep_volume_why(slug, data)}")
+        except (OSError, TypeError) as e:   # a field with a wrong type, a folder that cannot be read
+            print(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
+                  f"be worked out; it may hold work: {e}", file=sys.stderr)
+            failed = True
     if args.all and not said and not failed:
         print("no run to end")
     return 2 if failed else 0
