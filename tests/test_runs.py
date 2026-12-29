@@ -1836,3 +1836,50 @@ def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert not [c for c in calls if c[:1] == ["rm"]]
     assert "leftover export container" not in capsys.readouterr().err
+
+
+DENIAL = {"event": "firewall_denial", "ts": "T1", "tool": "bash", "reason_code": "repo_publish",
+          "reason_class": "authority"}
+
+
+def test_timeline_line_firewall_denial():
+    assert runs._timeline_line(DENIAL) == "T1  firewall_denial bash: repo_publish (authority)"
+    assert runs._timeline_line(dict(DENIAL, reason_code="x" * 500)).endswith("bash: " + "x" * 120)
+
+
+def test_md_event_lines_firewall_denial():
+    assert runs._md_event_lines(DENIAL) == ["> **firewall_denial** `bash`: repo_publish (authority)", ""]
+
+
+def test_firewall_denial_views_tolerate_missing_and_odd_typed_fields():
+    for event in ({"event": "firewall_denial"},
+                  {"event": "firewall_denial", "tool": 5, "reason_code": ["<x>"], "reason_class": None}):
+        assert "firewall_denial" in runs._timeline_line(event)
+        assert runs._md_event_lines(event)[0].startswith("> **firewall_denial** `")
+    assert "<x>" not in runs._md_event_lines(event)[0]
+
+
+def test_md_firewall_denial_keeps_a_tool_name_with_a_line_break_inside_the_callout():
+    lines = runs._md_event_lines(dict(DENIAL, tool="a`\n\n# b"))
+    assert "\n" not in lines[0] and lines[0].startswith("> **firewall_denial** `` a`  # b ``: ")
+
+
+@pytest.mark.parametrize("field", ["worktree", "repo"])
+@pytest.mark.parametrize("value", [5, ["x"], {"x": 1}], ids=["int", "list", "dict"])
+def test_clean_all_skips_a_record_with_a_wrong_typed_field(tmp_path, repo, monkeypatch, capsys, field, value):
+    runs_dir = tmp_path / "runs"
+    monkeypatch.setattr(rundir, "RUNS_DIR", runs_dir)
+    no_docker(monkeypatch)
+    wt = _linked_worktree(repo, "a1")
+    bad = {"status": "completed", "repo": str(repo), "worktree": str(wt),
+           "branch": "dirtywork/a1", field: value}
+    _write_run(runs_dir, "a1", bad)
+    _write_run(runs_dir, "b2", {"status": "completed"})
+    _write_run(runs_dir, "c3", {"status": "running", "host_pid": 999999999})
+
+    assert runs.cmd_clean(_clean_args(all=True, force=True)) == 1
+
+    out = capsys.readouterr().out
+    assert "skip: 'a1': cannot clean: " in out
+    assert (runs_dir / "a1").exists() and wt.exists()
+    assert not (runs_dir / "b2").exists() and not (runs_dir / "c3").exists()

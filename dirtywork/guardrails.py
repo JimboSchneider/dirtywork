@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .firewall.paths import is_git_component
+from .firewall.shell import command_readings
 
 
 class GuardrailError(Exception):
@@ -94,6 +95,46 @@ def resolve_in_worktree(path_str: str, worktree: Path, writing: bool = False) ->
 #     check_bash_command(sandboxed=True) scans only the "always" subset (in
 #     this same original order) and skips the worktree-rewrite step (there
 #     is no worktree path for the container's commands to be rewritten against).
+#
+# The patterns read WORDS. The evaluators run them on several readings of the
+# command (command_readings, imported from firewall/shell.py):
+# the command as written and, when it holds white space that bash does not
+# split words at, a copy with that white space replaced by _; for each, six
+# line forms (as written, with continuation lines joined, the word reading
+# _as_bash_words, that reading with an open quote ended at a newline or at
+# one of ; & |, and two word readings that leave nothing out: a here-document
+# body and a comment are read like any other text, the second also ending an
+# open quote at a newline), each also with its redirections
+# taken out in two ways. A command is denied if any reading is denied; the
+# first reading is tried against all rules before the next, so the rule that
+# answers for a command denied as written does not change.
+# The path part of the download rule is bounded, so that the rule stays linear.
+# The line the rules stand on, between reading a command into words and
+# expanding them. Read, the way bash reads them: words (split at space, tab and
+# newline only), single quotes, double quotes, $'...' and $"..." (delimited;
+# what an escape sequence stands for is not decoded), backslash escapes,
+# comments, continuation lines, here-document delimiters and where a body ends,
+# git's global options, redirections in bash's spellings, a pipe written |&.
+# Not read: expansions of every kind (variables, command and process
+# substitution, arithmetic, braces, globs, tilde), wherever they stand; the
+# text of a here-document body (left out of the word reading, which skips it up
+# to its delimiter line; the readings of the command as written still see it as
+# plain text); indirect execution; zsh-only spellings. A quote mark or a
+# here-document inside a substitution ("$(cat <<'EOF' ... EOF)", the usual way
+# to write a commit message) can make the first word reading lose its place for
+# the rest of the command; the second word reading then reads what follows each
+# ; & | and newline afresh, which is wrong only when the protected command itself
+# has one of those characters inside quotes, and the two that leave nothing out
+# read the text the first two skip. The one thing done
+# beyond that line: a redirection is also removed with a substitution that has
+# no parentheses inside it taken as part of the target (git >$(mktemp) push).
+# The spellings are bash's because the worker shell is bash.
+# For a git config read whose file value is outside the allowlist, the
+# shared-config rule now answers (before, a later rule answered or the
+# command was allowed); this is deliberate.
+# Because rules 4 and 6 and the config file value read more than they did, an
+# earlier rule can now answer for a command that a later rule answered before;
+# the command was denied before and is denied now.
 _ESCAPE_TARGET = r"(?:\./)*(?:/|~|\.\.)"
 # Toolchain managers that key their install root on $HOME unless told otherwise
 # (see build_env() / _toolchain_homes() below for why these are passed through
@@ -117,7 +158,38 @@ _HOME_ESCAPE_TARGET = r"(?:" + _ESCAPE_TARGET + r"|" + _HOME_KEYED_VARS + r")"
 # these, so `git -C ../.. config ...` or `git -c core.hooksPath=x push` had the
 # exact same effect as the plain form but slipped past the denylist. Every
 # git-subcommand rule below is prefixed with this instead of a bare `\bgit\s+`.
-_GIT_OPTS = r"\bgit\s+(?:(?:-C\s+\S+|-c\s+\S+|--\S+|-[A-Za-z]\S*)\s+)*"
+# The loop steps over whole words (each step is atomic) but may give steps
+# back, so a rule's subcommand is tried at every place an option could end:
+# when a word may be an option's value or the subcommand, both readings are
+# checked and the command is denied if either matches. The loop takes at most
+# _GIT_MAX_OPTS option units; a command with more is denied by its own rule
+# (_GIT_TOO_MANY_OPTS, the last rule). There is no exponential blow-up: the
+# work per rule is bounded by the number of `git` words times _GIT_MAX_OPTS.
+_GIT_OPT_UNIT = (r"(?:(?>(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source|super-prefix))\s+)"
+                 r"(?>(?!--\S|-[A-Za-z])\S+\s+)"
+                 r"|(?>(?:--\S+|-[A-Za-z]\S*)\s+))")
+_GIT_MAX_OPTS = 64
+_GIT_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{0,%d}" % _GIT_MAX_OPTS
+_GIT_TOO_MANY_OPTS = r"\bgit\s+" + _GIT_OPT_UNIT + "{%d}-" % _GIT_MAX_OPTS
+# The file value of the config read exemption is an allowlist: a literal path
+# that the shell cannot turn into several words.
+_CONFIG_FILE_VALUE = r"(?!-)[A-Za-z0-9_./:@%+=~-]+"
+_CONFIG_READ = (r"(?![ \t]+(?:(?:--(?:global|local|system|worktree|show-origin|show-scope|name-only|null"
+                r"|includes|no-includes|bool|int|bool-or-int|path|expiry-date|no-type|type=[\w-]+)|-z"
+                r"|--file=" + _CONFIG_FILE_VALUE + r"|(?:--file|-f)[ \t]+" + _CONFIG_FILE_VALUE + r")[ \t]+)*"
+                r"(?:--get[\w-]*|--list|-l)(?![^\s;|&)`]))")
+# After `git branch` or `git tag` the rule reads argument words until the
+# command ends (at ; | & or a newline). The & or | of a redirection (2>&1,
+# >&2, &>file, >|file) is part of a word, not an end. At most _REF_MAX_ARGS
+# words are read; a branch or tag command with more is denied, so the rule
+# stays linear in the length of the command.
+_REF_MAX_ARGS = 64
+_REF_CHAR = r"(?:[^\s;|&]|&(?=>)|(?<=[<>])&|(?<=>)\|)"
+_REF_WORD = r"(?>" + _REF_CHAR + r"+)"
+_REF_SEP = r"(?>[^\S\n]+)"
+_REF_HEAD = r"\b(?>" + _REF_CHAR + r"*)"
+_REF_ARGS = _REF_HEAD + r"(?:" + _REF_SEP + _REF_WORD + r"){0,%d}?" % _REF_MAX_ARGS + r"\s+"
+_REF_TOO_MANY = _REF_HEAD + r"(?:" + _REF_SEP + _REF_WORD + r"){%d}" % (_REF_MAX_ARGS + 1)
 _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS THE CONTRACT
     ("always", "sudo is not allowed", r"\bsudo\b"),
     ("always", "git push is not allowed — leave changes uncommitted for review",
@@ -125,31 +197,46 @@ _RULES: list[tuple[str, str, str]] = [  # (scope, reason, pattern) — ORDER IS 
     # A linked worktree SHARES refs/config/objects with the parent repo, so
     # these git subcommands mutate the parent's state from inside the
     # worktree. core.hooksPath in particular is a persistent
-    # host-code-execution pivot. Read-only forms (config --get/--list,
-    # remote -v, worktree list, bare reflog) are intentionally NOT matched.
+    # host-code-execution pivot. Denied: git config unless it is a plain read
+    # (--get*, --list, -l, after optional scope or format flags), alias and
+    # include keys given on the command line, remote add/set-url/remove/rm/
+    # rename, update-ref, gc, filter-branch, reflog expire/delete, worktree
+    # add/remove/prune/move, branch and tag flags that delete, move, copy,
+    # force or change the upstream, every stash form except a plain list or
+    # show, and any GIT_CONFIG* assignment except GIT_CONFIG_GLOBAL=/dev/null
+    # and GIT_CONFIG_NOSYSTEM=1. Branch and tag flags are found anywhere
+    # among the first _REF_MAX_ARGS argument words, also after a redirection;
+    # a branch or tag command with more argument words is denied. A
+    # GIT_CONFIG assignment written with = or += is denied; a bare mention of
+    # the name is allowed. Creating a branch or tag is allowed. These rules
+    # read plainly written commands only; they are not a complete list of
+    # what git can write.
     ("host", "git command that writes the parent repo's shared refs/config is not allowed",
-     # config: allowlist the read forms (--get*/--list/-l) and block everything
-     # else. Enumerating write flags is whack-a-mole (--local/--global/--system/
-     # --file/--unset/… all write shared config from a linked worktree), so we
-     # invert it: block `git config` unless a read flag precedes the next separator.
-     _GIT_OPTS + r"config\b(?![^;|&]*\s(?:--get\S*|--list|-l)\b)"
-     r"|" + _GIT_OPTS + r"remote\s+(add|set-url|remove|rm|rename)\b"
-     r"|" + _GIT_OPTS + r"(update-ref|gc|filter-branch)\b"
-     r"|" + _GIT_OPTS + r"reflog\s+(expire|delete)\b"
-     r"|" + _GIT_OPTS + r"worktree\s+(add|remove|prune|move)\b"
-     r"|" + _GIT_OPTS + r"branch\s+(-[dDmM]\b|--(delete|move)\b)"
-     r"|" + _GIT_OPTS + r"tag\s+(-d\b|--delete\b)"),
+     r"(?:" + _GIT_OPTS + r"(?:\S*(?:alias|include|includeif)\."
+     r"|config\b" + _CONFIG_READ
+     + r"|remote\s+(add|set-url|remove|rm|rename)\b"
+     r"|(update-ref|gc|filter-branch)\b"
+     r"|reflog\s+(expire|delete)\b"
+     r"|worktree\s+(add|remove|prune|move)\b"
+     r"|branch" + _REF_ARGS + r"(?:-[A-Za-z]*[dmcfu]|--(?:d|mo|cop|forc|se|u|e)[\w-]*\b)"
+     r"|tag" + _REF_ARGS + r"(?:-[A-Za-z]*[df]|--(?:d|forc)[\w-]*\b)"
+     r"|(?:branch|tag)" + _REF_TOO_MANY
+     + r"|stash\b(?![ \t]+(?:list|show)(?:[ \t]+(?:-p|--patch|--stat|--oneline|--name-only|--name-status|-\d+|stash@\{\d+\}))*(?:[ \t]*(?:2>&1|[12]?>>?[ \t]*/dev/null(?![^\s;|)])))*[ \t]*(?:$|[;|\n)]|&&))"
+     r")|\bGIT_CONFIG(?!_GLOBAL=/dev/null(?![^\s;|&)])|_NOSYSTEM=1(?![^\s;|&)]))\w*\+?=)"),
     ("host", "destructive command targeting a path outside the worktree",
-     r"\b(rm|mv|chmod|chown)\b[^|;&]*\s['\"]?" + _HOME_ESCAPE_TARGET),
+     r"(?:^|[|;&])(?>[^|;&]*?\b(?:rm|mv|chmod|chown)\b)[^|;&]*\s['\"]?"
+     + _HOME_ESCAPE_TARGET),
     ("always", "piping a download into an interpreter is not allowed",
-     r"\b(curl|wget)\b[^|;&]*\|\s*['\"]?\w*\s*"
-     r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b"),
+     r"\b(curl|wget)\b(?:(?!\b(?:curl|wget)\b)[^|;&])*+\|\s*+['\"]?(?:\S{1025}|(?:\S{0,1024}/)?\w*\s*"
+     r"((ba|z|da)?sh|python[0-9.]*|node|ruby|perl)\b)"),
     ("always", "system-control commands are not allowed",
      r"\b(osascript|launchctl|shutdown|reboot|killall)\b"),
     ("host", "redirecting output outside the worktree is not allowed",
-     r">>?\s*['\"]?(?!/dev/null)" + _HOME_ESCAPE_TARGET),
+     r">>?[|&]?\s*['\"]?(?!/dev/null)" + _HOME_ESCAPE_TARGET),
     ("host", "changing directory out of the worktree is not allowed",
      r"\b(cd|pushd)\s+['\"]?" + _HOME_ESCAPE_TARGET),
+    ("always", f"more than {_GIT_MAX_OPTS} options before a git subcommand is not allowed",
+     _GIT_TOO_MANY_OPTS),
 ]
 
 _COMPILED = [(scope, reason, re.compile(pat, re.IGNORECASE)) for scope, reason, pat in _RULES]
@@ -199,14 +286,27 @@ def check_bash_command(
     `guardrail_block.reason` is a documented transcript field an
     orchestrating agent may key on — which rule matches first for a
     two-rule-match command must not change.
+
+    The rules run on each reading of the command (see command_readings in
+    firewall/shell.py), the command as written first, because the shell lets
+    a redirection or a line break stand between the words the rules read.
     """
     checked = command if (sandboxed or worktree is None) else _rewrite_worktree_refs(command, worktree)
-    for scope, reason, rx in _COMPILED:
-        if sandboxed and scope != "always":
-            continue
-        if rx.search(checked):
-            return f"BLOCKED: {reason}. Rework the command to stay inside the worktree."
+    for text in command_readings(checked):
+        for scope, reason, rx in _COMPILED:
+            if sandboxed and scope != "always":
+                continue
+            if rx.search(text):
+                return f"BLOCKED: {reason}. Rework the command to stay inside the worktree."
     return None
+
+
+# HOME is the worktree, so these files of the repository would be git's global config.
+_WORKTREE_GIT_CONFIGS = (".gitconfig", ".config/git/config")
+# What git is given as its global config instead: a path below a device. git reads it as "no such
+# file" and can never create it. Never the device itself: as root, `git config --global` in a
+# script would replace /dev/null with a regular file.
+_NO_GIT_CONFIG = "/dev/null/gitconfig"
 
 
 def build_env(home: str | Path) -> dict:
@@ -235,6 +335,11 @@ def build_env(home: str | Path) -> dict:
     keep = ("PATH", "TERM", "LANG", "TMPDIR")
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env["HOME"] = str(home)
+    # A git config in the worktree must not become trusted git config. Without one git keeps its
+    # normal behaviour, which the repository's own tests and scripts may rely on.
+    if any(os.path.lexists(os.path.join(home, name)) for name in _WORKTREE_GIT_CONFIGS):
+        env["GIT_CONFIG_GLOBAL"] = _NO_GIT_CONFIG
+    env["PYTHONNOUSERSITE"] = "1"  # no usercustomize.py or .pth from the user site under the redirected HOME
     user_site = _operator_user_site(env.get("PATH"))
     if user_site is not None:
         env["PYTHONPATH"] = user_site

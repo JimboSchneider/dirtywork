@@ -269,10 +269,10 @@ def test_http_error_body_read_is_bounded(monkeypatch):
         def close(self):
             pass
 
-    def fake_urlopen(req, timeout=None):
+    def fake_open(self, req, data=None, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 500, "boom", {}, BoundedFP())
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fake_open)
     client = LMStudioClient(base_url="http://127.0.0.1:9/v1")
     with pytest.raises(LLMError):
         client.list_models()
@@ -295,13 +295,13 @@ def test_http_json_post_roundtrip(server: str):
 def test_http_json_custom_headers_are_sent(server: str, monkeypatch):
     seen = {}
     import urllib.request
-    real = urllib.request.urlopen
+    real = urllib.request.OpenerDirector.open
 
-    def spy(req, timeout=None):
+    def spy(self, req, data=None, timeout=None):
         seen.update(req.headers)
-        return real(req, timeout=timeout)
+        return real(self, req, data, timeout)
 
-    monkeypatch.setattr(urllib.request, "urlopen", spy)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", spy)
     http_json(f"{server}/x", {"a": 1}, {"Content-Type": "application/json",
                                         "X-Api-Key": "secret"}, 5)
     assert seen.get("X-api-key") == "secret"

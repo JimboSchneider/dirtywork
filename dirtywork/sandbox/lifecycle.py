@@ -9,11 +9,20 @@ from . import docker_args
 from . import docker_cli
 
 
+# info/attributes line of every git directory the export builds a tree with. It switches off what
+# can hide a file or its content, or run a program. text, eol, ident and working-tree-encoding stay
+# as the repository sets them: the worker's checkout applied them, so `git add` has to undo them,
+# or files that nobody touched count as changed.
+EXPORT_ATTRIBUTES = "* -export-ignore -export-subst diff=dw-none -filter"
+
 # Template for the init script used by the export container (env layout)
 ENV_INIT_SCRIPT = (
     "set -e; "
     "/usr/bin/git init -q --template= ; "
     "echo /repo.git/objects > /gitdir/objects/info/alternates; "
+    # info/attributes outranks every .gitattributes in the tree and in /work
+    "mkdir -p /gitdir/info; "
+    "echo '" + EXPORT_ATTRIBUTES + "' > /gitdir/info/attributes; "
     "/usr/bin/git symbolic-ref HEAD refs/heads/{branch}; "
     "/usr/bin/git update-ref refs/heads/{branch} {base_commit}; "
     "{populate}"

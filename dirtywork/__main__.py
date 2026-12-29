@@ -30,6 +30,7 @@ from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
 from .review import final_status
+from .termtext import safe_line, safe_text, tell
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
                      run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
@@ -108,7 +109,7 @@ Rules:
 
 
 def _err(msg: str) -> None:
-    print(f"error: {msg}", file=sys.stderr)
+    print(f"error: {safe_text(msg)}", file=sys.stderr)
 
 
 def _warn_task_size(ctx) -> None:
@@ -241,6 +242,16 @@ _DEFAULT_MODEL_HINT = "Pick one of the models listed above with --model."
 _MODEL_ABSENT_WORD = {"ollama": "not available"}
 
 
+def _refusal(message: str) -> PreflightFailure:
+    """A refusal that names text from a run record or the disk: all of it on one line."""
+    return PreflightFailure(safe_line(message))
+
+
+def _refusal_with_hint(message: str, hint: str) -> PreflightFailure:
+    """The error on one line and our advice on the next: the text in `message` cannot add a line."""
+    return PreflightFailure(f"{safe_line(message.strip())}\n{hint}")
+
+
 def _preflight_llm(args):
     """Resolve --base-url against the chosen provider's default (recorded on
     args so run_start/run.json report the endpoint actually used), then prove
@@ -251,13 +262,12 @@ def _preflight_llm(args):
     try:
         models = provider.list_models()
     except LLMError as e:
-        raise PreflightFailure(f"{e}\n{_ENDPOINT_HINTS.get(args.provider, '')}")
+        raise _refusal_with_hint(str(e), _ENDPOINT_HINTS.get(args.provider, ''))
     if args.model not in models:
         hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
             "{model}", args.model)
         absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
-        raise PreflightFailure(
-            f"model '{args.model}' {absent} (loaded: {', '.join(models) or 'none'}). {hint}")
+        raise _refusal(f"model '{args.model}' {absent} (loaded: {', '.join(models) or 'none'}). {hint}")
     return provider
 
 
@@ -272,8 +282,8 @@ def _resolve_context_window(args, provider=None) -> tuple:
     except ValueError as e:
         raise PreflightFailure(str(e))
     if source == "default":
-        print(f"warning: no known context window for '{args.model}'; assuming {window} tokens "
-              f"(set --context-window or DIRTYWORK_CONTEXT_WINDOW)", file=sys.stderr)
+        tell(f"warning: no known context window for '{args.model}'; assuming {window} tokens "
+             f"(set --context-window or DIRTYWORK_CONTEXT_WINDOW)")
     # Spec §1.4: prompt and reply share the window, so a cap at or above it
     # leaves no room for a prompt at all. Refused here, after the warning, so
     # an operator with an unknown model still sees which window was assumed.
@@ -321,6 +331,8 @@ def _resolve_branch_from(args) -> tuple:
     (e.g. `runs clean` already removed it), branching from the recorded
     branch head is a legitimate use of `@<slug>` and nothing is snapshotted."""
     value = getattr(args, "branch_from", None)
+    if isinstance(value, str) and value.startswith("-"):
+        raise PreflightFailure(f"--branch-from must not start with '-': {value!r}")
     if not isinstance(value, str) or not value.startswith("@"):
         return value, None
     slug = value[1:]
@@ -336,7 +348,7 @@ def _resolve_branch_from(args) -> tuple:
     try:
         prior = load_prior_run(run_dir)
     except ResumeError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     branch = prior.get("branch")
     if not isinstance(branch, str) or not branch:
         raise PreflightFailure(f"run '{slug}' records no branch to branch from")
@@ -345,7 +357,7 @@ def _resolve_branch_from(args) -> tuple:
         try:
             preflight_run_worktree(prior, action="snapshot")
         except ResumeError as e:
-            raise PreflightFailure(str(e))
+            raise _refusal(str(e))
         if host_worktree_dirty(worktree):
             # Issue #211: the snapshot moves the source branch and then
             # refreshes its index. A cancel must not land between the two: it
@@ -354,9 +366,9 @@ def _resolve_branch_from(args) -> tuple:
             try:
                 sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
             except WorkspaceError as e:
-                raise PreflightFailure(str(e))
+                raise _refusal(str(e))
             if sha:
-                print(f"snapshot {sha} on {branch} (from @{slug})", file=sys.stderr)
+                tell(f"snapshot {sha} on {branch} (from @{slug})")
             cancel.release()
     return branch, slug
 
@@ -394,7 +406,7 @@ def _workspace_new(args, repo: Path, context_window: int,
         worktree = create_worktree(repo, slug, branch_from,
                                     no_checkout=(args.sandbox == "docker"))
     except WorkspaceError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     return RunContext(
         repo=repo, slug=slug, branch=branch, worktree=worktree,
         base_commit=worktree_base_commit(worktree), task=args.task,
@@ -458,17 +470,16 @@ def _docker_preflight_or_fail(repo: Path, image: str):
         return _docker_preflight(repo, image)
     except DockerError as e:
         if getattr(e, "preflight_step", "daemon") == "daemon":
-            raise PreflightFailure(
-                f"{e}\nDocker is the default sandbox since 0.4. Start Docker Desktop / "
-                f"dockerd, or pass --sandbox none to run unsandboxed on the host.")
-        raise PreflightFailure(
-            f"{e}\nBuild or pull the worker image (see docker/README.md) or pass "
-            f"--image <ref> to use a different one, or --sandbox none to run "
-            f"unsandboxed on the host.")
+            raise _refusal_with_hint(
+                str(e), "Docker is the default sandbox since 0.4. Start Docker Desktop / dockerd, "
+                        "or pass --sandbox none to run unsandboxed on the host.")
+        raise _refusal_with_hint(
+            str(e), "Build or pull the worker image (see docker/README.md) or pass --image <ref> to "
+                    "use a different one, or --sandbox none to run unsandboxed on the host.")
     except WorkspaceError as e:
-        raise PreflightFailure(
-            f"{e}\nCheck that the repository's git object store is valid, or pass "
-            f"--sandbox none to run unsandboxed on the host.")
+        raise _refusal_with_hint(
+            str(e), "Check that the repository's git object store is valid, or pass "
+                    "--sandbox none to run unsandboxed on the host.")
 
 
 def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
@@ -568,19 +579,27 @@ def _update_run_json(run_dir: Path, *, mark_ended: bool = True, **fields) -> Non
         pass
 
 
+class RunInfoError(Exception):
+    """--run-info-file cannot be written; the text is the whole message."""
+
+
 def _write_run_info(path: Path, ctx: RunContext, *, run_dir: Path, transcript_path: Path) -> None:
     """--run-info-file (issue #211): how a launcher learns which run it
     started. Written once run.json exists. The values are converted exactly as
     `_emit_result` and `_write_run_json_start` convert them, so the stdout
     JSON, run.json and this file always agree."""
-    write_json_atomic(path, {
+    info = {
         "slug": ctx.slug,
         "run_dir": str(run_dir),
         "transcript": str(transcript_path),
         "worktree": str(ctx.worktree),
         "branch": ctx.branch,
         "host_pid": os.getpid(),
-    })
+    }
+    try:
+        write_json_atomic(path, info)
+    except OSError as e:
+        raise RunInfoError(f"cannot write --run-info-file {path}: {e}") from e
 
 
 def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: Path,
@@ -708,7 +727,7 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
         fail_status, message = "interrupted", str(e) or "interrupted"
     elif isinstance(e, SandboxError):
         fail_status, message = "sandbox_error", str(e)
-    elif isinstance(e, LLMError):
+    elif isinstance(e, (LLMError, RunInfoError)):
         fail_status, message = "model_error", str(e)
     else:
         fail_status, message = "model_error", f"unexpected error: {e!r}"
@@ -830,9 +849,9 @@ def _load_resume_target(args) -> dict:
         prior = load_prior_run(run_dir)
         notice = check_resumable(prior)
     except ResumeError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     if notice:
-        print(f"warning: {notice}", file=sys.stderr)
+        tell(f"warning: {notice}")
     args.sandbox = prior["sandbox"]
     prior_provider = prior.get("provider") or "openai"
     if args.provider is None:
@@ -846,7 +865,7 @@ def _load_resume_target(args) -> dict:
         # run, so the run is not portable between the two. Anyone who reached
         # Ollama before 0.10 with `--provider openai --base-url …:11434/v1`
         # keeps resuming exactly that way.
-        raise PreflightFailure(
+        raise _refusal(
             f"run {prior['slug']} used provider '{prior_provider}'; resume it with that "
             f"provider (drop --provider {args.provider}) or start a new run")
     if args.model is None:
@@ -910,11 +929,11 @@ def _load_resume_target(args) -> dict:
     # switch) keep their own messages when they apply too.
     args.feedback_text = _load_feedback(args)
     if prior.get("status") == "completed" and not args.feedback_text:
-        raise PreflightFailure(
+        raise _refusal(
             f"run '{prior['slug']}' ended 'completed'; pass --feedback to continue it "
             f"with new instructions")
     if prior.get("status") == "unchanged" and not args.feedback_text:
-        raise PreflightFailure(
+        raise _refusal(
             f"run '{prior['slug']}' ended 'unchanged' (the worker changed nothing); pass --feedback to tell it what to change")
     return prior
 
@@ -923,7 +942,7 @@ def _workspace_resume(args, prior: dict, context_window: int,
                       context_window_source: str) -> RunContext:
     repo = Path(prior["repo"]).expanduser().resolve()
     if not commit_exists(repo, prior["base_commit"]):
-        raise PreflightFailure(f"base commit {prior['base_commit']} no longer exists in {repo}")
+        raise _refusal(f"base commit {prior['base_commit']} no longer exists in {repo}")
     image_ref, image_digest, image_pinned = None, None, False
     if args.sandbox == "docker":
         image_ref, image_digest, image_pinned = _docker_preflight_or_fail(repo, args.image)
@@ -958,8 +977,8 @@ def _execute(ctx: RunContext, args, client) -> int:
         _err(str(e))
         return 2
     transcript_path = run_dir / "transcript.jsonl"
-    print(f"transcript: {transcript_path}", file=sys.stderr)
-    print(f"worktree:   {ctx.worktree}", file=sys.stderr)
+    tell(f"transcript: {transcript_path}")
+    tell(f"worktree:   {ctx.worktree}")
 
     _write_run_json_start(run_dir, ctx, args)
     if ctx.prior_run_dir is not None:
@@ -1056,7 +1075,7 @@ def _execute(ctx: RunContext, args, client) -> int:
         result = runner.run(system_prompt, ctx.task)
         cancel.hold()
         if result.extra.get("changed_reason"):
-            print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
+            print(f"dirtywork: change guard off: {safe_line(str(result.extra['changed_reason']))}", file=sys.stderr)
         end = _end_with_result(result, ctx, run_dir=run_dir, transcript_path=transcript_path)
     except Exception as e:
         cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing
@@ -1438,7 +1457,10 @@ def _run_or_resume(args) -> int:
         prior = _load_resume_target(args) if args.cmd == "resume" else None
         repo = Path(prior["repo"]) if prior else args.repo
         repo = repo.expanduser().resolve()
-        preflight_repo(repo)
+        try:
+            preflight_repo(repo)
+        except WorkspaceError as e:
+            raise _refusal(str(e))      # on a resume the path comes from run.json
         _resolve_allow_commit(args)
         client = _preflight_llm(args)
         context_window, window_source = _resolve_context_window(args, client)

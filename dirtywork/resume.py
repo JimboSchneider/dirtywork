@@ -12,6 +12,7 @@ from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import iter_run_dirs, read_run_json
 from .sandbox import docker_args, docker_cli, export
+from .workspace import read_tree_command
 from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
@@ -72,7 +73,7 @@ def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     """What is left to do when the work is in the worktree but the last steps did not finish.
     `volume` is None when the volume is meant to stay."""
     note = (f"the work of '{slug}' is exported into {worktree}, but the last steps did not finish. "
-            f"If git status there looks wrong, run: git -C {worktree} read-tree HEAD.")
+            f"If git status there looks wrong, run: {read_tree_command(worktree)}.")
     if volume:
         note += (f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}. "
                  f"{volume_in_use_note(slug)}.")

@@ -308,7 +308,8 @@ def test_the_volume_is_looked_into_with_the_runs_own_image(tmp_path, repo, monke
     wt, _, _ = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a", image="mine:1")
     shutil.rmtree(wt)
     _, out = _clean(capsys)
-    assert any("docker run --rm -v dw-slug1-work:/work:ro mine:1 ls -la /work" in text for text in out)
+    assert any(("docker volume inspect dw-slug1-work && "
+               "docker run --rm -v dw-slug1-work:/work:ro mine:1 ls -la /work") in text for text in out)
 
 
 # ---- a worktree name that reads as a glob pattern ----

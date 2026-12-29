@@ -53,6 +53,15 @@ locked-down container: `--network none` by default,
 process-count/per-file-size limits, and no host path mounted in except the
 parent repository's read-only git object store.
 
+`--sandbox none` is **not a sandbox**: `bash` there is a real shell behind a
+best-effort regex denylist that catches plain accidents, and your review of
+the result is the gate (see
+[what the rules do not read](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#what-the-rules-do-not-read)).
+
+The server at `--base-url` receives your task, the repository content the
+worker reads and any API key you set, and it steers the worker: point it only
+at a server you trust.
+
 Full model, known exposures and the host-mode caveats:
 [docs/security.md](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md).
 
@@ -251,7 +260,7 @@ it is running, the view refreshes every three seconds.
 
 The server binds only to your computer’s loopback interface. It runs until
 stopped; automatic startup is a separate setup step. For ports, custom run
-folders and metric definitions, see the [dashboard operating guide](docs/operating.md#dashboard).
+folders and metric definitions, see the [dashboard operating guide](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md#dashboard).
 
 ### The review→fix loop
 

@@ -69,8 +69,8 @@ def _t2(slug, status):
 
 def _t4(slug, status):
     return (f"{_head(slug, status)}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to "
-            f"export into; the volume can be looked into with 'docker run --rm -v dw-{slug}-work:/work:ro "
-            f"{docker_args.DEFAULT_IMAGE} ls -la /work'")
+            f"export into; the volume can be looked into with 'docker volume inspect dw-{slug}-work && "
+            f"docker run --rm -v dw-{slug}-work:/work:ro {docker_args.DEFAULT_IMAGE} ls -la /work'")
 
 
 def _t3(slug, status):

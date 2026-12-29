@@ -51,6 +51,7 @@ EXPECTED_LEGACY_RULES = (
     (5, Capability.SYSTEM_CONTROL, ReasonCode.SYSTEM_CONTROL),
     (6, Capability.HOST_FS, ReasonCode.HOST_FS_REDIRECT),
     (7, Capability.HOST_FS, ReasonCode.HOST_FS_CHDIR),
+    (8, Capability.REPO_PUBLISH, ReasonCode.REPO_PUBLISH),
 )
 
 
@@ -72,11 +73,12 @@ def test_legacy_rules_lockstep_with_guardrails():
     from dirtywork.guardrails import _RULES
 
     assert len(LEGACY_RULES) == len(_RULES)
-    assert [t[0] for t in LEGACY_RULES] == list(range(8))
+    assert [t[0] for t in LEGACY_RULES] == list(range(9))
     assert LEGACY_RULES == EXPECTED_LEGACY_RULES
 
     reason_codes = [t[2] for t in LEGACY_RULES]
-    assert len(set(reason_codes)) == len(reason_codes) == 8
+    assert len(reason_codes) == 9
+    assert len(set(reason_codes)) == 8  # the option-count rule shares REPO_PUBLISH
 
 
 def test_file_target_rules_pin():

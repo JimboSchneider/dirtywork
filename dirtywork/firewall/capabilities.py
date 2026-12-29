@@ -63,6 +63,9 @@ LEGACY_RULES: tuple = (
     (5, Capability.SYSTEM_CONTROL, ReasonCode.SYSTEM_CONTROL),
     (6, Capability.HOST_FS, ReasonCode.HOST_FS_REDIRECT),
     (7, Capability.HOST_FS, ReasonCode.HOST_FS_CHDIR),
+    # Rule 8 refuses a git command with too many options to examine; it is
+    # reported like the push rule it stands in front of.
+    (8, Capability.REPO_PUBLISH, ReasonCode.REPO_PUBLISH),
 )
 
 # (capability, reason_code) for the two file-tool refusals the backends make today.

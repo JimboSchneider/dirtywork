@@ -85,7 +85,9 @@ best-effort regex denylist and a `HOME` redirected into the worktree. A
 determined or prompt-injected model can still read absolute host paths
 (`cat /etc/...`). Use it only against models and repositories you would
 trust with unconfined shell access on your machine — the same caveat 0.2
-carried, unchanged.
+carried, unchanged. How the shell rules read a command, and what they do
+not read, is listed under [How a command is read](#how-a-command-is-read)
+and [What the rules do not read](#what-the-rules-do-not-read).
 
 **Residual exposures (documented, accepted, both modes where relevant):**
 
@@ -99,7 +101,26 @@ carried, unchanged.
   configured filter (git-lfs and similar). Review
   `~/.dirtywork/runs/<slug>/diff.patch` instead (the container-computed
   patch — no host git ever touches worker content for that path) or with
-  `GIT_CONFIG_GLOBAL=/dev/null`.
+  `GIT_CONFIG_GLOBAL=/dev/null`. As of 0.15 no `.gitattributes` can keep a
+  file out of dirtywork's own export, hide its content in the patch, or run
+  a program there: every git directory it builds the archive and the patch
+  with carries an `info/attributes` line that switches `export-ignore`,
+  `export-subst`, `diff` and `filter` off, and the export fails if the
+  number of files in the archive differs from the number in the tree. The
+  warning above is about the host git commands you run afterward. Two
+  things follow:
+  - The attributes that convert content (`text`, `eol`, `ident`,
+    `working-tree-encoding`) still apply, as in every checkout and
+    `git add`; without them, files that nobody touched would count as
+    changed. So a `.gitattributes` that a worker wrote can make an exported
+    file differ from the patch, also a file that is not listed as changed.
+    The `.gitattributes` itself is in the patch: review it first.
+  - Text or binary is decided from the content alone. A text file that the
+    repository marks `-diff` or `binary` is in the patch in full, and a very
+    large one can push the patch over `--max-patch-mb`. A file with NUL
+    bytes, such as UTF-16, is "Binary files differ" even when the repository
+    marks it `diff`, and `git apply` refuses such a patch. The worktree and
+    `files_changed` are complete in both cases.
 - `dirtywork runs snapshot`'s own commit runs no filter or hook (plumbing
   only, `--no-filters`). But two callers that decide *whether* to snapshot —
   `--branch-from @<slug>`'s dirty check and `runs clean`'s dirty-worktree
@@ -118,6 +139,75 @@ machine. Read the transcript and diff before you merge — that review is
 still the real gate for *what a run produced*, even though docker mode now
 also gates *what a run could do to your host while producing it*.
 
+### The model endpoint
+
+The server at `--base-url` receives the task, whatever repository content
+the worker reads (tool results go back to the model), and the API key if
+one is set (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`). It also decides what
+the worker does next, inside the sandbox's limits. Point `--base-url` only
+at a server you trust.
+
+As of 0.15 the model client refuses HTTP redirects (301, 302, 303, 307 and
+308). A model server never needs one, and following one would re-send the
+request headers, the API key among them, to whatever address the redirect
+names. The request fails with `HTTP <code> redirect from <url> to
+<scheme>://<host>[:<port>] refused; set --base-url to the final address`
+(a target that cannot be parsed is reported as such). At preflight that is
+an exit 2 error; later in a run it ends the run with status `model_error`.
+Set `--base-url` to the address the server answers from.
+
+### `--allow-network`
+
+By default the worker container runs with `--network none`.
+`--allow-network` (docker mode only) starts it on Docker's default
+`bridge` network instead. Commands the worker runs can then reach whatever
+that network reaches from your machine, and the worker can send out
+anything it can read in the container, including the task and the parent
+repository's object store (see the callout at the top). The other
+container settings above do not change. The export step still runs with
+`--network none`.
+
+### Text from the worker on your terminal
+
+Run records and run-time messages carry text that the worker or the model
+server wrote: the task, notes, file names, tool arguments, diffs, error
+text. As of 0.15 dirtywork prints that text with these characters spelled
+out as visible escapes (`\xNN` up to U+00FF, `\uNNNN` above) instead of
+sending them to your terminal:
+
+- the C0 control characters except tab and line feed, and a carriage
+  return that is not followed by a line feed; DEL; the C1 controls
+  (U+0080 to U+009F);
+- the characters that reorder or hide text: U+061C, U+200E, U+200F,
+  U+2028 to U+202E (which includes the line and paragraph separators) and
+  U+2066 to U+2069;
+- half of a character: a surrogate (U+D800 to U+DFFF) without its partner,
+  which no UTF-8 output takes.
+
+U+200B to U+200D (zero-width space, non-joiner, joiner) are left alone;
+ordinary text in several scripts and in emoji uses them.
+
+This applies to `runs show` (summary, JSON, timeline, diff and Markdown
+views) and `runs list`, where a line break inside a one-line value, such as
+a summary field, a timeline line or a table cell, is shown as `\n`; to the
+messages printed during a run (errors, the preflight model list and
+endpoint error, the change-guard note, the nested-repository notice); and
+to the text that `runs export` and `runs snapshot` pass on from Docker,
+from the export step and from the workspace, and to the lines `runs clean`
+and `runs end` print.
+
+`transcript.jsonl` writes DEL, the C1 controls, the reordering
+characters and the lone surrogates above as JSON `\uNNNN` escapes (JSON already required escapes
+for the C0 controls). The file is still valid JSON and a parser returns the
+same strings as before, so `tail -f` on it does not send those characters
+to your terminal. All other text, non-ASCII included, is written as it was.
+
+Not covered: the dashboard's live file preview reads `live_changes.json`,
+which holds the patch text as the worker wrote it, and dirtywork does not
+spell these characters out there. `diff.patch` is the authoritative record
+of what the worker changed; `runs show --diff` prints it with the escapes
+above.
+
 ## Safety model
 
 **Docker mode (default):** the container is the real boundary —
@@ -134,6 +224,12 @@ cover.
 `git push`, `sudo`, piping a download into a shell, or system-control
 commands) — the host-filesystem/host-repo rules below don't apply, since
 the container has no host filesystem or shared parent repo to escape into.
+As of 0.15 that list also holds one bound: a git command with more than 64
+options before its subcommand is refused in both modes (`BLOCKED: more
+than 64 options before a git subcommand is not allowed`), so the git rules
+only ever look past a bounded number of options. A `bash` command longer
+than 32,768 characters is rejected at the request stage in both modes,
+before any rule runs (reason code `string_too_long`).
 
 **`--sandbox none` (host mode, pre-0.4 behavior):** guardrails block
 **accidents, not adversaries** — the post-run review is the real gate:
@@ -142,15 +238,40 @@ the container has no host filesystem or shared parent repo to escape into.
   checks; `.git/` is write-protected against hook injection).
 - `bash` runs cwd-pinned in the worktree with a minimal environment (your
   shell's tokens/keys are not inherited) and a regex denylist: `sudo`,
-  `git push`, `git config`/`remote`/`worktree`/`branch -D`/… that would write
-  the parent repo's shared state (including through `git -C`/`git -c`/`--flag`
-  global options), `rm`/`mv`/`chmod`/`chown` on absolute or `~` paths,
+  `git push`, and git commands that would write the parent repo's shared
+  state, also when written behind git's global options (`git -C`,
+  `git -c`, `--git-dir` and other `--flag` options). That covers `git
+  config` except a plain read (`--get*`, `--list`, `-l`, after scope or
+  format options), `remote add`/`set-url`/`remove`/`rm`/`rename`,
+  `update-ref`, `gc`, `filter-branch`, `reflog expire`/`delete` and
+  `worktree add`/`remove`/`prune`/`move`. As of 0.15 it also covers
+  `git stash` except a plain `list` or `show`; alias and include keys given
+  on the command line (`-c`, `--config-env`); `branch` and `tag` flags that
+  delete, move, copy, force, change the upstream or edit the description
+  (creating a branch or tag stays allowed); and assignments to `GIT_CONFIG*`
+  variables except `GIT_CONFIG_GLOBAL=/dev/null` and
+  `GIT_CONFIG_NOSYSTEM=1`, which only switch config off.
+  The denylist also covers `rm`/`mv`/`chmod`/`chown` on absolute or `~` paths,
   `cd`/`pushd` escapes (an absolute-path `cd` that lands *inside* the
   worktree is allowed — only paths that leave it are blocked), downloads
   piped to a shell, system-control commands, redirects outside the
   worktree.
-- Every denylist rejection is logged to the transcript as a
-  `guardrail_block` event, so attempted escapes are visible at review time.
+- Every refusal is logged to the transcript, so attempted escapes are visible
+  at review time. The Worker Action Firewall decides on each call first and
+  writes a `firewall_denial` event with a `reason_code`; `runs show` prints
+  both. A `guardrail_block` event comes only from the second check, inside the
+  tool, for a call the firewall let through.
+- `HOME` is the worktree, so a `.gitconfig` committed in the repo would be
+  git's global config, and Python would load the user site under that
+  `HOME`. As of 0.15 neither is loaded. The worker's `bash` environment
+  always sets `PYTHONNOUSERSITE=1`. When the worktree holds a `.gitconfig`
+  or `.config/git/config`, it also points `GIT_CONFIG_GLOBAL` at a path that
+  does not exist and cannot be created; that needs git 2.32 or newer, and a
+  run that relied on such a file (for `user.name`, say) no longer gets it.
+  In every other repository git's config works as before, so tests that set
+  up their own `HOME` and git config keep working. The repository's own
+  `.git/config` and the system's git config still apply, and so do the
+  operator's user-site packages, which stay on `PYTHONPATH`.
 - File tools refuse to operate on anything that isn't a regular file (FIFOs,
   devices, sockets); host tools, and docker's `append_file`, refuse to write
   through a symlink at the final path component outright, even when its
@@ -179,6 +300,144 @@ the container has no host filesystem or shared parent repo to escape into.
 - Network is allowed (package restores need it); per-command timeout 120s
   default, 600s max.
 
-Plainly: this is **not a sandbox**. Run it against repos where you'd trust
-yourself to review the diff — because that review is the actual gate.
+Plainly: this is **not a sandbox**. The shell rules are a guardrail
+against plain accidents. Docker is the boundary. In host mode the review of
+the result is the gate, so run it against repos where you'd trust yourself
+to review the diff.
 
+### How a command is read
+
+The shell rules are regular expressions. The mode-independent ones apply
+in both modes; the rules for the host filesystem and the host repo apply
+in host mode only. As of 0.15 the rules no longer look at the command text
+once. They look at several readings of the same command and refuse it if
+any reading is refused. The command exactly as written is always one of
+the readings, so nothing an earlier release refused is allowed now.
+
+The readings are:
+
+- the command as written;
+- the same with each line that ends in a backslash joined to the next;
+- four readings of the command as bash splits it into words. In all
+  four, quotes (single, double, `$'...'` and `$"..."`) and backslash
+  escapes are resolved and continuation lines are joined:
+  1. bash's own reading: a quote stays open until its closing mark, and
+     comments and here-document bodies are left out, because bash does not
+     run them as commands;
+  2. the same, except that a quote that is still open also ends at a
+     newline and at `;`, `&` and `|`, so that one misread quote cannot
+     hide everything after it;
+  3. bash's quoting again, with nothing left out: comments and
+     here-document bodies are read like any other text;
+  4. nothing left out, and a quote that is still open ends at every
+     newline.
+
+  The last two are a net for the cases where the first two are wrong
+  about where a comment or a here-document body starts or ends.
+
+Each reading is also judged with its redirections taken out, so that a
+redirection between `git` and its subcommand does not hide the subcommand;
+`|&` is read as a pipe. In bash, white space other than space, tab and
+newline does not split words, so the readings are also judged with such
+characters replaced. The cost is that more text is read, so a few more
+harmless commands are refused (see
+[Reads that are refused](#reads-that-are-refused)).
+
+### What the rules do not read
+
+The rules read a command the way bash splits it into words, before bash
+expands anything. They read nothing that bash expands and nothing that
+another program runs. They catch plain accidents; they are not a boundary.
+Docker is the boundary, and in host mode the review of the result is the
+gate. The rules are also not a complete list of what git can write. They
+do not read:
+
+- expansions of every kind, wherever they stand, also inside double
+  quotes: variables, command and process substitution, arithmetic, braces,
+  tilde and globs;
+- anything inside a substitution: its quotes, comments and
+  here-documents. A here-document inside `$(...)`, the usual way to write
+  a multi-line commit message, can make the first reading lose its place
+  when its text holds an unpaired quote mark. The other readings then read
+  on from the next separator or line;
+- arithmetic: a shift operator is taken for a here-document operator (the
+  readings that leave nothing out still read the lines after it);
+- the escape sequences inside `$'...'`: the quote is read, its escapes are
+  not decoded;
+- commands that run other commands: aliases, functions, `eval`, `xargs`, a
+  shell or interpreter given a one-liner or a script, and text fed to an
+  interpreter through a here-document;
+- a third stage between a download and the interpreter, and a wrapper
+  with options of its own in front of the interpreter (a one-word wrapper
+  is read);
+- removing or changing the environment without naming the variable in an
+  assignment;
+- a path that leaves the worktree only through `..` in the middle of it,
+  and an option before the directory of `cd` and `pushd`;
+- other programs that write git's files;
+- git subcommands the rules do not name;
+- settings that reach git through files under the redirected `HOME`
+  (only a git config file there is switched off);
+- spellings of other shells (the worker shell is bash).
+
+Several of these stacked can still hide a command from every reading.
+
+A complete check would compare the parent repository's config, hooks, refs
+and stash before and after a run. dirtywork does not do this today.
+
+The test suite runs seeded commands under the real `bash` on the PATH of
+the machine that runs it, and checks that a `git push` or an interpreter
+with a pipe on its input that bash really started was refused. The test is
+skipped on Windows and where there is no `bash`. Bash versions differ in
+places: bash 3.2 drops a backslash that is the very last character of a
+command and bash 5.2 keeps it, and the rules read both spellings.
+
+### Reads that are refused
+
+The rules would rather refuse a plain read than miss a write, so as of
+0.15 some harmless commands are refused. In both modes:
+
+- text that mentions a protected command next to a redirection, also
+  inside quotes or a here-document: `echo 'git >f push'`;
+- a download piped into a program whose name starts or ends like an
+  interpreter's: `curl -s URL | ssh host cat`;
+- a word of more than 1,024 characters right after a download pipe;
+- a comment or a here-document body that spells a protected command with
+  quotes in it: `echo hi # "su""do"`;
+- a `curl` or `wget` line with `2>&1` or an `&` in its URL before a pipe into
+  an interpreter, as the same line without them already was, also when the
+  pipe stands on a later line: `curl -s URL 2>&1 | python3 -m json.tool`.
+  Save the download to a file and read the file.
+
+A protected command named inside quotes, in a commit message or a search
+pattern for example, is refused as if it were run: `grep -rn 'git push' docs`.
+That is not new in 0.15, but in host mode it now includes `git stash`.
+
+In host mode only:
+
+- `git stash` and `git stash pop`, because all worktrees of a repository share
+  one stash. To put a change aside, save it inside the worktree with
+  `git diff > work.patch` and bring it back with `git apply work.patch`;
+- `git stash list` or `show` in anything but its plain form: with an
+  option beyond a short fixed set, with a redirection other than `2>&1`
+  or one to `/dev/null`, or with a trailing `&` or comment:
+  `git stash list # old ones`;
+- `git config` with an option outside a short list before the read flag,
+  or `-f` or `--file` with a file name that has characters outside
+  letters, digits and `_ . / : @ % + = ~ -`: `git config -f 'my.cfg'
+  --get core.x`;
+- a `git branch` or `git tag` command with more than 64 argument words,
+  or with any word that looks like one of the refused flags, wherever it
+  stands: in a message, in a trailing comment, or as a sort key written as
+  a separate word (write `--sort=-key`): `git tag -m 'wip: -f' v1`. That
+  includes words after the `)` that closes a `$(…)`:
+  `make TAG=$(git branch --show-current) -f build.mk`. `git rev-parse
+  --abbrev-ref HEAD` is allowed there;
+- quoted text in which `>|` stands before `/`, `~` or `..`, which reads like a
+  redirect: `sed -i 's|<ROOT>|/app|' index.html` (use another delimiter);
+- a here-document or `python3 -c` text with `rm`, `mv`, `chmod` or `chown` and
+  a later `'.'.join(…)`, which without its quotes reads like a parent path;
+- any command that assigns a `GIT_CONFIG*` variable other than
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`. A bare
+  mention of such a name, as in `grep GIT_CONFIG_GLOBAL README.md`, is
+  allowed.

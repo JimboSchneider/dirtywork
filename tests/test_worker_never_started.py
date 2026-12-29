@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import shutil
+import subprocess
 
 import pytest
 
@@ -266,7 +267,7 @@ def test_with_the_worktree_gone_the_volume_is_kept_and_can_be_looked_into(
     rc, out = _clean(capsys)
     assert rc == 1 and _volume_rms(fake) == [] and run_dir.exists()
     assert f"{_copy_of('old')}. The worktree is gone" in out
-    assert "docker run --rm -v dw-slug1-work:/work:ro" in out
+    assert "docker volume inspect dw-slug1-work && docker run --rm -v dw-slug1-work:/work:ro" in out
     assert "resume run" not in out and "may be removed" not in out
 
 
@@ -330,7 +331,7 @@ def _branch(tmp_path, repo, monkeypatch, case):
     elif case == "not-a-repo":
         data["repo"] = str(run_dir)
     elif case == "no-list":
-        monkeypatch.setattr(runs, "_worktree_branches", lambda repo: None)
+        monkeypatch.setattr(runs, "_worktree_branches", lambda repo: (None, ""))
     return data, fate
 
 
@@ -452,3 +453,25 @@ def test_a_run_whose_files_cannot_be_read_is_skipped_and_kept(tmp_path, repo, mo
 ])
 def test_the_two_ways_on_read_as_a_sentence(then, sentence):
     assert sentence in occupied_ways_on("s", "v", then)
+
+
+@pytest.mark.parametrize("failure, why", [
+    (subprocess.CompletedProcess([], 128, "", "fatal: not a git repository\n"),
+     "cannot list worktrees (fatal: not a git repository)"),
+    (OSError("no git here"), "cannot list worktrees (no git here)"),
+    (subprocess.CompletedProcess([], 1, "", ""), "cannot list worktrees"),
+])
+def test_a_clean_says_why_git_cannot_list_the_worktrees(tmp_path, repo, monkeypatch, failure, why):
+    data, fate = _branch(tmp_path, repo, monkeypatch, "gone")
+    real_run = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        if "worktree" not in argv:
+            return real_run(argv, *args, **kwargs)
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(runs.subprocess, "run", run)
+    assert runs._branch_fate(data, fate) == ("leave", why)
+    assert runs._worktree_checked_out_branch(data["repo"], data["worktree"]) is None

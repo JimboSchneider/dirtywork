@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dirtywork import rundir, runs, workspace
+from dirtywork import resume, rundir, runs, workspace
 from dirtywork.sandbox import RunArtifacts, docker_args, export
 from tests.test_runs import FakeCaptured, _docker_run_json, _empty_worktree, _export_args, repo  # noqa: F401
 
@@ -180,3 +180,17 @@ def test_unreadable_index_warns_and_still_returns_0_and_removes_the_volume(tmp_p
     assert (f"warning: the work is exported into {wt}, but its git index could not be read: boom; "
             f"run: git -C {wt} read-tree HEAD") in capsys.readouterr().err
     assert ("volume", "dw-slug1-work") in cleaned
+
+
+def test_both_read_tree_texts_use_the_one_command(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _env(tmp_path, repo, monkeypatch)
+
+    def failing(w):
+        raise workspace.WorkspaceError("boom")
+
+    monkeypatch.setattr(runs.workspace, "host_read_tree", failing)
+    monkeypatch.setattr(runs.workspace, "read_tree_command", lambda w: f"SHARED {w}")
+    monkeypatch.setattr(resume, "read_tree_command", lambda w: f"SHARED {w}")
+    assert runs.cmd_export(_export_args("slug1", keep_volume=True)) == 0
+    assert f"boom; run: SHARED {wt}\n" in capsys.readouterr().err
+    assert f"run: SHARED {wt}." in resume.finish_by_hand_note(wt, "slug1", None)

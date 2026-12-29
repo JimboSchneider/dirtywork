@@ -60,6 +60,8 @@ def test_export_run_happy_path(tmp_path, empty_worktree):
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/bin/sh", "-c", EXPORT_GIT_ENTRIES_SCRIPT], _ok(b""))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "write-tree"],
                 _ok(b"treehash1234\n"))
+    fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "ls-files", "-s", "-z"],
+                _ok(b"100644 " + b"b" * 40 + b" 0\thello.txt\0"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "diff", "--stat",
                  "deadbeef" * 5, "treehash1234"],
                 _ok(b" 1 file changed, 1 insertion(+)\n"))
@@ -461,6 +463,8 @@ def test_export_run_reports_files_changed(tmp_path, empty_worktree):
                 _ok(b"src/b.ts\nsrc/a.ts\nsrc/b.ts\n"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "write-tree"],
                 _ok(b"treehash1234\n"))
+    fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "ls-files", "-s", "-z"],
+                _ok(b"100644 " + b"b" * 40 + b" 0\tsrc/a.ts\0"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "diff", "--stat",
                  "deadbeef" * 5, "treehash1234"],
                 _ok(b" 2 files changed\n"))
@@ -508,6 +512,8 @@ def test_export_run_never_execs_a_sweep_the_export_volume_is_readonly(tmp_path, 
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/bin/sh", "-c", EXPORT_GIT_ENTRIES_SCRIPT], _ok(b""))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "write-tree"],
                 _ok(b"treehash1234\n"))
+    fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "ls-files", "-s", "-z"],
+                _ok(b"100644 " + b"b" * 40 + b" 0\thello.txt\0"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export", "/usr/bin/git", "diff", "--stat",
                  "deadbeef" * 5, "treehash1234"], _ok(b" 1 file changed\n"))
     fake.script_popen_stdout(
@@ -704,7 +710,7 @@ def test_export_run_no_nested_repos(tmp_path, empty_worktree):
     fake.script(["exec", "-w", "/work", "dw-abc123-export",
                  "/usr/bin/git", "write-tree"], _ok(b"treehash123\n"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export",
-                 "/usr/bin/git", "ls-files", "-s", "-z"], _ok(b""))
+                 "/usr/bin/git", "ls-files", "-s", "-z"], _ok(b"100644 " + b"b" * 40 + b" 0\thello.txt\0"))
     fake.script(["exec", "-w", "/work", "dw-abc123-export",
                  "/usr/bin/git", "ls-tree", "-r", "-z", "deadbeef" * 5], _ok(b""))
     fake.script(["exec", "-w", "/work", "dw-abc123-export",
@@ -817,7 +823,7 @@ def test_export_run_ls_files_gitlink_masked(tmp_path, empty_worktree):
          "/usr/bin/git", "diff", "deadbeef" * 5, "treehash123"], b"")
     fake.script_popen_stdout(
         ["docker", "exec", "-w", "/work", "dw-abc123-export",
-         "/usr/bin/git", "archive", "--format=tar", "treehash123"], _make_tar([]))
+         "/usr/bin/git", "archive", "--format=tar", "treehash123"], _make_tar([{"name": "README.md", "content": b"r"}]))
 
     run_dir = tmp_path / "rundir"
     run_dir.mkdir()

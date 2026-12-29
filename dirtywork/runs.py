@@ -42,6 +42,8 @@ SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
+from .termtext import (CONTROL_CHARS as _CONTROL_CHARS, safe_line as _safe_line, safe_text as _safe_text,
+                       tell as _tell)
 
 
 class RunsError(Exception):
@@ -190,7 +192,7 @@ def cmd_list(args) -> int:
     if not rows:
         print("no runs found")
         return 0
-    print(format_table(LIST_COLUMNS, rows))
+    print(format_table(LIST_COLUMNS, [{c: _safe_line(str(r.get(c, ""))) for c in LIST_COLUMNS} for r in rows]))
     return 0
 
 
@@ -287,6 +289,17 @@ def _tool_result_outcome(result_text, tool=None) -> str:
     return "ok"
 
 
+# The events that say a tool call was refused: the old guardrail's and the Worker Action Firewall's.
+REFUSAL_EVENTS = ("guardrail_block", "firewall_denial")
+
+
+def _refusal_why(event: dict) -> str:
+    """Why a refusal event's call was refused."""
+    if event.get("event") == "guardrail_block":
+        return str(event.get("reason", ""))
+    return f"{event.get('reason_code', '')} ({event.get('reason_class', '')})"
+
+
 def _timeline_line(event: dict) -> str:
     ts = event.get("ts", "")
     name = str(event.get("event", ""))
@@ -304,8 +317,8 @@ def _timeline_line(event: dict) -> str:
         return f"{ts}  {name:<15} " + (f"tools: {tools}" if tools else "text reply") + sent_as
     if name == "nudge":
         return f"{ts}  {name:<15} kind={event.get('kind', '')} turn={event.get('turn', '')}"
-    if name == "guardrail_block":
-        return f"{ts}  {name:<15} {event.get('tool', '')}: {str(event.get('reason', ''))[:120]}"
+    if name in REFUSAL_EVENTS:
+        return f"{ts}  {name:<15} {event.get('tool', '')}: {_refusal_why(event)[:120]}"
     if name == "sandbox_reset":
         reason = str(event.get('reason', ''))
         strays = event.get("strays") or []
@@ -406,9 +419,10 @@ def _md_event_lines(event: dict) -> list:
         return lines
     if name == "nudge":
         return [f"> **nudge** `{event.get('kind', '')}` (turn {event.get('turn', '')})", ""]
-    if name == "guardrail_block":
-        return [f"> **guardrail_block** `{event.get('tool', '')}`: "
-                f"{_md_inline(event.get('reason', ''), MD_ARGS_CHARS)}", ""]
+    if name in REFUSAL_EVENTS:
+        # _md_code: the tool name is the model's own text and may hold a backtick or a line break
+        return [f"> **{name}** {_md_code(event.get('tool', ''), MD_ARGS_CHARS)}: "
+                f"{_md_inline(_refusal_why(event), MD_ARGS_CHARS)}", ""]
     if name == "sandbox_reset":
         reason = _md_inline(event.get('reason', ''), MD_ARGS_CHARS)
         strays = event.get("strays") or []
@@ -606,7 +620,7 @@ def render_markdown(slug: str, data: dict, events: list, *, diff=None, error=Non
         # not be wrapped in a ```diff fence like a real patch would be.
         lines += ["## Diff", ""]
         lines += [diff, ""] if diff == NO_PATCH_NOTE else _md_block(diff, "diff")
-    return "\n".join(lines).rstrip() + "\n"
+    return _safe_text("\n".join(lines).rstrip() + "\n")
 
 
 NO_PATCH_NOTE = "no diff.patch for this run (host mode, or the export never ran)"
@@ -616,7 +630,7 @@ def cmd_show(args) -> int:
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     # `getattr`, not `args.x`: existing callers build a Namespace with
@@ -635,7 +649,7 @@ def cmd_show(args) -> int:
         events, read_error = read_transcript_events(transcript_path)
         diff_text = None
         if want_diff:
-            diff_text = (patch_path.read_text(encoding="utf-8", errors="replace")
+            diff_text = (patch_path.read_bytes().decode("utf-8", errors="replace")
                          if patch_path.is_file() else NO_PATCH_NOTE)
         document = render_markdown(args.slug, data, events, diff=diff_text, error=read_error)
         if out:
@@ -650,22 +664,22 @@ def cmd_show(args) -> int:
         return 0
 
     for key in SHOW_FIELDS:
-        print(f"{key}: {_summary_value(key, data)}")
+        print(_safe_line(f"{key}: {_summary_value(key, data)}"))
     print()
-    print(json.dumps(data, indent=2, sort_keys=True))
+    print(_safe_text(json.dumps(data, indent=2, sort_keys=True)))
 
     if transcript_path.is_file():
         print("\ntimeline:")
         events, read_error = read_transcript_events(transcript_path)
         if read_error:
-            print(f"  (cannot read transcript: {read_error})")
+            print(_safe_text(f"  (cannot read transcript: {read_error})"))
         for event in events:
-            print(_timeline_line(event))
+            print(_safe_line(_timeline_line(event)))
 
     if want_diff:
         if patch_path.is_file():
             print("\ndiff:")
-            print(patch_path.read_text(encoding="utf-8", errors="replace"))
+            print(_safe_text(patch_path.read_bytes().decode("utf-8", errors="replace")))
         else:
             print(f"\n{NO_PATCH_NOTE}")
     return 0
@@ -688,32 +702,31 @@ def cmd_export(args) -> int:
     try:
         run_dir, data = _open_run(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     if data.get("sandbox") != "docker":
-        print(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export",
-              file=sys.stderr)
+        _tell(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export")
         return 2
     if data.get("status") == "running" and process_state(data) == "running":
-        print(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
-              f"wait for it to finish before exporting", file=sys.stderr)
+        _tell(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
+              f"wait for it to finish before exporting")
         return 2
 
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(rundir.export_lock(run_dir))
         except rundir.ExportInProgress:
-            print(f"error: {rundir.export_busy_text(args.slug)}", file=sys.stderr)
+            _tell(f"error: {rundir.export_busy_text(args.slug)}")
             return 2
         except OSError as e:
-            print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
+            _tell(f"error: cannot lock run '{args.slug}' for export: {e}")
             return 2
         # run.json may have changed while another export held the lock
         try:
             run_dir, data = _open_run(args.slug)
         except RunsError as e:
-            print(f"error: {e}", file=sys.stderr)
+            _tell(f"error: {e}")
             return 2
         progress: dict = {}
         try:
@@ -724,12 +737,12 @@ def cmd_export(args) -> int:
             if "exported" in progress:
                 worktree, volume = progress["exported"]
                 note = finish_by_hand_note(worktree, args.slug, None if args.keep_volume else volume)
-                print(f"interrupted: {note}", file=sys.stderr)
+                _tell(f"interrupted: {note}")
             else:
                 note = _and_earlier(Path(data.get("worktree", "")), args.slug)
-                print(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
+                _tell(f"interrupted: 'runs export' of '{args.slug}' did not finish. If the worktree is "
                       f"missing the work, run this command again; the docker volume is kept until an "
-                      f"export has finished{note}", file=sys.stderr)
+                      f"export has finished{note}")
             return 130
 
 
@@ -784,20 +797,20 @@ def _export_locked(args, run_dir, data, progress) -> int:
     once the work is in the worktree, for cmd_export's interrupt message."""
     volume = data.get("volume") or ""
     if not volume:
-        print(f"error: run.json for '{args.slug}' records no volume", file=sys.stderr)
+        _tell(f"error: run.json for '{args.slug}' records no volume")
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
         if worker_never_started(run_dir, data):  # before docker is asked or anything is moved
-            print(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}", file=sys.stderr)
+            _tell(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}")
             return 2
         state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
-        print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
+        _tell(f"error: cannot check worktree {worktree}: {e}")
         return 2
     refusal = _export_refusal(data, args.slug, state, later)
     if refusal:
-        print(f"error: {refusal}", file=sys.stderr)
+        _tell(f"error: {refusal}")
         return 2
     aside = None
     if state == "prior":
@@ -809,14 +822,15 @@ def _export_locked(args, run_dir, data, progress) -> int:
     try:
         objects_dir = docker_cli.validate_objects_dir(repo)
     except Exception as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     image = data.get("image") or docker_args.DEFAULT_IMAGE
     try:
         image_ref = docker_cli.resolve_image(image, pinned_digest=docker_args.pin_for(image))
     except Exception as e:
-        print(f"error: cannot resolve image '{image}': {e}", file=sys.stderr)
+        # not _tell: docker's text here can be several lines
+        print(f"error: cannot resolve image '{_safe_line(image)}': {_safe_text(str(e))}", file=sys.stderr)
         return 2
 
     cfg = docker_args.DockerConfig(image=image, max_patch_mb=args.max_patch_mb,
@@ -825,24 +839,22 @@ def _export_locked(args, run_dir, data, progress) -> int:
                                    max_worktree_files=args.max_worktree_files)
     leftover = _remove_leftover_export_container(data["repo"], args.slug)
     if leftover:
-        print(f"removed leftover export container {leftover} from an interrupted export",
-              file=sys.stderr)
+        _tell(f"removed leftover export container {leftover} from an interrupted export")
     uid, gid = _uid_gid()
 
     def _move_back() -> None:
         try:
             export.restore_worktree_content(worktree, aside)
         except OSError as e:
-            print(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}",
-                  file=sys.stderr)
+            _tell(f"warning: the worktree's earlier content could not be moved back from {aside}: {e}")
 
     if aside is not None:
         try:
             export.stash_worktree_content(worktree, aside)
         except OSError as e:
             left = f". Part of that content is still in {aside}" if aside.exists() else ""
-            print(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
-                  f"exported and docker volume {volume} is kept{left}", file=sys.stderr)
+            _tell(f"error: the worktree's earlier content could not be moved aside: {e}. Nothing was "
+                  f"exported and docker volume {volume} is kept{left}")
             return 2
     try:
         artifacts = export.export_run(
@@ -876,38 +888,37 @@ def _export_locked(args, run_dir, data, progress) -> int:
     try:
         rundir.update_run_json(run_dir, merge_export)
     except (OSError, ValueError) as e:
-        print(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
-              f"{earlier_content_note(worktree, args.slug)}", file=sys.stderr)
+        _tell(f"error: cannot update run metadata: {e}; docker volume {volume} is kept."
+              f"{earlier_content_note(worktree, args.slug)}")
         return 2
 
     if artifacts.export_status != "ok":
-        print(f"error: export failed: {artifacts.export_status}\n"
-              f"the volume was kept, so this command can be retried after raising a limit"
-              f"{_and_earlier(worktree, args.slug)}",
-              file=sys.stderr)
+        _tell(f"error: export failed: {artifacts.export_status}")
+        _tell(f"the volume was kept, so this command can be retried after raising a limit"
+              f"{_and_earlier(worktree, args.slug)}")
         return 1
     try:
         workspace.host_read_tree(worktree)
     except WorkspaceError as e:
-        print(f"warning: the work is exported into {worktree}, but its git index could not be "
-              f"read: {e}; run: git -C {worktree} read-tree HEAD", file=sys.stderr)
+        _tell(f"warning: the work is exported into {worktree}, but its git index could not be "
+              f"read: {e}; run: {workspace.read_tree_command(worktree)}")
     if not args.keep_volume:
         # export_run never removes the volume; the work is on the host and run.json
         # says so, so the volume goes last (labels are checked, as in `runs clean`).
         volume_log: list = []
         _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
         if any(kind == "skip-volume" for kind, _ in volume_log):
-            print(f"warning: the work is exported, but docker volume {volume} could not be "
-                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}",
-                  file=sys.stderr)
+            _tell(f"warning: the work is exported, but docker volume {volume} could not be "
+                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}")
     kept = stash_dir_for(worktree, args.slug)
     if kept.exists():
-        print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
-              f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
-              f"it is there, and `runs clean` can delete it")
-    print(f"exported '{args.slug}' into {worktree}")
+        print(_safe_line(
+            f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
+            f"place you keep, outside {worktree.parent}: resume, snapshot and --branch-from refuse while "
+            f"it is there, and `runs clean` can delete it"))
+    print(_safe_line(f"exported '{args.slug}' into {worktree}"))
     if artifacts.diff_stat:
-        print(artifacts.diff_stat)
+        print(_safe_text(artifacts.diff_stat))
     return 0
 
 
@@ -919,7 +930,7 @@ def cmd_review_start(args) -> int:
         updated = rundir.update_run_json(
             run_dir, lambda current: start_review(current, now, run_dir=run_dir))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"review timer started for '{args.slug}' at {updated['review_started_at']}")
     return 0
@@ -934,7 +945,7 @@ def cmd_verdict(args) -> int:
             run_dir, lambda current: record_verdict(
                 current, args.verdict, args.note, args.review_seconds, now, run_dir=run_dir))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"recorded verdict '{args.verdict}' for '{args.slug}'")
     return 0
@@ -946,7 +957,7 @@ def cmd_note(args) -> int:
         run_dir, data = _open_run(args.slug)
         rundir.update_run_json(run_dir, lambda current: record_note(current, args.text))
     except (RunsError, OSError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     print(f"recorded note for '{args.slug}'")
     return 0
@@ -975,18 +986,18 @@ def cmd_snapshot(args) -> int:
     try:
         run_dir = _existing_run_dir(args.slug)
     except RunsError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     try:
         data = load_prior_run(run_dir)
     except ResumeError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
 
     try:
         preflight_run_worktree(data, action="snapshot")
     except ResumeError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     # load_prior_run already required "branch" to be a str (_REQUIRED_STR_KEYS);
     # only the empty-string case still needs a check here.
@@ -1001,14 +1012,14 @@ def cmd_snapshot(args) -> int:
         sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {args.slug}",
                                 report=report)
     except WorkspaceError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _tell(f"error: {e}")
         return 2
     line = f"snapshot {sha} on {branch}" if sha else "nothing to snapshot"
     skipped = report.get("skipped", 0)
     if skipped:
         noun = "entry" if skipped == 1 else "entries"
         line += f" ({skipped} non-regular {noun} skipped)"
-    print(line)
+    print(_safe_line(line))
     return 0
 
 
@@ -1181,16 +1192,16 @@ def _commits_beyond_base(repo: str, base_commit, branch):
         return None
 
 
-def _worktree_branches(repo: str) -> dict | None:
-    """{resolved worktree path: short branch name} from `git worktree list --porcelain`, without
-    detached worktrees; None when git cannot be asked."""
+def _worktree_branches(repo: str) -> tuple[dict | None, str]:
+    """({resolved worktree path: short branch name}, "") from `git worktree list --porcelain`, without
+    detached worktrees; (None, what git or the system said) when git cannot be asked."""
     try:
         cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
                             capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e)
     if cp.returncode != 0:
-        return None
+        return None, cp.stderr.strip()
     branches, current = {}, None
     for line in cp.stdout.splitlines():
         if line.startswith("worktree "):
@@ -1200,7 +1211,7 @@ def _worktree_branches(repo: str) -> dict | None:
                 current = None
         elif line.startswith("branch refs/heads/") and current:
             branches[current] = line[len("branch refs/heads/"):]
-    return branches
+    return branches, ""
 
 
 def _worktree_checked_out_branch(repo: str, worktree):
@@ -1212,7 +1223,7 @@ def _worktree_checked_out_branch(repo: str, worktree):
         target = str(Path(worktree).resolve())
     except OSError:
         return None
-    return (_worktree_branches(repo) or {}).get(target)
+    return (_worktree_branches(repo)[0] or {}).get(target)
 
 
 def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
@@ -1237,9 +1248,9 @@ def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
     # the worktree is already gone: only dirtywork's own branch, checked out nowhere else
     if not str(branch).startswith("dirtywork/"):
         return "leave", "not a dirtywork/* branch -- left alone"
-    branches = _worktree_branches(repo)
+    branches, said = _worktree_branches(repo)
     if branches is None:
-        return "leave", "cannot list worktrees"
+        return "leave", "cannot list worktrees" + (f" ({said})" if said else "")
     own = str(Path(worktree).resolve())
     if any(name == branch for path, name in branches.items() if path != own):
         return "leave", "still checked out in a worktree"
@@ -1500,7 +1511,8 @@ def _keep_volume_why(slug: str, data: dict) -> str:
                 f"not empty. {occupied_ways_on(slug, data['volume'])}")
     if state == "missing":
         no_export = "" if never_started else f", so 'dirtywork runs export {slug}' has nothing to export into"
-        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with "
+                f"'docker volume inspect {data['volume']} && docker run --rm -v {data['volume']}:/work:ro "
                 f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
     if state == "later-run":
         return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
@@ -1522,7 +1534,7 @@ def cmd_end(args) -> int:
     try:
         slugs = _chosen_slugs(args)
     except OSError as e:
-        print(f"error: cannot list the runs: {e}", file=sys.stderr)
+        _tell(f"error: cannot list the runs: {e}")
         return 2
     for slug in slugs:
         try:
@@ -1536,24 +1548,24 @@ def cmd_end(args) -> int:
             if args.all and isinstance(e, NotRunning):
                 continue                # it ended between the look and the write: nothing to close
             if args.all and isinstance(e, StillRunning):
-                print(f"skip: '{slug}': {e}")
+                print(_safe_line(f"skip: '{slug}': {e}"))
                 said = True
                 continue
-            print(f"error: cannot end '{slug}': {e}", file=sys.stderr)
+            _tell(f"error: cannot end '{slug}': {e}")
             failed = True
             continue
         said = True
-        print(f"ended '{slug}' as {data['status']}")
+        print(_safe_line(f"ended '{slug}' as {data['status']}"))
         try:
             if busy:
-                print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
-                      f"volume or the worktree")
+                print(_safe_line(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with "
+                                 f"the volume or the worktree"))
             elif no_finished_export(data):
-                print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
-                      f"{_keep_volume_why(slug, data)}")
+                print(_safe_line(f"note: '{slug}': if docker volume {data['volume']} still exists: "
+                                 f"{_keep_volume_why(slug, data)}"))
         except (OSError, TypeError) as e:   # a field with a wrong type, a folder that cannot be read
-            print(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
-                  f"be worked out; it may hold work: {e}", file=sys.stderr)
+            _tell(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
+                  f"be worked out; it may hold work: {e}")
             failed = True
     if args.all and not said and not failed:
         print("no run to end")
@@ -1577,7 +1589,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
             log, done = _clean_locked(slug, force=force)
     except rundir.ExportInProgress:
         return [("skip", rundir.export_busy_text(slug))]
-    except OSError as e:
+    except (OSError, TypeError) as e:    # TypeError: a run.json field with a wrong type
         return [("skip", f"'{slug}': cannot clean: {e}")]
     if done:  # after the lock: Windows cannot delete the lock file while it is open
         _clean_run_dir(run_dir, keep_transcript, log)
@@ -1631,7 +1643,7 @@ def cmd_clean(args) -> int:
     for slug in _chosen_slugs(args):
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
                                          force=args.force):
-            print(f"{action}: {detail}")
+            print(_safe_line(f"{action}: {detail}"))
             if action.startswith("skip"):
                 any_skipped = True
     return 1 if any_skipped else 0

@@ -187,7 +187,7 @@ def _evaluate_path_kind(action: CanonicalAction, context: PolicyContext) -> Verd
 
 
 def _evaluate_bash(action: CanonicalAction, context: PolicyContext) -> Verdict:
-    """The eight-rule shell denylist (spec §5, §6 step 4). A match adds the
+    """The nine-rule shell denylist (spec §5, §6 step 4). A match adds the
     rule's capability to the action's evidence; no match ALLOWs unchanged."""
     match = analyze_command(action.args.command, mode=context.mode, worktree_roots=context.worktree_roots)
     if match is None:

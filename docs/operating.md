@@ -9,7 +9,10 @@ Day-to-day usage once dirtywork is installed: running a task, reviewing and resu
 > See [Security & trust](security.md#security--trust) — docker mode does not protect
 > repository-history confidentiality.
 
-- **Watch a run:** `tail -f` the transcript path printed on stderr.
+- **Watch a run:** `tail -f` the transcript path printed on stderr. Control
+  characters and the characters that reorder or hide text are written there
+  as JSON escapes (`\uNNNN`, or a short form such as `\t`), so they are not
+  sent to your terminal.
 - **Review a run:** `git -C <worktree> diff`, read the transcript, run the
   repo's tests — then commit the branch or discard it. (The worktree is
   only populated after the run ends, once the export step completes.)
@@ -429,7 +432,10 @@ of whether the run is still going:
   worktree still exists, and container/volume state. A run whose `run.json` says
   `running` but whose host process is gone shows `running` with `inactive`. One
   whose transcript holds a complete end shows that end status. `run.json` is
-  never rewritten.
+  never rewritten. As of 0.15 control characters and the characters that
+  reorder or hide text in any value are printed as `\xNN` or `\uNNNN`
+  escapes, and a line break inside a value is shown as `\n`, so a run stays
+  on one table row.
 - `dirtywork runs end <slug>` or `dirtywork runs end --all` — closes a run that
   is recorded as `running` although its process is gone, after a hard kill or a
   power cut for example. It deletes nothing: the worktree, the container, the
@@ -451,13 +457,17 @@ of whether the run is still going:
   run as a Markdown report instead (header block whose `task` field is a
   one-line preview, a `## Task` section with the full task text, one
   `### Turn N` section per assistant turn, collapsible `<details>` tool
-  results, blockquote callouts for nudges/guardrail blocks/sandbox resets/stray kills,
+  results, blockquote callouts for nudges/refused calls/sandbox resets/stray kills,
   the harness text a tool result carried to the model (1.0: a fenced
   "harness → model" block), `(sent as: [empty reply])` on a turn the harness
   had to pad, a `## Result` section, and with `--diff` the patch in a fenced
   block) —
   paste-ready for a PR or an issue; `--out FILE` writes it to a file instead
-  of stdout.
+  of stdout. As of 0.15 every view prints control characters and the
+  characters that reorder or hide text as `\xNN` or `\uNNNN` escapes, and
+  a summary line or timeline line keeps a line break inside a value on one
+  line as `\n`; newline and tab are kept. The Markdown file written by
+  `--out` is escaped the same way.
 - `dirtywork runs export <slug> [--max-worktree-mb 2048] [--max-worktree-files 200000] [--max-patch-mb 10] [--keep-volume]` —
   re-runs the docker export into the worktree for a run whose volume still
   exists (after `export_failed`, or a crash before the export ran); refuses
@@ -543,8 +553,10 @@ of whether the run is still going:
     With the worktree gone it says how to read the
     volume by hand, as below. Otherwise, where `runs export` would accept the worktree, it says to run
     `dirtywork runs export <slug>` first. Where the worktree is gone, it says
-    so; the volume can then be read by hand (`docker run --rm -v
-    dw-<slug>-work:/work:ro <image> ls -la /work`). Where `runs export` would refuse for
+    so; the volume can then be read by hand (`docker volume inspect
+    dw-<slug>-work && docker run --rm -v dw-<slug>-work:/work:ro <image>
+    ls -la /work`; without the first part, Docker would create a volume that is
+    not there). Where `runs export` would refuse for
     another reason (a later run came into the worktree, say), it says so. For a
     first run with files in its worktree and no later run there, it gives the
     same two ways on as `resume` does. The worktree, branch and run directory are kept as
@@ -571,7 +583,12 @@ of whether the run is still going:
   - never deletes a branch unless it's still the one actually checked out
     in the worktree (protects against deleting the wrong branch if you
     checked out something else there by hand). A branch that no longer
-    exists gets an `absent-branch:` line and is not a refusal.
+    exists gets an `absent-branch:` line and is not a refusal. As of 0.15 a
+    run whose worktree and branch are both gone is therefore cleaned
+    completely, and its run directory goes too. 0.14 always kept that
+    directory, so the first `runs clean --all` after an upgrade can remove
+    many old records, with their verdicts and patches, from the dashboard. Use
+    `--keep-transcript` to keep `run.json` and `transcript.jsonl`.
   - a run whose worktree was taken over by a later `resume`
     (`resumed_by` set) keeps its worktree and branch — they belong to the
     newest run in the chain; clean that run instead.
@@ -617,7 +634,10 @@ of whether the run is still going:
   missing worktree, a worktree that is not a linked worktree of the run's repo,
   a worktree with a pre-resume stash beside it, and one the export never
   populated. Mostly you will not call it by hand: `--branch-from @<slug>` calls
-  it for you.
+  it for you. `--branch-from` takes a git ref or `@<slug>`; as of 0.15 a
+  value that starts with `-` is refused before git starts (exit 2, `error:
+  --branch-from must not start with '-': '<value>'`), and the worktree
+  command ends git's options before the ref.
 
 ## Sizing the context window
 
@@ -773,6 +793,17 @@ are not part of the installed package.
   key. Set `OPENAI_API_KEY`; the default provider sends it as a Bearer token
   on every request when it is set, and sends no `Authorization` header when
   it is not.
+- **exit 2, "HTTP 302 redirect from ... refused; set --base-url to the final
+  address"** (also 301, 303, 307, 308) — as of 0.15 the model client refuses
+  every HTTP redirect, so it never re-sends the API key to a redirect target.
+  The message names the scheme, host and port of the target. Set `--base-url`
+  to that final address if you trust it. If a redirect appears in the middle
+  of a run, the run ends with status `model_error` and the same text.
+- **a bash result "BLOCKED: more than 64 options before a git subcommand is
+  not allowed"** — as of 0.15 both modes refuse a git command with more than
+  64 options before its subcommand. Run it with fewer options. The transcript
+  records it like a `git push` refusal (capability and reason code
+  `repo_publish`).
 - **status `max_turns` / `timeout`** — the worktree is kept; read the
   transcript to see where it stalled, salvage what's useful, or re-run with
   higher limits.
@@ -822,7 +853,11 @@ are not part of the installed package.
   kept when set in your shell, else defaulted to `~/.volta`-style directories
   that exist) so `node`/`cargo` shims do not re-download toolchains into the
   worktree; if a tool still cannot be found, install it system-wide or in the
-  project's virtualenv rather than with `pip install --user` from inside a run.
+  project's virtualenv rather than with `pip install --user` from inside a run
+  (as of 0.15 `PYTHONNOUSERSITE` is set, so Python does not load the user site
+  under the worktree `HOME`). For the same reason a plain `pip install` outside
+  a virtualenv can now end in `Permission denied` where pip used to fall back
+  to a user install; pip's hint to add `--user` does not help there.
 - **status `context_exhausted`** — the task needed more context than the
   model's window; split the task or use the larger-context model.
 - **status `budget_exceeded`** — the worktree grew past
@@ -885,8 +920,8 @@ are not part of the installed package.
   --max-worktree-mb <n> --max-worktree-files <n>` after raising the limit
   that tripped it (see [Inspecting, cleaning up and re-exporting
   runs](#inspecting-cleaning-up-and-re-exporting-runs)). To salvage the
-  tree by hand instead, inspect the volume directly (`docker run --rm -v
-  dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
+  tree by hand instead, inspect the volume directly (`docker volume
+  inspect dw-<slug>-work && docker run --rm -v dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
   dw-<slug>-work` once you're done. If Docker says that the volume is in use,
   first remove the leftover containers with
   `docker rm -f dw-<slug> dw-<slug>-export`.
