@@ -59,6 +59,15 @@ def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
             f"{volume_in_use_note(slug)}")
 
 
+def volume_left_note(slug: str, volume: str, worktree: Path | None) -> str:
+    """The run has ended, but its volume was not seen to go. `worktree` holds the exported work;
+    None when the sandbox never started, so there is no work."""
+    head = (f"the run is finished and its work is in {worktree}" if worktree
+            else "the worker never started")
+    return (f"{head}, but docker volume {volume} may still exist. Remove it with: docker volume rm {volume}. "
+            f"{volume_in_use_note(slug)}.")
+
+
 def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     """What is left to do when the work is in the worktree but the last steps did not finish.
     `volume` is None when the volume is meant to stay."""

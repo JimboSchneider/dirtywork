@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+from .. import cancel
 from ..budget import BudgetExceeded
 from ..firewall.paths import is_git_component
 from ..guardrails import check_bash_command
@@ -47,7 +48,8 @@ from .watchdog import Watchdog
 
 from . import export
 from ..workspace import host_read_tree
-from ..resume import earlier_content_note, finish_by_hand_note, stash_dir_for, worker_never_started
+from ..resume import (earlier_content_note, finish_by_hand_note, stash_dir_for, volume_left_note,
+                      worker_never_started)
 from . import strays
 from .strays import sandbox_reset_text, stray_kill_text, parse_tether_pid
 
@@ -239,11 +241,12 @@ class DockerSandbox:
         # The volume may hold work that is not safely on the host; stop() keeps
         # it. __main__ sets this once the run has started (a sandbox that never
         # came up holds no work) and finalize() sets it again; only
-        # _finish_export clears it. stop() (via _stop_volume) is the only place
+        # _finish_export clears it. stop() (via _remove_volume) is the only place
         # a run's volume is removed; export_run never removes it.
         self.export_pending = False
         self._finalized = None  # the RunArtifacts of a fully successful finalize()
         self._exported = None  # (artifacts, aside) of an export that came back ok
+        self._volume_gone = False  # docker removed the volume, or said that there is none
         self._reset_this_call = False  # Track if reset happened in current bash call
         self._shutting_down = False
         # Lock order: _reap_lock -> _reset_lock -> _notices_lock
@@ -412,9 +415,20 @@ class DockerSandbox:
         if self._tether is not None:
             lifecycle.close_tether(self._tether)
 
-    def _stop_volume(self) -> None:
-        if self.volume is None:
+    def _remove_volume(self) -> None:
+        if self.volume is None or self.export_pending or self.cfg.keep_volume:
             return
+        try:
+            removed = self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
+        except docker_cli.DockerError:
+            return
+        self._volume_gone = removed.returncode == 0 or bool(
+            docker_cli.DOCKER_ABSENT_RE.search(removed.output.decode("utf-8", "replace")))
+
+    def _volume_note(self) -> str | None:
+        """What to tell the user about the volume once stop() is over; None when there is nothing to say."""
+        if self.volume is None or self._volume_gone:
+            return None
         if self.export_pending:
             if self._exported is None:
                 if worker_never_started(self.run_dir, {"volume": self.volume}):  # runs export refuses it
@@ -426,21 +440,31 @@ class DockerSandbox:
             else:
                 unwanted = None if self.cfg.keep_volume else self.volume
                 why = finish_by_hand_note(self._worktree, self._slug, unwanted)
-            print(f"docker volume {self.volume} kept: {why}", file=sys.stderr)
-            return
+            return f"docker volume {self.volume} kept: {why}"
         if self.cfg.keep_volume:
-            return
-        try:
-            self._run(["volume", "rm", self.volume], timeout=docker_cli.T_QUERY)
-        except docker_cli.DockerError:
-            pass
+            return None
+        return volume_left_note(self._slug, self.volume, self._worktree if self._exported else None)
 
     def stop(self) -> None:
+        """Remove the container, and the volume unless it is to stay. The first
+        Ctrl-C stops this and goes no further; a second one (RunCancelled)
+        does. Either way the user is told about a volume that may be left."""
         if self._stopped:
             return
         self._stopped = True
-        self._stop_container()
-        self._stop_volume()
+        try:
+            cancel.release_second_interrupt()   # in here, so that two that came before still get the line
+            with cancel.first_interrupt_raises():
+                self._stop_container()
+                self._remove_volume()
+        except cancel.RunCancelled:
+            raise
+        except KeyboardInterrupt:
+            pass
+        finally:
+            note = self._volume_note()
+            if note:
+                print(note, file=sys.stderr)
 
     def finalize(self) -> export.RunArtifacts:
         """Spec §2 steps 10-11: stop the worker container (but NOT the
