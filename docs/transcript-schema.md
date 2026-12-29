@@ -290,7 +290,7 @@ run-level fields that are known even when the agent loop never started).
 | `timeout` | ✓ | ✓ | `--timeout` wall clock reached |
 | `context_exhausted` | ✓ | ✓ | history could not be trimmed under the char budget |
 | `model_error` | ✓ | ✓ | repeated malformed replies/tool calls, an unreadable response body, or any exception the CLI caught |
-| `interrupted` | ✓ | ✓ | an interrupt (Ctrl-C, SIGTERM or SIGHUP) during the sandbox start or the loop, once `run.json` exists; a SIGTERM or SIGHUP that arrives while the run is ending does not change its status. `runs export` also records it for a run that was left `running` and whose transcript records no end |
+| `interrupted` | ✓ | ✓ | an interrupt (Ctrl-C, SIGTERM or SIGHUP) during the sandbox start or the loop, once `run.json` exists; a Ctrl-C, SIGTERM or SIGHUP that arrives while the run is ending does not change its status. `runs export` also records it for a run that was left `running` and whose transcript records no end, and `dirtywork runs end` for such a run whose process is gone |
 | `stalled` | | ✓ | `--stall-turns` consecutive turns with no progress (no new tool call, no successful write, no new command output) |
 | `stuck` | | ✓ | 0.8: the same **failing** bash command ran `--stuck-repeats` times in a row (fingerprint as the stall detector's: timings/shas stripped); edits in between do not reset the streak, a passing run does |
 | `verify_failed` | | ✓ | 0.8: the worker declared itself done, but the `--verify` command exited non-zero on its last allowed round |
@@ -323,7 +323,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | Field | Written | Notes |
 |---|---|---|
 | `schema_version` | start | `2` |
-| `status` | start, end, export | `"running"` at start, then the terminal status; `dirtywork runs export` sets it for a run left `running` and changes a status that was about the export |
+| `status` | start, end, export | `"running"` at start, then the terminal status; `dirtywork runs export` sets it for a run left `running` and changes a status that was about the export; `dirtywork runs end` writes it for a run whose process is gone |
 | `slug` | start | run slug; the run directory's name |
 | `repo` | start | absolute path |
 | `worktree` | start | absolute path |
@@ -353,11 +353,11 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `host_pid` | start | the CLI's pid; `resume` uses it to refuse a run still in progress |
 | `started` | start | UTC ISO-8601 |
 | `sandbox` | start | `"docker"` \| `"none"` |
-| `ended` | end | UTC ISO-8601 |
+| `ended` | end | UTC ISO-8601. Written before the container and volume are removed. From `dirtywork runs end` it is the time of the last transcript entry, and absent when there is none |
 | `exported_at` | export | UTC ISO-8601, set by `dirtywork runs export` when it succeeds; absent otherwise |
 | `turns` | end | |
 | `diff_stat` | end, export | rewritten by `dirtywork runs export` when it succeeds |
-| `export_status` | end, export | `"ok"` \| `"export_failed: …"` \| `"n/a"`; rewritten by `dirtywork runs export` |
+| `export_status` | end, export | `"ok"` \| `"export_failed: …"` \| `"n/a"`; rewritten by `dirtywork runs export`; `dirtywork runs end` copies it from a recorded `run_end` when `run.json` has none |
 | `patch_path` | end, export | rewritten by `dirtywork runs export` |
 | `worktree_bytes` | end (docker), or export | sampled worktree size from `budget.measure_worktree`; absent in host mode until an export is run |
 | `worktree_files` | end (docker), or export | sampled worktree entry count; absent in host mode until an export is run |

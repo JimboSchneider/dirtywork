@@ -1,0 +1,13 @@
+ts,free_gb,inactive_gb,lms_models_loaded,lms_status
+2026-12-29T03:39:33Z,3.47,11.49,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:39:38Z,3.74,11.52,1,";IDENTIFIER              MODEL                   STATUS        SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen"
+2026-12-29T03:39:44Z,3.91,11.51,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:39:49Z,4.20,11.58,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:39:54Z,4.17,11.55,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:39:59Z,4.18,11.55,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:04Z,4.36,11.53,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:09Z,4.12,11.53,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:15Z,4.16,11.55,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:20Z,4.16,11.56,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:25Z,4.18,11.61,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-29T03:40:30Z,4.10,11.57,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
