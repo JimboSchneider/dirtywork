@@ -166,6 +166,20 @@ Together: 621 turns, 1524.8 seconds, 9,928,497 prompt and 115,745 completion tok
 
 Same code and tests as the reference. On the host: 3,641 Python tests passed, 9 skipped, 38 deselected, and 118 of 118 page tests, on top of main after PR #245.
 
+## After the pull request was opened
+
+PR #246 was opened on 2026-12-29 and one test failed on both Linux machines: `test_the_force_text_names_the_branch_and_its_commits`. The test makes a git commit and gave it no name and no email. The Mac has both configured and dirtywork gives both to the worker's container, so every run before had passed; GitHub's Linux machines have neither, git refused the commit, and the text that the test looks for was rightly missing. Only the test was wrong. The full suite, run on the Mac with git's name and email taken away, failed in this one test and passes with the fix.
+
+| Brief | What | Edit pairs | Bytes | sha256 (first 16) |
+| --- | --- | ---: | ---: | --- |
+| G12 | tests: the commit in a clean test brings its own name and email | 1 | 1,744 | `28e24eefbedafcec` |
+
+| Run | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Gate | Compared with the reference |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| G12 | completed | 4 | 29.9 | 14,064 | 393 | 13.1 | 0 | passed, round 1 | identical, accept |
+
+Slug `clean-and-resume-fixes-for-1229080143-d381c717`, 08:01:42 to 08:02:13, commit `10fea20`. It is not in the totals above.
+
 ## Real Docker
 
 Five rounds on 2026-12-28, 333 cases, all with throwaway names that were removed afterwards. Processes were killed with SIGKILL (some with SIGTERM or Ctrl-C) at chosen moments, and then every printed text was followed word for word.

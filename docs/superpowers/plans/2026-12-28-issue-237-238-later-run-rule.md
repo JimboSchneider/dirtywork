@@ -8565,3 +8565,44 @@ If a file you edited does not parse or import, do not experiment and do not writ
 
 Then call finish.
 ~~~~~~~~
+
+### Brief G12: tests: the commit in a clean test brings its own name and email
+
+Added on 2026-12-29, after the first check run of the pull request.
+
+~~~~~~~~text
+Clean and resume fixes for runs with no finished export (issue #237 and issue #238), brief G12. Briefs G01 to G11 are already in this tree. This brief: one line of one test: its commit gets a name and an email, so that the test also passes on a machine where git has none configured.
+
+Touch ONLY these files: `tests/test_worker_never_started.py`.
+Use paths relative to the working directory, with no leading slash: `tests/test_worker_never_started.py`, not `/work/tests/test_worker_never_started.py`.
+Copy every quote character exactly as written in the blocks below.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+The file exists: NEVER write_file or append_file on it; use edit_file with the exact text of the blocks below.
+Do not change anything else. The "old" text occurs exactly once in the file.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end).
+
+## PAIR 1
+FILE: tests/test_worker_never_started.py
+KIND: edit_file
+old is lines 381-382 at the base; the nearest definition above the change is `test_the_force_text_names_the_branch_and_its_commits`.
+
+OLD:
+`````text
+    _git(wt, "add", "a.txt")
+    _git(wt, "commit", "-m", "snapshot")
+`````
+
+NEW:
+`````text
+    _git(wt, "add", "a.txt")
+    _git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "snapshot")
+`````
+
+## VERIFY
+1. Touched test file: `python3 -m pytest -q -p no:cacheprovider tests/test_worker_never_started.py` (expect `57 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+Then call finish.
+~~~~~~~~
