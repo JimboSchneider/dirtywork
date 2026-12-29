@@ -166,7 +166,9 @@ sending them to your terminal:
   (U+0080 to U+009F);
 - the characters that reorder or hide text: U+061C, U+200E, U+200F,
   U+2028 to U+202E (which includes the line and paragraph separators) and
-  U+2066 to U+2069.
+  U+2066 to U+2069;
+- half of a character: a surrogate (U+D800 to U+DFFF) without its partner,
+  which no UTF-8 output takes.
 
 U+200B to U+200D (zero-width space, non-joiner, joiner) are left alone;
 ordinary text in several scripts and in emoji uses them.
@@ -178,10 +180,10 @@ messages printed during a run (errors, the preflight model list and
 endpoint error, the change-guard note, the nested-repository notice); and
 to the text that `runs export` and `runs snapshot` pass on from Docker,
 from the export step and from the workspace, and to the lines `runs clean`
-prints.
+and `runs end` print.
 
-`transcript.jsonl` writes DEL, the C1 controls and the reordering
-characters above as JSON `\uNNNN` escapes (JSON already required escapes
+`transcript.jsonl` writes DEL, the C1 controls, the reordering
+characters and the lone surrogates above as JSON `\uNNNN` escapes (JSON already required escapes
 for the C0 controls). The file is still valid JSON and a parser returns the
 same strings as before, so `tail -f` on it does not send those characters
 to your terminal. All other text, non-ASCII included, is written as it was.
