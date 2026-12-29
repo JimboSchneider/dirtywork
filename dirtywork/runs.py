@@ -1157,11 +1157,9 @@ def _commits_beyond_base(repo: str, base_commit, branch):
         return None
 
 
-def _worktree_checked_out_branch(repo: str, worktree):
-    """The short branch name `git worktree list --porcelain` records for
-    `worktree`, read BEFORE any removal so `git branch -D` only ever targets
-    the branch actually checked out there -- run.json is data, not authority.
-    None for a detached HEAD or a worktree git does not know about."""
+def _worktree_branches(repo: str) -> dict | None:
+    """{resolved worktree path: short branch name} from `git worktree list --porcelain`, without
+    detached worktrees; None when git cannot be asked."""
     try:
         cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
                             capture_output=True, text=True, timeout=10)
@@ -1169,20 +1167,76 @@ def _worktree_checked_out_branch(repo: str, worktree):
         return None
     if cp.returncode != 0:
         return None
-    try:
-        target = str(Path(worktree).resolve())
-    except OSError:
-        return None
-    current = None
+    branches, current = {}, None
     for line in cp.stdout.splitlines():
         if line.startswith("worktree "):
             try:
                 current = str(Path(line[len("worktree "):]).resolve())
             except OSError:
                 current = None
-        elif line.startswith("branch refs/heads/") and current == target:
-            return line[len("branch refs/heads/"):]
-    return None
+        elif line.startswith("branch refs/heads/") and current:
+            branches[current] = line[len("branch refs/heads/"):]
+    return branches
+
+
+def _worktree_checked_out_branch(repo: str, worktree):
+    """The short branch name `git worktree list --porcelain` records for
+    `worktree`, read BEFORE any removal so `git branch -D` only ever targets
+    the branch actually checked out there -- run.json is data, not authority.
+    None for a detached HEAD or a worktree git does not know about."""
+    try:
+        target = str(Path(worktree).resolve())
+    except OSError:
+        return None
+    return (_worktree_branches(repo) or {}).get(target)
+
+
+def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
+    """What a clean does with the run's branch, given what it does with the worktree (_worktree_fate),
+    changing nothing: "delete", "absent", or "leave" with the reason, when there is one. Ask before the
+    worktree is removed: afterwards git can no longer say which branch it had checked out."""
+    branch, repo, worktree = data.get("branch"), data.get("repo", ""), data.get("worktree")
+    if not branch or fate == "keeps":
+        return "leave", None
+    try:
+        ref = subprocess.run(["git", "-C", str(repo), "show-ref", "--verify", "--quiet",
+                              f"refs/heads/{branch}"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "leave", str(e)
+    if ref.returncode == 1:
+        return "absent", None
+    if fate == "removes":
+        actual = _worktree_checked_out_branch(repo, worktree)
+        if actual != branch:
+            return "leave", f"not the branch checked out in {worktree} (was {actual or 'detached'})"
+        return "delete", None
+    # the worktree is already gone: only dirtywork's own branch, checked out nowhere else
+    if not str(branch).startswith("dirtywork/"):
+        return "leave", "not a dirtywork/* branch -- left alone"
+    branches = _worktree_branches(repo)
+    if branches is None:
+        return "leave", "cannot list worktrees"
+    own = str(Path(worktree).resolve())
+    if any(name == branch for path, name in branches.items() if path != own):
+        return "leave", "still checked out in a worktree"
+    return "delete", None
+
+
+def _apply_branch_fate(repo: str, branch, decided: tuple, log: list) -> None:
+    decision, why = decided
+    if decision == "delete":
+        try:
+            br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
+                                capture_output=True, text=True, timeout=10)
+            why = None if br.returncode == 0 else br.stderr.strip() or "git branch -D failed"
+        except (OSError, subprocess.SubprocessError) as e:
+            why = str(e)
+    if decision == "absent":
+        log.append(("absent-branch", f"'{branch}': already gone"))
+    elif why:
+        log.append(("skip-branch", f"'{branch}': {why}"))
+    elif decision == "delete":
+        log.append(("removed-branch", str(branch)))
 
 
 def _is_dirtywork_worktree(worktree: str, repo: str) -> bool:
@@ -1194,30 +1248,6 @@ def _is_dirtywork_worktree(worktree: str, repo: str) -> bool:
     except OSError:
         return False
     return wt.parent == managed and wt.name.startswith("dw-")
-
-
-def _delete_orphaned_branch(repo: str, branch, log: list) -> None:
-    """After an already-gone worktree: delete the run's branch only when it is
-    dirtywork's own (`dirtywork/<slug>`) and no worktree has it checked out."""
-    if not branch:
-        return
-    if not str(branch).startswith("dirtywork/"):
-        log.append(("skip-branch", f"'{branch}': not a dirtywork/* branch -- left alone"))
-        return
-    try:
-        cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
-                            capture_output=True, text=True, timeout=10)
-        if cp.returncode != 0:      # fail closed: cannot tell where the branch is checked out
-            log.append(("skip-branch", f"'{branch}': cannot list worktrees ({cp.stderr.strip() or 'git error'})"))
-            return
-        if f"branch refs/heads/{branch}\n" in cp.stdout + "\n":
-            log.append(("skip-branch", f"'{branch}': still checked out in a worktree"))
-            return
-        br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
-                            capture_output=True, text=True, timeout=10)
-        log.append(("removed-branch" if br.returncode == 0 else "skip-branch", str(branch)))
-    except (OSError, subprocess.SubprocessError) as e:
-        log.append(("skip-branch", f"'{branch}': {e}"))
 
 
 def _foreign_worktree(worktree: str, repo: str) -> str | None:
@@ -1269,7 +1299,7 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
         subprocess.run(["git", "-C", str(repo), "worktree", "prune"],
                        capture_output=True, text=True, timeout=30)
         log.append(line)
-        _delete_orphaned_branch(repo, data.get("branch"), log)
+        _apply_branch_fate(repo, data.get("branch"), _branch_fate(data, fate), log)
         return True
     if fate == "keeps":
         if line:
@@ -1296,9 +1326,7 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
                         f"'{branch}': has {beyond} commit(s) beyond base {short_base} "
                         f"({_pass_force(data, slug)})"))
             return False
-    # Read BEFORE removal: once the worktree is gone, git can no longer say
-    # which branch it had checked out.
-    actual_branch = _worktree_checked_out_branch(repo, worktree)
+    decided = _branch_fate(data, fate)
     try:
         rm = subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
                             capture_output=True, text=True, timeout=30)
@@ -1309,18 +1337,7 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
         log.append(("skip-worktree", f"'{worktree}': {rm.stderr.strip() or 'git worktree remove failed'}"))
         return False
     log.append(("removed-worktree", str(worktree)))
-    if branch:
-        if actual_branch != branch:
-            log.append(("skip-branch",
-                        f"'{branch}': not the branch checked out in {worktree} "
-                        f"(was {actual_branch or 'detached'})"))
-        else:
-            try:
-                br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
-                                    capture_output=True, text=True, timeout=10)
-                log.append(("removed-branch" if br.returncode == 0 else "skip-branch", str(branch)))
-            except (OSError, subprocess.SubprocessError) as e:
-                log.append(("skip-branch", f"'{branch}': {e}"))
+    _apply_branch_fate(repo, branch, decided, log)
     return True
 
 

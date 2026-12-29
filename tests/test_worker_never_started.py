@@ -100,6 +100,71 @@ def test_run_json_is_read_again_under_the_lock(tmp_path, repo, monkeypatch, caps
     assert len(_volume_rms(fake)) == 1
 
 
+# ---- what happens to the branch: one answer for the text and for the deletion ----
+
+
+def _branch(tmp_path, repo, monkeypatch, case):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    data = json.loads((run_dir / "run.json").read_text())
+    fate = "removes"
+    if case in ("gone", "absent", "in-use", "foreign"):
+        _git(repo, "worktree", "remove", "--force", str(wt))
+        fate = "gone"
+    elif case in ("deleted-by-hand", "not-a-repo", "no-list"):  # git still lists the worktree
+        shutil.rmtree(wt)
+        fate = "gone"
+    if case == "absent":
+        _git(repo, "branch", "-D", "dirtywork/slug1")
+    elif case == "in-use":
+        _git(repo, "worktree", "add", str(tmp_path / "elsewhere"), "dirtywork/slug1")
+    elif case == "foreign":
+        _git(repo, "branch", "mine")
+        data["branch"] = "mine"
+    elif case == "switched":
+        _git(wt, "checkout", "-b", "dirtywork/another")
+    elif case == "not-a-repo":
+        data["repo"] = str(run_dir)
+    elif case == "no-list":
+        monkeypatch.setattr(runs, "_worktree_branches", lambda repo: None)
+    return data, fate
+
+
+@pytest.mark.parametrize("case, decision, why", [
+    ("there", "delete", None),
+    ("gone", "delete", None),
+    ("deleted-by-hand", "delete", None),
+    ("not-a-repo", "leave", "cannot list worktrees"),
+    ("no-list", "leave", "cannot list worktrees"),
+    ("absent", "absent", None),
+    ("in-use", "leave", "still checked out in a worktree"),
+    ("foreign", "leave", "not a dirtywork/* branch -- left alone"),
+    ("switched", "leave", "not the branch checked out"),
+])
+def test_what_a_clean_does_with_the_branch(tmp_path, repo, monkeypatch, case, decision, why):
+    data, fate = _branch(tmp_path, repo, monkeypatch, case)
+    got, said = runs._branch_fate(data, fate)
+    assert got == decision
+    assert said is None if why is None else why in said
+
+
+def test_a_branch_that_does_not_exist_does_not_stop_a_clean(tmp_path, repo, monkeypatch, capsys):
+    data, _ = _branch(tmp_path, repo, monkeypatch, "absent")
+    assert "branch" not in runs._force_does(data, "slug1", guarded=False)
+    rc, out = _clean(capsys)
+    assert rc == 0, out
+    assert "absent-branch: 'dirtywork/slug1': already gone\n" in out
+
+
+def test_a_branch_git_does_not_delete_is_left_with_gits_reason(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    _git(repo, "worktree", "lock", str(wt))  # so that `git worktree prune` keeps its entry
+    shutil.rmtree(wt)
+    rc, out = _clean(capsys)
+    assert rc == 1 and run_dir.exists()
+    line = next(line for line in out.splitlines() if line.startswith("skip-branch: 'dirtywork/slug1': "))
+    assert wt.name in line
+
+
 @pytest.mark.parametrize("status", ["interrupted", "running"])
 def test_clean_and_force_texts_name_the_later_run(tmp_path, repo, monkeypatch, capsys, status):
     wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), resumed_from="old",
