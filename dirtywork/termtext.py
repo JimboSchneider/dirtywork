@@ -7,9 +7,10 @@ import sys
 
 # Never sent raw: the C0 controls except tab, line feed and carriage return, DEL, the C1
 # controls, the bidirectional controls and the line and paragraph separators (they reorder
-# or hide text). Not U+200B to U+200D (zero-width space, non-joiner, joiner): they are part
-# of ordinary text in several scripts and in emoji sequences.
-_CONTROL_CLASS = "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069"
+# or hide text), and a surrogate without its partner, which no UTF-8 stream or file takes.
+# Not U+200B to U+200D (zero-width space, non-joiner, joiner): they are part of ordinary
+# text in several scripts and in emoji sequences.
+_CONTROL_CLASS = "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff"
 CONTROL_CHARS = re.compile("[" + _CONTROL_CLASS + "]|\r(?!\n)")
 _JSON_DANGEROUS = re.compile("[" + _CONTROL_CLASS + "]")
 
@@ -17,8 +18,8 @@ _JSON_DANGEROUS = re.compile("[" + _CONTROL_CLASS + "]")
 def safe_text(text: str) -> str:
     """Worker-authored text made safe to show: every control character except
     newline, tab and CR before LF (C0, DEL, C1 -- ESC, CR, OSC and CSI starters) and every
-    bidirectional control or line/paragraph separator is spelled out as \\xNN (code points
-    up to 0xFF) or \\uNNNN instead of reaching the terminal."""
+    bidirectional control, line/paragraph separator or lone surrogate is spelled out as \\xNN
+    (code points up to 0xFF) or \\uNNNN instead of reaching the terminal."""
     return CONTROL_CHARS.sub(
         lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) <= 0xFF else f"\\u{ord(m.group()):04x}", text)
 

@@ -20,6 +20,7 @@ from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
 from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.workspace import WorkspaceError
 
+from .fake_docker import no_docker
 from .provider_doubles import DictProvider, patch_provider, text_body
 from .test_resume import _prior
 
@@ -658,6 +659,34 @@ def test_transcript_file_holds_no_raw_reordering_characters(tmp_path):
     for spelled in ("\\u009b", "\\u007f", "\\u061c", "\\u200e", "\\u2028", "\\u202e", "\\u2066"):
         assert spelled in line
     assert json.loads(line)["output"] == "a" + "b".join(DANGEROUS) + "c"
+
+
+LONE = "a\ud800b\udcffc"      # half of a character: json.loads accepts it, a UTF-8 stream does not
+
+
+def test_a_lone_surrogate_is_spelled_out_and_a_whole_character_stays():
+    assert termtext.safe_text(LONE + "\U0001f600") == "a\\ud800b\\udcffc\U0001f600"
+    assert json.loads(termtext.safe_json(json.dumps(LONE, ensure_ascii=False))) == LONE
+
+
+def test_transcript_file_takes_a_lone_surrogate(tmp_path):
+    from dirtywork.transcript import Transcript
+    t = Transcript(tmp_path / "t.jsonl")
+    t.write("assistant", text=LONE)
+    t.close()
+    assert json.loads((tmp_path / "t.jsonl").read_text(encoding="utf-8"))["text"] == LONE
+
+
+@pytest.mark.parametrize("command", ["list", "show", "end"])
+def test_a_lone_surrogate_in_a_record_does_not_stop_a_command(command, tmp_path, monkeypatch, capsys):
+    end = {"event": "run_end", "status": LONE}
+    if command == "end":
+        assert _end(tmp_path, monkeypatch, events=[end]) == 0
+    else:
+        no_docker(monkeypatch)
+        _docker_record(tmp_path, monkeypatch, branch=LONE, task=LONE, status=LONE)
+        assert m.main(["runs", command, *(["s1"] if command == "show" else [])]) == 0
+    capsys.readouterr().out.encode("utf-8")
 
 
 def test_transcript_file_keeps_ordinary_non_ascii_text_raw(tmp_path):
