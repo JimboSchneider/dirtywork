@@ -27,7 +27,8 @@ from .review import effective_run_status, record_note, record_verdict, start_rev
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
-                     occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold)
+                     occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
+                     never_started_refusal, worker_never_started)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -789,6 +790,9 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
+        if worker_never_started(run_dir, data):  # before docker is asked or anything is moved
+            print(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}", file=sys.stderr)
+            return 2
         state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
         print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)

@@ -42,6 +42,25 @@ def _sibling(tmp_path, slug, wt, *, events=("run_start",), **extra):
     return run_dir
 
 
+def _resumed(tmp_path, repo, monkeypatch, **extra):
+    """Run slug1, resumed from `old`, whose work is in the worktree; slug1's worker never started."""
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, resumed_from="old", started="2026-01-02", **extra)
+    _sibling(tmp_path, "old", wt, export_status="ok", started="2026-01-01", resumed_by="slug1")
+    (wt / "work.txt").write_text("work of old\n")
+    return wt, run_dir, fake
+
+
+def _refused(run_dir):
+    with pytest.raises(ResumeError) as e:
+        check_resumable(load_prior_run(run_dir))
+    return str(e.value)
+
+
+def _export(slug, capsys):
+    assert runs.cmd_export(_export_args(slug)) == 2
+    return capsys.readouterr().err
+
+
 def _clean(capsys, slug="slug1", force=False):
     rc = runs.cmd_clean(_args(slug, force=force))
     return rc, capsys.readouterr().out
@@ -72,6 +91,63 @@ def test_never_started_means_a_transcript_that_proves_it(tmp_path, write, never)
 def test_a_finished_export_or_no_volume_is_not_the_never_started_state(tmp_path, run):
     _transcript(tmp_path)
     assert not worker_never_started(tmp_path, run)
+
+
+# ---- resume and runs export ----
+
+
+def test_resume_and_export_of_a_first_run_say_to_start_a_new_one_without_docker(
+        tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch)
+    before = (run_dir / "run.json").read_text()
+    said = "the worker of run slug1 never started, so there is nothing to resume or export; start a new run"
+    assert _refused(run_dir) == said
+    assert _export("slug1", capsys) == f"error: {said}\n"
+    assert fake.calls == []
+    assert (run_dir / "run.json").read_text() == before
+    assert [p.name for p in wt.iterdir()] == [".git"]
+
+
+def test_resume_and_export_of_a_resumed_run_name_the_earlier_run(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch)
+    said = ("the worker of run slug1 never started; the worktree may hold the work of run old or of a "
+            "later run; resume run old instead")
+    assert _refused(run_dir) == said
+    assert _export("slug1", capsys) == f"error: {said}\n"
+    assert fake.calls == []
+    assert (wt / "work.txt").read_text() == "work of old\n"
+    assert not stash_dir_for(wt, "slug1").exists()
+
+
+def test_with_the_earlier_record_gone_the_way_on_is_branch_from(tmp_path, repo, monkeypatch):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, resumed_from="gone")
+    (wt / "work.txt").write_text("x")
+    assert _refused(run_dir).endswith("the record of run gone is missing, so start a new run with "
+                                      "--branch-from @slug1")
+
+
+def test_a_later_run_with_work_in_the_worktree_is_the_one_to_resume(tmp_path, repo, monkeypatch):
+    wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
+    _sibling(tmp_path, "later", wt, export_status="ok", started="2026-01-03")
+    assert _refused(run_dir) == ("the worker of run slug1 never started; the worktree may hold the work "
+                                 "of run later; resume run later instead")
+
+
+def test_an_empty_worktree_is_not_said_to_hold_work(tmp_path, repo, monkeypatch):
+    wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
+    (wt / "work.txt").unlink()
+    assert _refused(run_dir) == "the worker of run slug1 never started; resume run old instead"
+
+
+@pytest.mark.parametrize("make", [_run, _resumed])
+def test_export_with_the_worktree_gone_names_no_run_to_resume(tmp_path, repo, monkeypatch, capsys, make):
+    wt, run_dir, fake = make(tmp_path, repo, monkeypatch)
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    assert _export("slug1", capsys) == (f"error: the worker of run slug1 never started, and worktree {wt} "
+                                        f"is missing\n")
+    with pytest.raises(ResumeError, match="is missing; nothing to resume"):
+        check_resumable(load_prior_run(run_dir))
+    assert fake.calls == []
 
 
 @pytest.mark.parametrize("extra, later", [

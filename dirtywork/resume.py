@@ -350,6 +350,38 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
         raise ResumeError(_stash_refusal(prior, stashes, gerund))
 
 
+def never_started_way_on(runs_dir: Path, run: dict, slug: str) -> str | None:
+    """How to go on from a run that never started and whose worktree is there; None for a first run
+    with nothing in the way."""
+    worktree = Path(run["worktree"])
+    stashes = find_stashes(worktree)
+    if stashes:  # an export after the failed setup was cut off
+        prior = dict(run, run_dir=str(Path(runs_dir) / slug))
+        return _stash_refusal(prior, stashes, _gerund("resume"))
+    later = later_run_in_worktree(runs_dir, run, slug)
+    earlier = run.get("resumed_from")
+    on = later or earlier
+    if not on:
+        return None
+    holds = (f"the worktree {may_hold(later, earlier)}; "
+             if later or not export.worktree_is_pristine(worktree) else "")
+    if (Path(runs_dir) / on).is_dir():
+        return f"{holds}resume run {on} instead"
+    return f"{holds}the record of run {on} is missing, so start a new run with --branch-from @{slug}"
+
+
+def never_started_refusal(runs_dir: Path, run: dict, slug: str) -> str:
+    """Why a run that never started is neither resumed nor exported, and the way on."""
+    head = f"the worker of run {slug} never started"
+    worktree = run.get("worktree")
+    if not worktree or not Path(worktree).is_dir():
+        return f"{head}, and worktree {worktree} is missing"
+    way_on = never_started_way_on(runs_dir, run, slug)
+    if way_on is None:
+        return f"{head}, so there is nothing to resume or export; start a new run"
+    return f"{head}; {way_on}"
+
+
 def _volume_refusal(prior: dict, state: str, later: str | None) -> str:
     """Why a run with no finished export is not resumed while its volume exists, and how to go on."""
     slug, volume = prior["slug"], prior["volume"]
@@ -397,8 +429,11 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> str 
     if not no_finished_export(prior):
         return None
     slug, volume = prior["slug"], prior["volume"]
+    run_dir = Path(prior["run_dir"])
     try:
-        state, later = worktree_state_and_later(Path(prior["run_dir"]).parent, prior, slug)
+        if worker_never_started(run_dir, prior):  # before docker is asked: the volume does not matter
+            raise ResumeError(never_started_refusal(run_dir.parent, prior, slug))
+        state, later = worktree_state_and_later(run_dir.parent, prior, slug)
     except OSError as e:
         raise ResumeError(f"cannot check worktree {prior['worktree']}: {e}")
     try:
