@@ -85,6 +85,21 @@ def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
     assert later_run_in_worktree(tmp_path / "runs", a, "a") == later
 
 
+def test_run_json_is_read_again_under_the_lock(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",))
+
+    @contextlib.contextmanager
+    def an_export_finished_first(_run_dir):
+        data = json.loads((run_dir / "run.json").read_text())
+        (run_dir / "run.json").write_text(json.dumps(dict(data, export_status="ok")))
+        yield
+
+    monkeypatch.setattr(runs.rundir, "export_lock", an_export_finished_first)
+    rc, out = _clean(capsys)
+    assert rc == 0, out
+    assert len(_volume_rms(fake)) == 1
+
+
 @pytest.mark.parametrize("status", ["interrupted", "running"])
 def test_clean_and_force_texts_name_the_later_run(tmp_path, repo, monkeypatch, capsys, status):
     wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), resumed_from="old",
@@ -95,6 +110,29 @@ def test_clean_and_force_texts_name_the_later_run(tmp_path, repo, monkeypatch, c
     assert rc == 1
     assert "the worktree as it is: it may hold the work of run later" in out
     assert f"removes the worktree {wt}, which may hold the work of run later, with any" in out
+
+
+@pytest.mark.parametrize("labels_match", [True, False])
+def test_clean_removes_only_its_own_leftover_export_container(
+        tmp_path, repo, monkeypatch, capsys, labels_match):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    slug = "slug1" if labels_match else "other"
+    fake.script(["inspect"], _ok(f"{slug}\t{docker_args.repo_label(repo)}".encode()))
+    rc, out = _clean(capsys)
+    assert rc == 0, out
+    removed = ["rm", "-f", "dw-slug1-export"] in [c[0] for c in fake.calls]
+    assert removed is labels_match
+    assert ("removed-container: dw-slug1-export" in out) is labels_match
+
+
+def test_clean_waits_for_an_export_in_progress(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",))
+    with rundir.export_lock(run_dir):
+        rc, out = _clean(capsys, force=True)
+    assert rc == 1
+    assert ("skip: another 'runs export' or a 'runs clean' of 'slug1' is in progress; "
+            "wait for it to finish\n") in out
+    assert fake.calls == [] and run_dir.exists() and wt.exists()
 
 
 @pytest.mark.parametrize("then, sentence", [

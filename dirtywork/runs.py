@@ -705,8 +705,7 @@ def cmd_export(args) -> int:
         try:
             stack.enter_context(rundir.export_lock(run_dir))
         except rundir.ExportInProgress:
-            print(f"error: another 'runs export' of '{args.slug}' is in progress; "
-                  f"wait for it to finish", file=sys.stderr)
+            print(f"error: {rundir.export_busy_text(args.slug)}", file=sys.stderr)
             return 2
         except OSError as e:
             print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
@@ -822,10 +821,8 @@ def _export_locked(args, run_dir, data, progress) -> int:
                                    keep_volume=args.keep_volume,
                                    max_worktree_mb=args.max_worktree_mb,
                                    max_worktree_files=args.max_worktree_files)
-    leftover = docker_args.export_container_name(args.slug)
-    clean_log: list = []
-    _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
-    if ("removed-container", leftover) in clean_log:
+    leftover = _remove_leftover_export_container(data["repo"], args.slug)
+    if leftover:
         print(f"removed leftover export container {leftover} from an interrupted export",
               file=sys.stderr)
     uid, gid = _uid_gid()
@@ -1121,6 +1118,16 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
     if kind == "volume":
         why += f". {volume_in_use_note(slug)}"
     log.append((f"skip-{kind}", why))
+
+
+def _remove_leftover_export_container(repo: str, slug: str) -> str | None:
+    """Remove the run's `-export` container, with the label check; its name when it was removed. The
+    caller holds the run's export lock, so no live export owns it. It holds no data, and a container
+    that stays shows up again as "volume is in use"."""
+    name = docker_args.export_container_name(slug)
+    log: list = []
+    _clean_docker_resource("container", name, repo, slug, log)
+    return name if ("removed-container", name) in log else None
 
 
 def _worktree_is_dirty(worktree: str) -> bool:
@@ -1450,16 +1457,38 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     if not _run_json_owned_by_current_user(run_dir):
         log.append(("skip", f"'{slug}': run.json is not owned by the current user"))
         return log
+    try:
+        with rundir.export_lock(run_dir):  # a live export owns its container and reads the volume
+            log, done = _clean_locked(slug, force=force)
+    except rundir.ExportInProgress:
+        return [("skip", rundir.export_busy_text(slug))]
+    except OSError as e:
+        return [("skip", f"'{slug}': cannot clean: {e}")]
+    if done:  # after the lock: Windows cannot delete the lock file while it is open
+        _clean_run_dir(run_dir, keep_transcript, log)
+    return log
+
+
+def _clean_locked(slug: str, *, force: bool) -> tuple:
+    """The part of _clean_one that runs while the export lock is held: (log, whether the run dir may go)."""
+    log: list = []
+    try:
+        run_dir, data = _open_run(slug)  # an export may have changed it before the lock was taken
+    except RunsError as e:
+        return [("skip", str(e))], False
     is_stale, why_not = _staleness(slug, data, force)
     if not is_stale:
         log.append(("skip", f"'{slug}': {why_not}"))
-        return log
+        return log, False
 
     repo = data.get("repo", "")
     if data.get("container"):
         _clean_docker_resource("container", data["container"], repo, slug, log)
     guarded = no_finished_export(data) and not force
     if data.get("volume"):
+        leftover = _remove_leftover_export_container(repo, slug)
+        if leftover:
+            log.append(("removed-container", leftover))
         _clean_docker_resource("volume", data["volume"], repo, slug, log,
                                keep_why=_keep_volume_why(slug, data) if guarded else None)
     if any(action.startswith("skip") for action, _ in log):
@@ -1472,15 +1501,14 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
                     f"run was not removed -- fix that first, then re-run"))
         _log_kept_stashes(data, slug, log)
         log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
-        return log
+        return log, False
 
     worktree_removed = _clean_worktree_and_branch(data, slug, force, log)
     _clean_stashes(data, slug, worktree_removed, force, log)
     if any(action.startswith("skip") for action, _ in log):
         log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
-    else:
-        _clean_run_dir(run_dir, keep_transcript, log)
-    return log
+        return log, False
+    return log, True
 
 
 def cmd_clean(args) -> int:

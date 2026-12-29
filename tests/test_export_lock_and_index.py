@@ -88,7 +88,8 @@ def test_second_export_while_the_first_runs_is_refused_without_touching_docker(t
         capsys.readouterr()
         assert runs.cmd_export(_export_args("slug1")) == 2
         err = capsys.readouterr().err
-        assert "error: another 'runs export' of 'slug1' is in progress; wait for it to finish" in err
+        assert ("error: another 'runs export' or a 'runs clean' of 'slug1' is in progress; "
+                "wait for it to finish") in err
         assert calls == []
     finally:
         release.set()
