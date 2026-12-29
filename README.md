@@ -235,6 +235,11 @@ run `pipx upgrade dirtywork`, then launch:
 It opens at `http://127.0.0.1:8765` and reads your existing run records. While
 it is running, the view refreshes every three seconds.
 
+- **See what needs you:** one line says how many runs are working and how many
+  wait for your review. Runs are listed by day, with how each one ended.
+  Benchmarks and demos are counted apart.
+- **Know when a run ends:** the browser tab shows it, and you can switch on a
+  notification that opens the run when you click it.
 - **Watch active work:** follow elapsed worker time, the activity stream and
   a timeline of model actions, tools and verification events.
 - **Focus on a repository:** scope the run list, counts, Outcomes and token
@@ -247,7 +252,8 @@ it is running, the view refreshes every three seconds.
   saved export. Older runs show saved patches when available.
 - **Review in the browser:** choose **Start Review**, then **Accept** or
   **Reject** to stop the timer and record the review outcome, elapsed review
-  time and an optional note. Merging changes, retrying the task and cleaning
+  time and an optional note. The buttons follow you through the diff, and
+  **Next run to review** takes you to the next one. Merging changes, retrying the task and cleaning
   up the worker’s workspace are separate steps for you or your AI agent.
 - **Understand outcomes:** compare recorded outcomes, worker and review
   times, and tokens offloaded to workers. Token usage is a proxy for offloaded
