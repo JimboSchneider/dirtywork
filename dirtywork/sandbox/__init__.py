@@ -22,7 +22,7 @@ class RunArtifacts:
     watchdog_violation_kind (D1) is Watchdog.violation_kind at the moment
     watchdog_violation was captured -- "sandbox_error" or "budget" -- and is
     only meaningful (non-None) when watchdog_violation itself is set;
-    _final_status uses it to report "sandbox_error" instead of the default
+    final_status uses it to report "sandbox_error" instead of the default
     "budget_exceeded" for a watchdog-thread sample failure."""
     diff_stat: str = ""
     untracked: str = ""

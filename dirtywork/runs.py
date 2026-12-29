@@ -200,7 +200,7 @@ def _uid_gid():
 
 
 def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
-    """What `status` becomes after a re-export, mirroring `__main__._final_status`:
+    """What `status` becomes after a re-export, mirroring `review.final_status`:
     an export result only ever replaces a status that was ABOUT the export. A run
     that ended `budget_exceeded` or `timeout` keeps that status — the export is not
     why it ended. A run left 'running' by a crash first gets the end its transcript

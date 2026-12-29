@@ -43,6 +43,50 @@ def _terminal_event(run_dir):
     return end
 
 
+def final_status(status, extra) -> str:
+    """Spec: an export failure must be visible in the final status even
+    though it is not one of Runner's own terminal states. `finalize_error`
+    (Runner.finish() catching an exception out of `finalize()`) and an
+    export_status the sandbox itself reported as failed both mean the
+    worker's changes never safely reached the host — either way the run did
+    not deliver what its own status claims. However, export_failed should
+    only replace 'completed'; other statuses (budget_exceeded, timeout, etc.)
+    are the actual cause of the run ending and should be preserved.
+
+    A `watchdog_violation` (Fix item 1: a disk-floor or fail-closed kill
+    that fired after the model's last tool call, with no bash call left to
+    surface it via BudgetExceeded) is checked before export_status and
+    takes precedence over it — the budget breach is the actual cause of the
+    run ending, same as a BudgetExceeded raised mid-run already is; an
+    export failure downstream of that kill is a secondary symptom. Same
+    only-replaces-'completed' rule applies.
+
+    D1: `watchdog_violation_kind` (RunArtifacts.watchdog_violation_kind,
+    threaded through by DockerSandbox.finalize()) picks which status the
+    violation maps to -- "sandbox_error" for a watchdog-thread sample()
+    failure (spec §6's second-failure case), "budget_exceeded" (the
+    default kind, "budget") for every other watchdog kill."""
+    if extra.get("finalize_error"):
+        # Only replace completed with export_failed; keep other statuses as-is
+        if status == "completed":
+            return "export_failed"
+        # For non-completed statuses, keep the original status
+        return status
+    if extra.get("watchdog_violation"):
+        if status == "completed":
+            mapped = "sandbox_error" if extra.get("watchdog_violation_kind") == "sandbox_error" else "budget_exceeded"
+            return mapped
+        return status
+    export_status = extra.get("export_status", "")
+    if isinstance(export_status, str) and export_status.startswith("export_failed"):
+        # Only replace completed with export_failed; keep other statuses as-is
+        if status == "completed":
+            return "export_failed"
+        # For non-completed statuses, keep the original status
+        return status
+    return status
+
+
 def effective_run_status(data, end=None, *, run_dir=None):
     """Return display status and activity without modifying stored metadata."""
     status = data.get("status")

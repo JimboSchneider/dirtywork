@@ -832,7 +832,7 @@ def test_main_docker_firewall_denial_counter_survives_llm_error(tmp_path, monkey
 def test_main_docker_export_failed_status_from_finalize_result(tmp_path, monkeypatch, capsys):
     # Fix item 6, trigger 1: Runner.run() completes normally and finalize()
     # (called inside Runner.finish()) returns an export_status that starts
-    # with "export_failed" -- _final_status() must override the terminal
+    # with "export_failed" -- final_status() must override the terminal
     # status to "export_failed" even though Runner itself reported
     # "completed".
     from dirtywork.procs import Captured
@@ -872,7 +872,7 @@ def test_main_docker_watchdog_violation_status_from_finalize_result(tmp_path, mo
     # "completed" run) reports a watchdog_violation -- a disk-floor or
     # fail-closed kill that fired while the model was idle, after its last
     # tool call, so there was no bash call left to surface it via
-    # _after_bash's BudgetExceeded raise. _final_status() must override the
+    # _after_bash's BudgetExceeded raise. final_status() must override the
     # terminal status to "budget_exceeded", not let it report "completed".
     from dirtywork.procs import Captured
     from dirtywork.sandbox import RunArtifacts
@@ -957,7 +957,7 @@ def test_main_docker_watchdog_violation_sandbox_error_kind_status(tmp_path, monk
 def test_main_docker_export_failed_status_from_finalize_exception(tmp_path, monkeypatch, capsys):
     # Fix item 6, trigger 2: finalize() itself raises. Runner.finish() (SP1)
     # catches it and puts finalize_error into result.extra instead of
-    # export_status -- _final_status() must treat a present finalize_error
+    # export_status -- final_status() must treat a present finalize_error
     # the same as an export_failed export_status.
     from dirtywork.procs import Captured
     from dirtywork.sandbox.docker import DockerSandbox as RealDockerSandbox
@@ -998,7 +998,7 @@ def test_main_docker_export_failed_with_budget_exceeded_status(tmp_path, monkeyp
     # fake sandbox's bash() raises BudgetExceeded, which runner.run() itself
     # catches and turns into a normal "budget_exceeded" RunResult -- then
     # Runner.finish() calls finalize(), which here reports an export_failed
-    # export_status. _final_status() must keep "budget_exceeded" (the actual
+    # export_status. final_status() must keep "budget_exceeded" (the actual
     # cause), not let the export failure overwrite it.
     from dirtywork.budget import BudgetExceeded
     from dirtywork.procs import Captured

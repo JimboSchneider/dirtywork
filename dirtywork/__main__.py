@@ -29,6 +29,7 @@ from .contract import AGENTS
 from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
+from .review import final_status
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
                      run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
@@ -660,51 +661,6 @@ def _contract_fields(extra: dict, ctx: RunContext) -> dict:
     return fields
 
 
-def _final_status(result) -> str:
-    """Spec: an export failure must be visible in the final status even
-    though it is not one of Runner's own terminal states. `finalize_error`
-    (Runner.finish() catching an exception out of `finalize()`) and an
-    export_status the sandbox itself reported as failed both mean the
-    worker's changes never safely reached the host — either way the run did
-    not deliver what its own status claims. However, export_failed should
-    only replace 'completed'; other statuses (budget_exceeded, timeout, etc.)
-    are the actual cause of the run ending and should be preserved.
-
-    A `watchdog_violation` (Fix item 1: a disk-floor or fail-closed kill
-    that fired after the model's last tool call, with no bash call left to
-    surface it via BudgetExceeded) is checked before export_status and
-    takes precedence over it — the budget breach is the actual cause of the
-    run ending, same as a BudgetExceeded raised mid-run already is; an
-    export failure downstream of that kill is a secondary symptom. Same
-    only-replaces-'completed' rule applies.
-
-    D1: `watchdog_violation_kind` (RunArtifacts.watchdog_violation_kind,
-    threaded through by DockerSandbox.finalize()) picks which status the
-    violation maps to -- "sandbox_error" for a watchdog-thread sample()
-    failure (spec §6's second-failure case), "budget_exceeded" (the
-    default kind, "budget") for every other watchdog kill."""
-    extra = result.extra or {}
-    if extra.get("finalize_error"):
-        # Only replace completed with export_failed; keep other statuses as-is
-        if result.status == "completed":
-            return "export_failed"
-        # For non-completed statuses, keep the original status
-        return result.status
-    if extra.get("watchdog_violation"):
-        if result.status == "completed":
-            mapped = "sandbox_error" if extra.get("watchdog_violation_kind") == "sandbox_error" else "budget_exceeded"
-            return mapped
-        return result.status
-    export_status = extra.get("export_status", "")
-    if isinstance(export_status, str) and export_status.startswith("export_failed"):
-        # Only replace completed with export_failed; keep other statuses as-is
-        if result.status == "completed":
-            return "export_failed"
-        # For non-completed statuses, keep the original status
-        return result.status
-    return result.status
-
-
 def _roll_back_worktree(ctx: RunContext) -> None:
     """Remove the worktree and branch this run created, for a run that ends
     before its sandbox started: nothing ran in it, so there is nothing to keep
@@ -1089,12 +1045,12 @@ def _execute(ctx: RunContext, args, client) -> int:
                 pass
 
     extra = result.extra or {}
-    final_status = _final_status(result)
+    status = final_status(result.status, extra)
     finalize_error = extra.get("finalize_error")
 
     _update_run_json(
         run_dir,
-        status=final_status,
+        status=status,
         diff_stat=extra.get("diff_stat"),
         export_status=extra.get("export_status", "n/a"),
         patch_path=extra.get("patch_path"),
@@ -1112,7 +1068,7 @@ def _execute(ctx: RunContext, args, client) -> int:
     )
 
     print(json.dumps(_emit_result(
-        status=final_status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
+        status=status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
         run_dir=run_dir, turns=result.turns, usage=result.usage, final_message=result.final_message,
         base_commit=ctx.base_commit, finalize_error=finalize_error,
         watchdog_violation=extra.get("watchdog_violation"),
@@ -1126,7 +1082,7 @@ def _execute(ctx: RunContext, args, client) -> int:
         resumed_from=ctx.resumed_from, provider=ctx.provider,
         **_contract_fields(extra, ctx),
     ), indent=2))
-    return 0 if final_status == "completed" else 1
+    return 0 if status == "completed" else 1
 
 
 def _add_run_flags(p, *, resume: bool) -> None:
