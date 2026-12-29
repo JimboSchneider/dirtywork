@@ -122,7 +122,7 @@ function harness(overrides = {}) {
   assert.ok(start !== -1 && end > start, 'the actual repository controller region must exist');
   const nodes = Object.fromEntries(['repository', 'repository-context', ...scopeLabels,
     'connection', 'run-panel', 'run-loading', 'empty', 'run-task', ...writeControls,
-    'worker-time', 'turns', 'verdict', 'worker-time-note', 'verdict-note', 'next-line', 'next-text', 'review-newest']
+    'next-line', 'next-text', 'review-newest']
     .map(id => [id, new Element(id === 'repository' ? 'select' : 'div')]));
   const allSnapshot = fixture();
   const remembered = [], detailLoads = [], lists = [], outcomes = [], woprRuns = [];
@@ -136,7 +136,6 @@ function harness(overrides = {}) {
     number: value => value == null ? '—' : String(value),
     remember: (key, value) => remembered.push([key, value]),
     renderWoprRun: run => woprRuns.push(run),
-    setTone: (id, bad) => { if (bad) context.$(id).dataset.tone = 'bad'; else delete context.$(id).dataset.tone; },
     renderList: () => lists.push(state.snapshot.runs),
     renderOutcomes: () => outcomes.push({summary: state.snapshot.summary,
       models: state.snapshot.models, offloading: state.snapshot.offloading}),
@@ -242,16 +241,6 @@ test('a matching slug cannot show detail recorded for another repository', () =>
   assert.equal(ui.nodes['run-panel'].hidden, true);
   assert.equal(ui.nodes['run-loading'].hidden, false);
   for (const id of writeControls) assert.equal(ui.nodes[id].disabled, true, id);
-  assert.equal(ui.nodes['worker-time'].textContent, '—');
-  assert.equal(ui.nodes.verdict.textContent, '—');
-});
-
-test('clearing the selected run also clears the failure mark on the verdict card', () => {
-  const ui = harness({repository: firstRepo, selected: 'first-live', detail: null});
-  ui.nodes.verdict.dataset.tone = 'bad';
-  ui.apply();
-  assert.equal(ui.nodes.verdict.textContent, '—');
-  assert.equal(ui.nodes.verdict.dataset.tone, undefined);
 });
 
 test('All and an unknown recorded repository have distinct choices and selected data', async () => {

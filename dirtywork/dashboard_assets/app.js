@@ -172,7 +172,6 @@
     'worker-time': ['Worker time', 'Time spent on the selected run, still counting while its worker is active.'],
     turns: ['Turns and tool results', 'The number of model replies and tool results recorded for this run.'],
     verdict: ['Review verdict', 'The recorded review decision, which is separate from the worker finishing.'],
-    'review-time': ['Review time', 'Time from starting review to recording a decision, including any checks and waiting.'],
     'review-actions': ['Review actions', 'Accept and Reject save the review outcome, elapsed review time and optional note. Merging, retrying and cleanup are separate steps for you or your AI agent.'],
     'selected-run': ['Selected run', 'The task, model, and results for the run you selected.'],
     verification: ['Verification', 'Whether the run’s configured check passed, if a result was recorded.'],
@@ -517,8 +516,6 @@
       state.detail = null;
       for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
       renderWoprRun(null);
-      for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', state.selected ? 'Loading selected run' : 'No run selected'], ['verdict-note', 'No verdict recorded']]) set(id, text);
-      setTone('verdict', false);
       set('run-task', 'Loading selected run…');
     }
     renderRepositoryScope();
@@ -561,8 +558,6 @@
     $('run-panel').hidden = true;
     $('run-loading').hidden = false;
     renderWoprRun(null);
-    for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', 'Loading selected run'], ['verdict-note', 'No verdict recorded']]) set(id, text);
-    setTone('verdict', false);
     set('run-task', 'Loading selected run…');
     loadDetail();
   }
@@ -881,15 +876,14 @@
     renderReviewControls(run);
     renderTimeline(run);
     set('worker-time', duration(run.duration_s));
-    set('worker-time-note', run.activity_state === 'running' ? 'Elapsed · live process detected' : run.duration_s == null ? 'Duration unavailable' : 'Recorded worker duration');
     set('turns', `${number(run.turns)} / ${number(run.tool_calls)}`);
     set('verdict', {accept: 'Accepted', reject: 'Rejected', cleanup: 'Cleanup'}[run.verdict] || (run.resumed_by ? 'Superseded' : run.review_in_progress ? 'Reviewing' : 'Pending'));
-    set('verdict-note', run.review_in_progress ? `${duration(run.review_elapsed_s)} review in progress` : run.review_seconds != null ? `${duration(run.review_seconds)} recorded review time` : run.verdict ? 'Review time not recorded' : run.activity_state === 'running' ? 'Worker is still running' : 'No verdict recorded');
-    set('review-time', duration(run.review_in_progress ? run.review_elapsed_s : run.review_seconds));
-    set('review-time-state', run.review_in_progress ? 'Timer running' : run.review_seconds != null ? 'Recorded duration' : 'Not tracked');
+    set('verdict-note', run.review_in_progress ? `${duration(run.review_elapsed_s)} so far`
+      : run.review_seconds != null ? `Review time ${duration(run.review_seconds)}` : run.verdict ? 'Review time not recorded' : '');
     set('run-slug', run.slug);
     const title = presentation.taskTitle(run.task, 'Task not recorded');
     set('run-task', title);
+    set('run-started', presentation.startedLine(run.started));
     set('run-model', [run.model || 'Unknown model', run.provider, run.sandbox && `${run.sandbox} sandbox`].filter(Boolean).join(' · '));
     set('run-repository', run.repo || 'Not recorded');
     set('run-worktree', run.worktree || 'Not recorded');

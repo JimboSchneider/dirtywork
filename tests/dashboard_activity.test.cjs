@@ -97,7 +97,7 @@ function detailRenderer() {
     renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing,
     renderTimeline: nothing, loadChanges: nothing, duration: String, number: String, words: String,
     chips: () => {}, element: (tag, className, content) => new Element(tag, className, content),
-    presentation: {taskTitle: () => 'Task'}, document: {activeElement: null}};
+    presentation: {taskTitle: () => 'Task', startedLine: () => ''}, document: {activeElement: null}};
   vm.createContext(context);
   vm.runInContext(source.slice(toneStart, toneEnd) + source.slice(start, end)
     + '\nthis.render = renderDetail;', context);

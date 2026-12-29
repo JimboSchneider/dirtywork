@@ -54,6 +54,7 @@ class Node {
   closest() { return null; }
   contains(node) { return node === this || this.children.some(child => child.contains(node)); }
   focus() { this.ownerDocument.activeElement = this; }
+  getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
   scrollIntoView() { this.ownerDocument.scrolled = this; }
   getBoundingClientRect() { return {top: 0, bottom: 0, left: 0}; }
   click() { return this.listeners.click?.({target: this}); }
@@ -62,6 +63,7 @@ class Node {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 // The next refresh reads `server.runs` and `server.summary`; `server.lost` gives no answer, `server.error` an error answer.
+// `server.post(run, body)` changes a run as a review request would; `server.now` is the browser's clock.
 async function openPage(server) {
   const nodes = new Map();
   const listeners = {};
@@ -82,28 +84,35 @@ async function openPage(server) {
     nodes.set(node.id, node);
   }
   const summary = {total: 0, active: 0, awaiting_review: 0, demos_without_verdict: 0, cleanup: 0, rejected: 0, ...server.summary};
-  const answer = url => {
+  const answer = (url, options) => {
     if (server.lost) return Promise.reject(new TypeError('Failed to fetch'));
     if (server.error) return Promise.resolve({ok: false, status: 500, json: async () => ({error: server.error})});
-    const slug = url.match(/^\/api\/runs\/([^/]+)$/)?.[1];
+    const posted = options?.method === 'POST' && url.match(/^\/api\/runs\/([^/]+)\//)?.[1];
+    if (posted) server.post(server.runs.find(run => run.slug === decodeURIComponent(posted)), JSON.parse(options.body));
+    const slug = posted || url.match(/^\/api\/runs\/([^/]+)$/)?.[1];
     const body = slug ? {warnings: [], activity: [], ...server.runs.find(run => run.slug === decodeURIComponent(slug))}
       : {runs: server.runs, repositories: server.repositories || [], models: [], warnings: [], task_type_options: [], csrf_token: 'token',
         updated_at: new Date().toISOString(), runs_dir: '/runs', summary: {...summary, ...server.summary}};
-    return Promise.resolve({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body))});
+    return Promise.resolve({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(posted ? {run: body} : body))});
   };
   const stored = new Map(Object.entries(server.stored || {}));
   const storage = {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)),
     removeItem: key => stored.delete(key)};
   const intervals = [];
-  const context = vm.createContext({document, console, Intl, Date, AbortSignal, encodeURIComponent,
-    fetch: url => answer(url), localStorage: storage, sessionStorage: storage, innerWidth: 1320, innerHeight: 900,
+  class Clock extends Date { static now() { return server.now ?? Date.now(); } }
+  const context = vm.createContext({document, console, Intl, Date: Clock, AbortSignal, encodeURIComponent,
+    requestAnimationFrame: listener => listener(), getComputedStyle: () => ({position: 'sticky'}),
+    scrollBy: (x, y) => { document.scrolledBy = y; },
+    fetch: (url, options) => answer(url, options), localStorage: storage, sessionStorage: storage, innerWidth: 1320, innerHeight: 900,
     addEventListener: () => {}, matchMedia: () => ({matches: false}), setTimeout: () => 0, clearTimeout: () => {},
-    setInterval: listener => intervals.push(listener)});
+    setInterval: (listener, every) => intervals.push({listener, every})});
   context.window = context;
   for (const script of ['wopr.js', 'presentation.js', 'app.js']) vm.runInContext(read(script), context);
   await settle();
   const $ = id => document.getElementById(id);
-  return {$, document, refresh: async () => { for (const tick of intervals) tick(); await settle(); },
+  const tick = async every => { for (const interval of intervals) if (interval.every === every) interval.listener(); await settle(); };
+  return {$, document, tick, refresh: () => tick(3000),
+    press: async id => { $(id).focus(); $(id).click(); await settle(); },
     rows: () => $('run-list').children.filter(node => node.dataset.slug),
     choose: async slug => { $('run-list').children.find(node => node.dataset.slug === slug).click(); await settle(); }, settle};
 }

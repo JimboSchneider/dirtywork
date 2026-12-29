@@ -12,7 +12,7 @@ class Element {
     this.tag = tag; this.className = className; this.children = []; this.attributes = {};
     this.dataset = {}; this.style = {setProperty(name, value) { this[name] = value; }};
     this.listeners = {}; this.hidden = false; this.mutations = 0; this._text = content ?? '';
-    this.classList = {toggle: (name, active) => {
+    this.classList = {contains: name => this.className.split(/\s+/).includes(name), toggle: (name, active) => {
       const classes = new Set(this.className.split(/\s+/).filter(Boolean));
       if (active) classes.add(name); else classes.delete(name);
       this.className = [...classes].join(' ');
@@ -24,6 +24,8 @@ class Element {
   appendChild(node) { this.append(node); return node; }
   replaceChildren(...nodes) { this._text = ''; this.children = [...nodes]; this.mutations++; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  focus() {}
   addEventListener(name, listener) { this.listeners[name] = listener; }
   set innerHTML(_) { throw new Error('Offloading evidence must never be interpreted as HTML'); }
 }
@@ -223,7 +225,7 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
     $: id => { assert.ok(nodes[id], `unexpected task type element: ${id}`); return nodes[id]; },
     element: (tag, className, content) => new Element(tag, className, content),
     presentation,
-    AbortSignal, sessionStorage,
+    AbortSignal, sessionStorage, document: {activeElement: null, body: null},
     fetch: async (url, options) => { calls.push({url, options}); return fetchResult(url, options); },
     api: async url => { detailCalls.push(url); return detailResult ? detailResult() : run; },
     renderDetail: detail => { rendered.push(detail); }, refresh: () => {},

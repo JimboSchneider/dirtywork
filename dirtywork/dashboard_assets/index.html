@@ -38,23 +38,8 @@
       <p id="repository-context" class="secondary" role="status" aria-live="polite">Showing all saved repositories.</p>
     </div>
     <div id="error" class="notice error" role="alert" hidden></div>
-    <section class="panel offload-summary" aria-label="Token offloading">
-      <p id="token-scope" class="scope-label">Lifetime · all repositories · including demos</p>
-      <div class="offload-grid">
-        <div class="offload-main"><h2 class="eyebrow" data-help="offloaded">Tokens offloaded</h2><strong id="offloaded-tokens">—</strong><span class="secondary">Gross worker usage · recorded at run end</span></div>
-        <div><span class="eyebrow" data-help="accepted-tokens">Accepted work</span><strong id="accepted-tokens">—</strong><span id="accepted-tokens-note" class="secondary">No recorded usage yet</span></div>
-        <div><span class="eyebrow" data-help="coverage">Runs with usage</span><strong id="token-coverage">— / —</strong><span id="token-breakdown" class="secondary">Input + output tokens</span></div>
-      </div>
-      <details class="offload-method"><summary>How this relates to savings</summary><p>Recorded worker input + output tokens are a proxy for work offloaded from the orchestrator. These are not measured net frontier-token savings: tokenizers and execution paths differ, repeated input context is included, and orchestration/review tokens are not subtracted. All runs with complete recorded usage contribute, including rejected runs; accepted work is shown separately. Missing usage is excluded; providers that omit usage may have recorded zeros. Totals update when usage is written at run end.</p></details>
-    </section>
     <div id="empty" class="empty-state" hidden><span class="eyebrow">Ready when you are</span><h2>No runs yet.</h2><p>Run a dirtywork task and its activity will appear here automatically.</p><code>dirtywork run --repo /path/to/repo "Your task"</code></div>
     <section id="activity-view" role="tabpanel" aria-labelledby="activity-tab">
-      <p class="scope-label">Selected run</p>
-      <div class="metrics">
-        <article class="metric"><span class="eyebrow" data-help="worker-time">Worker time</span><strong id="worker-time">—</strong><span id="worker-time-note" class="secondary">Select a run</span></article>
-        <article class="metric"><span class="eyebrow" data-help="turns">Turns / tool results</span><strong id="turns">— / —</strong><span class="secondary">Observed in run evidence</span></article>
-        <article class="metric"><span class="eyebrow" data-help="verdict">Review verdict</span><strong id="verdict">—</strong><span id="verdict-note" class="secondary">Separate from worker completion</span></article>
-      </div>
       <p id="run-loading" class="secondary" role="status" hidden>Loading selected run…</p>
       <div class="activity-layout">
         <aside class="panel recent-panel" aria-label="Run selection">
@@ -72,6 +57,7 @@
           <div class="section-head"><span class="run-identifier"><span class="eyebrow" id="run-slug">Selected run</span><span data-help="selected-run"></span></span><span id="run-status" class="chips"></span></div>
           <div id="wopr-run-status" role="status" aria-live="polite" aria-atomic="true"></div>
           <h2 id="run-task">Loading run records…</h2>
+          <div id="run-started" class="secondary"></div>
           <div id="run-model" class="secondary mono"></div>
           <dl class="run-location" aria-label="Run location">
             <div class="run-location-row"><dt>Repository</dt><dd id="run-repository">Not recorded</dd></div>
@@ -79,7 +65,14 @@
             <div class="run-location-row"><dt>Branch</dt><dd id="run-branch">Not recorded</dd></div>
           </dl>
           <div class="stages" id="stages" aria-label="Recorded run stages"><div><span id="stage-start"></span>Started</div><div><span id="stage-work"></span>Activity</div><div><span id="stage-verify"></span>Verify</div><div><span id="stage-review"></span>Review</div></div>
-          <div class="evidence-strip"><div><span class="eyebrow" data-help="verification">Verification</span><strong id="verification">—</strong></div><div><span class="eyebrow" data-help="tokens">Tokens · in / out</span><strong id="tokens">— / —</strong></div><div><span class="eyebrow" data-help="files">Changed files</span><strong id="file-count">—</strong></div><div><span class="eyebrow" data-help="review-time">Review time</span><strong id="review-time">—</strong><span id="review-time-state" class="secondary"></span></div></div>
+          <div class="evidence-strip">
+            <div><span class="eyebrow" data-help="worker-time">Worker time</span><strong id="worker-time">—</strong></div>
+            <div><span class="eyebrow" data-help="turns">Turns / tool results</span><strong id="turns">— / —</strong></div>
+            <div><span class="eyebrow" data-help="verdict">Review verdict</span><strong id="verdict">—</strong><span id="verdict-note" class="secondary"></span></div>
+            <div><span class="eyebrow" data-help="verification">Verification</span><strong id="verification">—</strong></div>
+            <div><span class="eyebrow" data-help="tokens">Tokens · in / out</span><strong id="tokens">— / —</strong></div>
+            <div><span class="eyebrow" data-help="files">Changed files</span><strong id="file-count">—</strong></div>
+          </div>
           <div class="task-type-control"><label for="task-type">Task type</label><span data-help="task-type"></span><select id="task-type" disabled><option value="">Suggesting a type…</option></select><span id="task-type-source" class="secondary"></span><p id="task-type-feedback" class="secondary" role="status" aria-live="polite"></p></div>
           <section id="review-panel" class="review-controls" aria-labelledby="review-controls-heading">
             <div class="section-head"><h3 id="review-controls-heading" data-help="review-actions">Review this run</h3><span id="review-controls-state" class="secondary"></span></div>
@@ -105,6 +98,15 @@
     </section>
     <section id="outcomes-view" role="tabpanel" aria-labelledby="outcomes-tab" hidden>
       <p id="outcomes-scope" class="scope-label">All repositories · including demos</p>
+      <section class="panel offload-summary" aria-label="Token offloading">
+        <p id="token-scope" class="scope-label">Lifetime · all repositories · including demos</p>
+        <div class="offload-grid">
+          <div class="offload-main"><h2 class="eyebrow" data-help="offloaded">Tokens offloaded</h2><strong id="offloaded-tokens">—</strong><span class="secondary">Gross worker usage · recorded at run end</span></div>
+          <div><span class="eyebrow" data-help="accepted-tokens">Accepted work</span><strong id="accepted-tokens">—</strong><span id="accepted-tokens-note" class="secondary">No recorded usage yet</span></div>
+          <div><span class="eyebrow" data-help="coverage">Runs with usage</span><strong id="token-coverage">— / —</strong><span id="token-breakdown" class="secondary">Input + output tokens</span></div>
+        </div>
+        <details class="offload-method"><summary>How this relates to savings</summary><p>Recorded worker input + output tokens are a proxy for work offloaded from the orchestrator. These are not measured net frontier-token savings: tokenizers and execution paths differ, repeated input context is included, and orchestration/review tokens are not subtracted. All runs with complete recorded usage contribute, including rejected runs; accepted work is shown separately. Missing usage is excluded; providers that omit usage may have recorded zeros. Totals update when usage is written at run end.</p></details>
+      </section>
       <div class="metrics">
         <article class="metric"><span class="eyebrow" data-help="acceptance">Accepted / reviewed</span><strong id="accepted">—</strong><span id="accepted-note" class="secondary">Accept and reject verdicts only</span></article>
         <article class="metric"><span class="eyebrow" data-help="median-worker">Median worker time</span><strong id="median-worker">—</strong><span id="median-worker-note" class="secondary"></span></article>
