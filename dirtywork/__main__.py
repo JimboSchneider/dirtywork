@@ -720,6 +720,7 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
             export_status = artifacts.export_status
         except Exception:
             message += f" (docker volume kept for recovery: {sandbox.volume})"
+    cancel.hold_interrupts()
 
     contract = _contract_fields({}, ctx)
     if runner is not None:
@@ -784,10 +785,12 @@ def _tear_down(sandbox, transcript) -> None:
 
 def _finish_run(end: RunEnd, *, run_dir: Path, sandbox, transcript) -> int:
     """The one way every run ends: record it, clean up, print the result."""
+    cancel.hold_interrupts()
     _update_run_json(run_dir, **end.fields)
     if end.error is not None:
         _err(end.error)
     _tear_down(sandbox, transcript)
+    cancel.release_second_interrupt()   # a Docker sandbox did this at the start of its stop()
     print(json.dumps(end.payload, indent=2))
     return 0 if end.payload["status"] == "completed" else 1
 
@@ -993,7 +996,10 @@ def _execute(ctx: RunContext, args, client) -> int:
 
         def finalize():
             cancel.hold()   # the run is ending: a late signal must not cut the export or replace the status
-            artifacts = sandbox.finalize()
+            try:
+                artifacts = sandbox.finalize()
+            finally:
+                cancel.hold_interrupts()    # the export is over: a Ctrl-C must not lose what it gave
             return {
                 "diff_stat": artifacts.diff_stat,
                 "untracked": artifacts.untracked,  # host mode: git status ?? entries; docker mode: "" (git add -A folds new files into diff_stat)
@@ -1055,6 +1061,7 @@ def _execute(ctx: RunContext, args, client) -> int:
     except Exception as e:
         cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing
         if not sandbox_started and isinstance(e, (SandboxError, WorkspaceError)):
+            cancel.hold_interrupts()    # nothing to export: record it and be done
             end = _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
                               transcript_path=transcript_path)
         else:
@@ -1072,6 +1079,7 @@ def _execute(ctx: RunContext, args, client) -> int:
                 # the worktree is rolled back as on a setup failure. In Docker
                 # mode it holds no checkout yet, and a resume would mirror that.
                 # SIGTERM and SIGHUP never get here: they are held until the sandbox is whole.
+                cancel.hold_interrupts()
                 _roll_back_worktree(ctx)
             end = _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
                             transcript=transcript, run_dir=run_dir,

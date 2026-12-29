@@ -574,6 +574,8 @@ class DockerSandbox:
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
         host_read_tree(self._worktree)
+        # The volume is let go: a Ctrl-C from here on must not lose the result.
+        cancel.hold_interrupts()
         self.export_pending = False
         self._finalized = artifacts
         return artifacts
