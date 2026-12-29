@@ -23,9 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir, workspace
-from .review import closed_status, effective_run_status, record_note, record_verdict, start_review
+from .review import (closed_status, effective_run_status, process_state, record_note,
+                     record_verdict, start_review)
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
-                     load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
+                     load_prior_run, no_finished_export, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
                      occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
                      never_started_refusal, never_started_way_on, worker_never_started)
@@ -694,7 +695,7 @@ def cmd_export(args) -> int:
         print(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export",
               file=sys.stderr)
         return 2
-    if data.get("status") == "running" and pid_alive(data.get("host_pid")):
+    if data.get("status") == "running" and process_state(data) == "running":
         print(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
               f"wait for it to finish before exporting", file=sys.stderr)
         return 2
@@ -1039,11 +1040,11 @@ def _staleness(slug: str, data: dict, force: bool):
     stale; 'running' is stale only with a confirmed-dead host_pid AND --force."""
     if data.get("status") != "running":
         return True, None
-    host_pid = data.get("host_pid")
-    if not isinstance(host_pid, int) or isinstance(host_pid, bool):
-        return False, "status is 'running' and no host_pid is recorded to check"
-    if pid_alive(host_pid):
-        return False, f"status is 'running' and its host process ({host_pid}) is alive"
+    state = process_state(data)
+    if state == "unconfirmed":
+        return False, "status is 'running' and no usable process id is recorded to check"
+    if state == "running":
+        return False, f"status is 'running' and its host process ({data['host_pid']}) is alive"
     if force:
         return True, None
     dead = "status is 'running' with a dead host process"

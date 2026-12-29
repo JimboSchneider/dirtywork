@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from .osfs import open_nofollow
-from .resume import pid_alive
+from .resume import pid_alive, usable_pid
 from datetime import datetime, timezone
 
 
@@ -104,6 +104,14 @@ def final_status(status, extra) -> str:
     return status
 
 
+def process_state(data):
+    """"running", "inactive" (gone) or "unconfirmed" (no usable process id) for the run's host process."""
+    pid = data.get("host_pid")
+    if not usable_pid(pid):
+        return "unconfirmed"
+    return "running" if pid_alive(pid) else "inactive"
+
+
 def effective_run_status(data, end=None, *, run_dir=None):
     """Return display status and activity without modifying stored metadata."""
     status = data.get("status")
@@ -119,9 +127,7 @@ def effective_run_status(data, end=None, *, run_dir=None):
             status = (final_status(terminal_status, end) if isinstance(terminal_status, str)
                       and terminal_status and terminal_status != "running" else "ended")
     if status == "running":
-        pid = data.get("host_pid")
-        valid_pid = type(pid) is int and 0 < pid <= 2 ** 31 - 1
-        activity = "unconfirmed" if not valid_pid else "running" if pid_alive(pid) else "inactive"
+        activity = process_state(data)
     else:
         activity = "unknown" if status == "unknown" else "ended"
     return status, activity

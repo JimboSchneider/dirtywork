@@ -184,6 +184,14 @@ def test_a_recorded_end_means_what_the_run_would_have_written(end, means):
     assert review.effective_run_status({"status": "running"}, record) == (means, "ended")
 
 
+@pytest.mark.parametrize("pid,state", [
+    (101, "running"), (102, "inactive"), (None, "unconfirmed"), (0, "unconfirmed"), (True, "unconfirmed"),
+    ("123", "unconfirmed"), (2 ** 31, "unconfirmed")])
+def test_process_state(monkeypatch, pid, state):
+    monkeypatch.setattr(review, "pid_alive", lambda p: p == 101)
+    assert review.process_state({"host_pid": pid}) == state
+
+
 def test_transcript_end_gives_the_last_end_and_the_last_time(tmp_path):
     _transcript(tmp_path, {"event": "run_end", "ts": T1, "status": "completed"},
                 {"event": "run_end", "ts": T2, "status": "timeout"}, {"event": "note", "ts": T3})

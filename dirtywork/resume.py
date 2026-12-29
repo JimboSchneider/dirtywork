@@ -274,11 +274,16 @@ def load_prior_run(run_dir: Path) -> dict:
     return data
 
 
+def usable_pid(pid) -> bool:
+    """Whether `pid` can be the id of a process: a positive integer that the operating system takes."""
+    return isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid <= 2 ** 31 - 1
+
+
 def pid_alive(pid, *, win=None) -> bool:
     """Is `pid` a live process? POSIX: os.kill(pid, 0). Windows: OpenProcess +
     GetExitCodeProcess -- never os.kill, whose signal 0 is CTRL_C_EVENT and
     would Ctrl-C the operator's own console (#96). `win` is for tests."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+    if not usable_pid(pid):
         return False
     if os.name == "nt":
         return _pid_alive_windows(pid, osfs.win32() if win is None else win)
