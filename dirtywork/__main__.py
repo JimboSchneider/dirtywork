@@ -1202,6 +1202,12 @@ def _add_runs_parsers(sub) -> None:
     clean_p.add_argument("--keep-transcript", action="store_true", default=False)
     clean_p.add_argument("--force", action="store_true", default=False)
 
+    end_p = runs_sub.add_parser(
+        "end", help="close a run that is recorded as running although its process is gone; deletes nothing")
+    end_p.add_argument("slug", nargs="?", default=None, help="the run to close")
+    end_p.add_argument("--all", action="store_true", default=False,
+                       help="close every such run; skips a run whose process is alive")
+
     review_p = runs_sub.add_parser("review-start", help="start timing review of a finished run")
     review_p.add_argument("slug")
     verdict_p = runs_sub.add_parser("verdict", help="record accept/reject/cleanup and stop a review timer")

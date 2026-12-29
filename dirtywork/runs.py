@@ -23,8 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir, workspace
-from .review import (closed_status, effective_run_status, process_state, record_note,
-                     record_verdict, start_review)
+from .review import (NotRunning, StillRunning, closed_status, effective_run_status, end_dead_run, process_state,
+                     record_note, record_verdict, start_review)
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
@@ -1015,18 +1015,19 @@ def cmd_snapshot(args) -> int:
 def dispatch(args) -> int:
     """`main()` routes `dirtywork runs <sub>` here. Each later task adds one
     entry to this table and one parser block in `__main__._add_runs_parsers`."""
-    if args.runs_cmd == "clean":
+    if args.runs_cmd in ("clean", "end"):
         if not args.all and not args.slug:
-            print("error: 'runs clean' needs a slug or --all", file=sys.stderr)
+            print(f"error: 'runs {args.runs_cmd}' needs a slug or --all", file=sys.stderr)
             return 2
         if args.all and args.slug:
-            print("error: 'runs clean' takes a slug or --all, not both", file=sys.stderr)
+            print(f"error: 'runs {args.runs_cmd}' takes a slug or --all, not both", file=sys.stderr)
             return 2
     handlers = {
         "list": cmd_list,
         "show": cmd_show,
         "export": cmd_export,
         "clean": cmd_clean,
+        "end": cmd_end,
         "verdict": cmd_verdict,
         "note": cmd_note,
         "review-start": cmd_review_start,
@@ -1505,6 +1506,47 @@ def _keep_volume_why(slug: str, data: dict) -> str:
             f"-- run it to see why")
 
 
+def _chosen_slugs(args) -> list:
+    """The runs a command that takes a slug or --all is about."""
+    return [d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug]
+
+
+def cmd_end(args) -> int:
+    """Close runs that are recorded as running although their process is gone. Deletes nothing, asks
+    Docker nothing, and does not wait for an export of the same run: that writes other fields, and the
+    status comes out the same whichever is first (closed_status)."""
+    failed = said = False
+    for slug in _chosen_slugs(args):
+        try:
+            run_dir, data = _open_run(slug)
+            if args.all and data.get("status") != "running":
+                continue
+            # Asked first: an export that finishes before run.json is read again has closed the run itself.
+            busy = rundir.export_lock_held(run_dir)
+            data = rundir.update_run_json(run_dir, lambda current: end_dead_run(current, run_dir=run_dir))
+        except (RunsError, OSError, ValueError) as e:
+            if args.all and isinstance(e, NotRunning):
+                continue                # it ended between the look and the write: nothing to close
+            if args.all and isinstance(e, StillRunning):
+                print(f"skip: '{slug}': {e}")
+                said = True
+                continue
+            print(f"error: cannot end '{slug}': {e}", file=sys.stderr)
+            failed = True
+            continue
+        said = True
+        print(f"ended '{slug}' as {data['status']}")
+        if busy:
+            print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
+                  f"volume or the worktree")
+        elif no_finished_export(data):
+            print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
+                  f"{_keep_volume_why(slug, data)}")
+    if args.all and not said and not failed:
+        print("no run to end")
+    return 2 if failed else 0
+
+
 def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     """(action, detail) pairs describing what happened. Any action starting with
     'skip' means something was deliberately left alone -- never a silent no-op."""
@@ -1572,9 +1614,8 @@ def _clean_locked(slug: str, *, force: bool) -> tuple:
 
 
 def cmd_clean(args) -> int:
-    slugs = ([d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
     any_skipped = False
-    for slug in slugs:
+    for slug in _chosen_slugs(args):
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
                                          force=args.force):
             print(f"{action}: {detail}")
