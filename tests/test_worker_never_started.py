@@ -42,6 +42,11 @@ def _sibling(tmp_path, slug, wt, *, events=("run_start",), **extra):
     return run_dir
 
 
+def _clean(capsys, slug="slug1", force=False):
+    rc = runs.cmd_clean(_args(slug, force=force))
+    return rc, capsys.readouterr().out
+
+
 # ---- the predicate ----
 
 
@@ -78,6 +83,18 @@ def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
     _sibling(tmp_path, "b", wt, events=(), started="2026-01-02", **extra)
     a = {"worktree": str(wt), "started": "2026-01-01", "resumed_by": "b"}
     assert later_run_in_worktree(tmp_path / "runs", a, "a") == later
+
+
+@pytest.mark.parametrize("status", ["interrupted", "running"])
+def test_clean_and_force_texts_name_the_later_run(tmp_path, repo, monkeypatch, capsys, status):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), resumed_from="old",
+                          status=status, host_pid=999999, started="2026-01-01")
+    _sibling(tmp_path, "later", wt, export_status="ok", started="2026-01-03")
+    (wt / "c.txt").write_text("c")
+    rc, out = _clean(capsys)
+    assert rc == 1
+    assert "the worktree as it is: it may hold the work of run later" in out
+    assert f"removes the worktree {wt}, which may hold the work of run later, with any" in out
 
 
 @pytest.mark.parametrize("then, sentence", [

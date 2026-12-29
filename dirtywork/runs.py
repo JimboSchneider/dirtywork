@@ -27,7 +27,7 @@ from .review import effective_run_status, record_note, record_verdict, start_rev
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
-                     occupied_ways_on, volume_in_use_note)
+                     occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -776,8 +776,8 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
                 f"this command will not merge or replace either. {move_out}")
     if state == "later-run":
         return (f"run '{later}' was started in worktree {worktree}, or exported into it, after '{slug}' was "
-                f"started, so the files there may be the work of '{later}', and this command will not "
-                f"replace them. If '{later}' is still running, wait for it first. {move_out}")
+                f"started, so the worktree {may_hold(later)}, and this command will not "
+                f"replace what is there. If '{later}' is still running, wait for it first. {move_out}")
     return None
 
 
@@ -1382,7 +1382,9 @@ def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
     does = ["skips the check that keeps a volume with no finished export"] if guarded else []
     takes = []
     if fate == "removes":
-        takes.append(f"removes the worktree {data['worktree']} with any uncommitted changes in it")
+        later = later_run_in_worktree(rundir.RUNS_DIR, data, slug)
+        whose = f", which {may_hold(later)}," if later else ""
+        takes.append(f"removes the worktree {data['worktree']}{whose} with any uncommitted changes in it")
     stashes = _stash_targets(data, slug, fate != "keeps")
     if stashes:
         takes.append(f"deletes {', '.join(str(p) for p in stashes)} beside the worktree")
@@ -1417,7 +1419,7 @@ def _keep_volume_why(slug: str, data: dict) -> str:
     state = None
     if data.get("worktree"):  # a run.json without one is not the current directory
         try:
-            state, _ = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
+            state, later = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
         except OSError:
             pass
     if state in EXPORT_ACCEPTS:
@@ -1429,6 +1431,9 @@ def _keep_volume_why(slug: str, data: dict) -> str:
         return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
                 f"into; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
                 f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
+    if state == "later-run":
+        return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
+                f"{may_hold(later)} -- run it to see what to move")
     return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
             f"-- run it to see why")
 

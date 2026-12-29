@@ -78,6 +78,11 @@ def _t3(slug, status):
             f"as it is -- run it to see why")
 
 
+def _t5(slug, status, later="newer"):
+    return (f"{_head(slug, status)}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: "
+            f"it may hold the work of run {later} -- run it to see what to move")
+
+
 def _skip(text, slug="slug1"):
     return f"skip-volume: 'dw-{slug}-work': {text}"
 
@@ -172,13 +177,13 @@ def test_late_window_gets_the_second_text(tmp_path, repo, monkeypatch, capsys):
     _check_kept(run_dir, wt, fake, capsys, rc, _second("slug1", "n/a"))
 
 
-def test_late_window_of_a_run_a_later_run_resumed_gets_the_third_text(tmp_path, repo, monkeypatch,
+def test_late_window_of_a_run_a_later_run_resumed_names_that_run(tmp_path, repo, monkeypatch,
                                                                        capsys):
     wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, "slug1", export_status="n/a",
                                resumed_by="newer")
     (wt / "work.txt").write_text("x")
     rc = runs.cmd_clean(_args("slug1"))
-    _check_kept(run_dir, wt, fake, capsys, rc, _third("slug1", "n/a"), SKIPS)
+    _check_kept(run_dir, wt, fake, capsys, rc, _skip(_t5("slug1", "n/a")), SKIPS)
 
 
 def test_missing_worktree_says_it_is_gone_and_the_volume_can_be_read_by_hand(tmp_path, repo, monkeypatch, capsys):
@@ -317,7 +322,7 @@ def test_force_with_a_skip_prints_the_old_line(tmp_path, repo, monkeypatch, caps
 
 
 @pytest.mark.parametrize("state, text", [
-    ("pristine", _t1), ("prior", _t1), ("occupied", _t2), ("occupied-resumed", _t3),
+    ("pristine", _t1), ("prior", _t1), ("occupied", _t2), ("occupied-resumed", _t5),
     ("stash-blocked", _t3), ("missing", _t4), ("none", _t3)])
 def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
         tmp_path, repo, monkeypatch, capsys, state, text):
@@ -410,5 +415,6 @@ def test_the_first_text_is_printed_exactly_when_the_real_export_goes_on(
     out = capsys.readouterr().out.splitlines()
     assert (_first("slug1", "n/a") in out) == export_goes_on("slug1", monkeypatch)
     assert (_second("slug1", "n/a") in out) == (state == "occupied")
-    assert (_third("slug1", "n/a") in out) == (state in ("stash-blocked", "later-run"))
+    assert (_third("slug1", "n/a") in out) == (state == "stash-blocked")
+    assert (_skip(_t5("slug1", "n/a")) in out) == (state == "later-run")
     assert (_skip(_t4("slug1", "n/a")) in out) == (state == "missing")

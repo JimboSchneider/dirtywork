@@ -32,8 +32,8 @@ def kept_notice(kept):
 
 def _later_refusal(later, wt, slug="slug1"):
     return (f"error: run '{later}' was started in worktree {wt}, or exported into it, after '{slug}' was "
-            f"started, so the files there may be the work of '{later}', and this command will not replace "
-            f"them. If '{later}' is still running, wait for it first. {move_out_text(slug)}\n")
+            f"started, so the worktree may hold the work of run {later}, and this command will not replace "
+            f"what is there. If '{later}' is still running, wait for it first. {move_out_text(slug)}\n")
 
 
 def _prior(wt):
