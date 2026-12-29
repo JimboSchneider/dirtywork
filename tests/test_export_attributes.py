@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import io
+import os
+import subprocess
 import tarfile
 from pathlib import Path
+
+import pytest
 
 from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.sandbox.export import export_run
@@ -37,10 +41,74 @@ def _export(tmp_path, ls_files: bytes, tar: bytes):
 
 def test_init_script_overrides_worker_and_repo_attributes():
     attrs = next(p for p in ENV_INIT_SCRIPT.split("; ") if "info/attributes" in p and "echo" in p)
-    for rule in ("-export-ignore", "-export-subst", "diff=dw-none", "-text", "-eol", "-filter"):
+    for rule in ("-export-ignore", "-export-subst", "diff=dw-none", "-filter"):
         assert rule in attrs
     assert " -diff" not in attrs and "binary" not in attrs  # a real binary stays binary
     assert "{" not in attrs  # the script goes through str.format
+
+
+def _git(cwd, *args, **env) -> bytes:
+    """Real git without any config of the machine, as in the export container."""
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, check=True,
+        capture_output=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                                  "GIT_CONFIG_NOSYSTEM": "1", **env}).stdout
+
+
+def _checkout_and_export_dir(tmp_path, attributes: str, files: dict):
+    """A commit, its checkout, and an export git directory as the init script makes it."""
+    repo, work, gitdir = tmp_path / "repo", tmp_path / "work", tmp_path / "gitdir"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / ".gitattributes").write_bytes(attributes.encode())
+    for name, content in files.items():
+        (repo / name).write_bytes(content)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    _git(tmp_path, "clone", "-q", str(repo), str(work))
+    (work / ".git").rename(gitdir)
+    (gitdir / "info").mkdir(exist_ok=True)
+    (gitdir / "info" / "attributes").write_text(EXPORT_ATTRIBUTES + "\n")
+    return work, {"GIT_DIR": str(gitdir), "GIT_WORK_TREE": str(work)}
+
+
+def _export_tree(work, env) -> str:
+    _git(work, "read-tree", "HEAD", **env)
+    _git(work, "add", "-A", **env)
+    return _git(work, "write-tree", **env).decode().strip()
+
+
+@pytest.mark.parametrize("attributes", [
+    "*.bat text eol=crlf\n", "* text=auto eol=crlf\n", "*.id ident\n",
+    "*.u16 text working-tree-encoding=UTF-16\n",
+])
+def test_files_that_nobody_touched_are_not_changes(tmp_path, attributes):
+    work, env = _checkout_and_export_dir(tmp_path, attributes, {
+        "a.txt": b"one\ntwo\n", "run.bat": b"@echo off\necho hi\n", "v.id": b"$Id$\n",
+        "w.u16": "hello\n".encode("utf-16")})
+    (work / "a.txt").write_bytes((work / "a.txt").read_bytes().replace(b"two", b"three"))
+    tree = _export_tree(work, env)
+    assert _git(work, "diff", "--name-only", "HEAD", tree, **env) == b"a.txt\n"
+    assert _git(work, "diff", "--numstat", "HEAD", tree, **env) == b"1\t1\ta.txt\n"
+    # the exported files are the files of the worker, byte for byte
+    with tarfile.open(fileobj=io.BytesIO(_git(work, "archive", "--format=tar", tree, **env))) as tar:
+        exported = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+    assert exported == {p.name: p.read_bytes() for p in work.iterdir() if p.is_file()}
+
+
+def test_attributes_of_the_worker_hide_no_file_and_no_content(tmp_path):
+    work, env = _checkout_and_export_dir(tmp_path, "", {"a.txt": b"one\n", "b.txt": b"$Format:%H$\n"})
+    (work / ".gitattributes").write_text("* -diff export-ignore export-subst filter=evil\n")
+    (work / "a.txt").write_bytes(b"two\n")
+    ran = tmp_path / "ran"
+    _git(work, "config", "filter.evil.clean", f"touch '{ran.as_posix()}'; cat", **env)
+    tree = _export_tree(work, env)
+    patch = _git(work, "diff", "HEAD", tree, **env)
+    assert b"-one\n+two\n" in patch and b"Binary files" not in patch
+    with tarfile.open(fileobj=io.BytesIO(_git(work, "archive", "--format=tar", tree, **env))) as tar:
+        assert sorted(tar.getnames()) == [".gitattributes", "a.txt", "b.txt"]
+        assert tar.extractfile("b.txt").read() == b"$Format:%H$\n"
+    assert not ran.exists()
 
 
 def test_init_exec_carries_the_attributes_override(tmp_path):
