@@ -457,7 +457,7 @@ of whether the run is still going:
   run as a Markdown report instead (header block whose `task` field is a
   one-line preview, a `## Task` section with the full task text, one
   `### Turn N` section per assistant turn, collapsible `<details>` tool
-  results, blockquote callouts for nudges/guardrail blocks/sandbox resets/stray kills,
+  results, blockquote callouts for nudges/refused calls/sandbox resets/stray kills,
   the harness text a tool result carried to the model (1.0: a fenced
   "harness → model" block), `(sent as: [empty reply])` on a turn the harness
   had to pad, a `## Result` section, and with `--diff` the patch in a fenced
@@ -553,8 +553,10 @@ of whether the run is still going:
     With the worktree gone it says how to read the
     volume by hand, as below. Otherwise, where `runs export` would accept the worktree, it says to run
     `dirtywork runs export <slug>` first. Where the worktree is gone, it says
-    so; the volume can then be read by hand (`docker run --rm -v
-    dw-<slug>-work:/work:ro <image> ls -la /work`). Where `runs export` would refuse for
+    so; the volume can then be read by hand (`docker volume inspect
+    dw-<slug>-work && docker run --rm -v dw-<slug>-work:/work:ro <image>
+    ls -la /work`; without the first part, Docker would create a volume that is
+    not there). Where `runs export` would refuse for
     another reason (a later run came into the worktree, say), it says so. For a
     first run with files in its worktree and no later run there, it gives the
     same two ways on as `resume` does. The worktree, branch and run directory are kept as
@@ -581,7 +583,12 @@ of whether the run is still going:
   - never deletes a branch unless it's still the one actually checked out
     in the worktree (protects against deleting the wrong branch if you
     checked out something else there by hand). A branch that no longer
-    exists gets an `absent-branch:` line and is not a refusal.
+    exists gets an `absent-branch:` line and is not a refusal. As of 0.15 a
+    run whose worktree and branch are both gone is therefore cleaned
+    completely, and its run directory goes too. 0.14 always kept that
+    directory, so the first `runs clean --all` after an upgrade can remove
+    many old records, with their verdicts and patches, from the dashboard. Use
+    `--keep-transcript` to keep `run.json` and `transcript.jsonl`.
   - a run whose worktree was taken over by a later `resume`
     (`resumed_by` set) keeps its worktree and branch — they belong to the
     newest run in the chain; clean that run instead.
@@ -911,8 +918,8 @@ are not part of the installed package.
   --max-worktree-mb <n> --max-worktree-files <n>` after raising the limit
   that tripped it (see [Inspecting, cleaning up and re-exporting
   runs](#inspecting-cleaning-up-and-re-exporting-runs)). To salvage the
-  tree by hand instead, inspect the volume directly (`docker run --rm -v
-  dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
+  tree by hand instead, inspect the volume directly (`docker volume
+  inspect dw-<slug>-work && docker run --rm -v dw-<slug>-work:/work <image> ...`), or discard it with `docker volume rm
   dw-<slug>-work` once you're done. If Docker says that the volume is in use,
   first remove the leftover containers with
   `docker rm -f dw-<slug> dw-<slug>-export`.

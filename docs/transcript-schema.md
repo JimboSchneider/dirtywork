@@ -7,7 +7,7 @@ written by the CLI's own failure path, are flushed immediately), so `tail -f`
 shows a run one turn at a time and a hard kill loses at most the current turn.
 Every line has at least `ts` (UTC ISO-8601, stamped when the event happened,
 not when it was flushed) and `event`
-(one of the nine event names below). `schema_version` marks the overall
+(one of the ten event names below). `schema_version` marks the overall
 version and appears once, on `run_start`, and again in the CLI's stdout JSON
 and in `run.json` — not on every line.
 
@@ -139,9 +139,12 @@ strict chat templates (Mistral/Devstral) reject.
 
 ### `guardrail_block`
 
-One per `BLOCKED:`-prefixed tool result (a bash denylist hit, for example).
-Written by the tool registry itself (`ToolRegistry(transcript=…)`), not by the
-runner — this moved from `ToolExecutor` in sub-project 3.
+One per call that the tool itself refused with a `BLOCKED:` result. Written by
+the tool registry (`ToolRegistry(transcript=…)`), not by the runner — this
+moved from `ToolExecutor` in sub-project 3. Since the Worker Action Firewall
+decides on every call first, a bash denylist hit or a path outside the
+worktree normally appears as a `firewall_denial` instead, and this event only
+for a call that the firewall let through.
 
 | Field | v1 | v2 | Type | Notes |
 |---|---|---|---|---|
@@ -156,8 +159,11 @@ written by the Runner (`dirtywork/firewall_gate.py`), not the registry, for ever
 denied call at the moment it is reached — immediately before that call's own
 `tool_result`. Never written for `ALLOW`. Fields are `outcome.event.to_dict()`
 plus `tool`; when every event factory the outcome's path reaches has failed, a
-minimal `event_missing` record is written instead (see below). Prose expanded
-later.
+minimal `event_missing` record is written instead (see below). The worker sees
+the refusal in the `tool_result` that follows: `BLOCKED: …` when `reason_class`
+is `authority`, `ERROR: …` for the other classes. The event carries the reason
+as a code and not the refused command or path; the arguments are in that
+`tool_result`.
 
 | Field | v1 | v2 | Type | Notes |
 |---|---|---|---|---|
@@ -171,7 +177,7 @@ later.
 | `decision` | | ✓ | `"deny"` | |
 | `reason_code` | | ✓ | string | the `ReasonCode` value |
 | `reason_class` | | ✓ | string | `authority`, `malformed`, `bounds`, or `internal` |
-| `action_identity` | | ✓ | object | canonical identity of the denied action. **Sparse**: absent on an `event_missing` record |
+| `action_identity` | | ✓ | string | canonical identity of the denied action, a SHA-256 in hex. **Sparse**: absent on an `event_missing` record |
 | `semantic_status` | | ✓ | string | **Sparse**: absent on an `event_missing` record |
 | `event_missing` | | ✓ | boolean | **Sparse**: present (`true`) only when every event factory the outcome's own path reaches raised — the record then carries only `schema_version`, `turn`, `call_id`, `tool`, `decision`, `reason_code`, `reason_class` and `event_missing`, with `reason_code: "firewall_internal_error"` and `reason_class: "internal"` |
 
@@ -318,7 +324,7 @@ run-level fields that are known even when the agent loop never started).
 `watchdog_violation_kind`, `stuck_on`, `files_changed`,
 `files_changed_truncated`, `last_tool_result`, `last_assistant_text`, `verify`,
 `trimmed_turns`, `timeouts`, `context_window_source`, `truncations`, `changed` (1.0, #65/#66;
-`changed_reason` rides along when present),
+`changed_reason` rides along when present), `firewall_denials`, `firewall_internal_errors`,
 and `export_status` on the exception-recovery path.
 Per this project's compatibility rule the stdout JSON may only gain fields,
 never lose or rename `status`, `worktree`, `branch`, `transcript`, `turns`,
@@ -384,6 +390,8 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `trimmed_turns` | end | 0.9: turns on which at least one tool result was trimmed to fit the context budget; `0` when nothing was trimmed |
 | `timeouts` | end | 0.9: how many `bash` tool calls timed out; `0` when none did |
 | `truncations` | end | 1.0 (#65): turns that produced a truncation message; `0` when none did |
+| `firewall_denials` | end | tool calls the Worker Action Firewall refused, malformed calls included; `0` when none were |
+| `firewall_internal_errors` | end | how many of those were errors of the firewall itself |
 | `changed` | end | 1.0 (#66): whether the worktree fingerprint changed between run start and the run's newest measurement; null when the guard could not measure |
 | `changed_reason` | end | 1.0 (#66): why the newest measurement failed, only when `changed` is null for that reason (absent otherwise) |
 | `allow_commit` | start | (bool) records whether the run's system prompt told the worker to commit as it went (`--allow-commit`, host mode only — see [the machine contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md)). A run that predates the flag has no such key. |
@@ -422,7 +430,7 @@ preview; `finish` results are shown in full), a `> **harness → model:**`
 callout with the fenced `follow_up` text under a result that carried one,
 `_(sent as: [empty reply])_` under an assistant turn stored with a
 placeholder, `[not finished]` on a `finish` that did not finish the run, and
-its `nudge`/`guardrail_block`/`sandbox_reset`/`stray_kill` events as blockquote callouts
+its `nudge`/`firewall_denial`/`guardrail_block`/`sandbox_reset`/`stray_kill` events as blockquote callouts
 (`stray_kill` and a `sandbox_reset` with `strays` list the killed commands as code spans).
 Token counts in the header come from
 `run_end.usage`, and the final message from the `finish` call's `summary`,

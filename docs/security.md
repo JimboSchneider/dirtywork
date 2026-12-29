@@ -242,8 +242,11 @@ before any rule runs (reason code `string_too_long`).
   worktree is allowed — only paths that leave it are blocked), downloads
   piped to a shell, system-control commands, redirects outside the
   worktree.
-- Every denylist rejection is logged to the transcript as a
-  `guardrail_block` event, so attempted escapes are visible at review time.
+- Every refusal is logged to the transcript, so attempted escapes are visible
+  at review time. The Worker Action Firewall decides on each call first and
+  writes a `firewall_denial` event with a `reason_code`; `runs show` prints
+  both. A `guardrail_block` event comes only from the second check, inside the
+  tool, for a call the firewall let through.
 - As of 0.15 the worker's `bash` environment also sets
   `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and
   `PYTHONNOUSERSITE=1`. `HOME` is the worktree, so without them a
@@ -385,10 +388,21 @@ The rules would rather refuse a plain read than miss a write, so as of
   interpreter's: `curl -s URL | ssh host cat`;
 - a word of more than 1,024 characters right after a download pipe;
 - a comment or a here-document body that spells a protected command with
-  quotes in it: `echo hi # "su""do"`.
+  quotes in it: `echo hi # "su""do"`;
+- a `curl` or `wget` line with `2>&1` or an `&` in its URL before a pipe into
+  an interpreter, as the same line without them already was, also when the
+  pipe stands on a later line: `curl -s URL 2>&1 | python3 -m json.tool`.
+  Save the download to a file and read the file.
+
+A protected command named inside quotes, in a commit message or a search
+pattern for example, is refused as if it were run: `grep -rn 'git push' docs`.
+That is not new in 0.15, but in host mode it now includes `git stash`.
 
 In host mode only:
 
+- `git stash` and `git stash pop`, because all worktrees of a repository share
+  one stash. To put a change aside, save it inside the worktree with
+  `git diff > work.patch` and bring it back with `git apply work.patch`;
 - `git stash list` or `show` in anything but its plain form: with an
   option beyond a short fixed set, with a redirection other than `2>&1`
   or one to `/dev/null`, or with a trailing `&` or comment:
@@ -400,7 +414,14 @@ In host mode only:
 - a `git branch` or `git tag` command with more than 64 argument words,
   or with any word that looks like one of the refused flags, wherever it
   stands: in a message, in a trailing comment, or as a sort key written as
-  a separate word (write `--sort=-key`): `git tag -m 'wip: -f' v1`;
+  a separate word (write `--sort=-key`): `git tag -m 'wip: -f' v1`. That
+  includes words after the `)` that closes a `$(…)`:
+  `make TAG=$(git branch --show-current) -f build.mk`. `git rev-parse
+  --abbrev-ref HEAD` is allowed there;
+- quoted text in which `>|` stands before `/`, `~` or `..`, which reads like a
+  redirect: `sed -i 's|<ROOT>|/app|' index.html` (use another delimiter);
+- a here-document or `python3 -c` text with `rm`, `mv`, `chmod` or `chown` and
+  a later `'.'.join(…)`, which without its quotes reads like a parent path;
 - any command that assigns a `GIT_CONFIG*` variable other than
   `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`. A bare
   mention of such a name, as in `grep GIT_CONFIG_GLOBAL README.md`, is

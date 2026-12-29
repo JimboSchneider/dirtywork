@@ -54,7 +54,8 @@ started. Once `run.json` exists, and before the first model turn, the file is
 written with six fields: `slug`, `run_dir`, `transcript`, `worktree`, `branch`
 and `host_pid`. The write is atomic, so a reader never sees part of the file.
 A file already at PATH is replaced whole. If the path cannot be written, the
-run ends `model_error` and exits 1, and no transcript file is written. The
+run ends `model_error` with a line that names the flag and the path, exits 1,
+and no transcript file is written. The
 worktree and branch are kept; on a Docker-mode `run` the worktree was created
 without a checkout, so it holds no files yet (a known gap). A file left at
 PATH by an earlier launch stays as it was when the write fails, and also when
@@ -87,9 +88,10 @@ timers, running runs, existing verdicts and missing runs exit 2 without writes.
 `dirtywork runs verdict <slug> accept|reject|cleanup [--note TEXT]
 [--review-seconds N]` stops a started timer, saving elapsed wall seconds in
 `review_seconds` with `review_seconds_source: "timer"`. A finite non-negative
-`--review-seconds` is used instead and recorded as `"manual"`. A verdict needs
-one of the two, and `cleanup` follows the same rule. With neither, the command
-exits 2 and writes nothing. The rules live in `record_verdict` in
+`--review-seconds` is used instead and recorded as `"manual"`. As of 0.15 a
+verdict needs one of the two, and `cleanup` follows the same rule; with
+neither, the command exits 2 and writes nothing. (0.14 accepted a verdict
+without a review time, and a second verdict replaced the first.) The rules live in `record_verdict` in
 `dirtywork/review.py`, so they do not depend on what a caller allows. It
 refuses a value outside `accept`, `reject` and `cleanup` (a direct call raises
 `ValueError` and leaves its input unchanged), a run that already has a verdict
@@ -101,7 +103,7 @@ decision is answered again without a write. `time_to_verdict_s` remains
 worker-end-to-verdict delay, including time before review began; it is not
 substituted for review time.
 
-`dirtywork runs note <slug> <text>` stores a note of at most 2,000 characters
+`dirtywork runs note <slug> <text>` (new in 0.15) stores a note of at most 2,000 characters
 in the run's `note` field and exits 0. It needs no review timer. It is allowed
 on a running run and on a superseded or resumed run. It exits 2 and writes
 nothing when the run already has a verdict, when the text is longer than 2,000
@@ -111,7 +113,7 @@ brings no `--note` keeps the note. The dashboard applies the same length rule
 to its review notes.
 
 `dirtywork runs list --json` prints a JSON array with one object per run. Each has a `status` and
-an `activity_state`: `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
+an `activity_state` (new in 0.15): `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
 Both come from the reader the dashboard uses. A run whose `run.json` says
 `running` but whose host process is gone keeps `status: running` with
 `activity_state: inactive`. A run whose `run.json` says `running` (or has no
@@ -120,7 +122,7 @@ that end status. The command never rewrites `run.json`. An unreadable
 `run.json` gives `status: "?"` and `activity_state: "unknown"`. The human list
 shows the same value in an `ACTIVITY_STATE` column.
 
-`dirtywork runs end <slug>`, or `dirtywork runs end --all`, closes a run that is
+`dirtywork runs end <slug>`, or `dirtywork runs end --all` (new in 0.15), closes a run that is
 recorded as `running` although its process is gone (after a hard kill or a power
 cut, for example). It deletes nothing and does not ask Docker. The status
 becomes the end the transcript records, else `interrupted`; `ended` becomes the
@@ -422,9 +424,9 @@ not configurable; a run's tool surface is the same in host and docker mode.
 - `bash(command, timeout=120)` — a shell command in the worktree; 600 s
   maximum. Since 1.0 (#64) `timeout` accepts an integer number of seconds
   (`60`) or a duration string (`"60s"`, `"2m"`); on the wire its schema type
-  is `["integer", "string"]` and the description says exactly that, and a
-  rejected value's `bad arguments` error repeats the same accepted form
-  (`… — got '60x'`) instead of naming only the type. Either spelling
+  is `["integer", "string"]` and the description says exactly that. A value in
+  neither form (`"60x"`, `1.5`) is refused with `ERROR: argument 'timeout' has
+  an invalid type`. Either spelling
   canonicalizes to the same seconds for the stall detector. A command that
   hits its timeout returns
   `ERROR: command timed out after <n>s — it did not finish and its result is
@@ -505,7 +507,9 @@ printed to stdout (nothing else goes to stdout):
   "timeouts": 0,
   "context_window_source": "provider:openai:server",
   "truncations": 0,
-  "changed": true
+  "changed": true,
+  "firewall_denials": 0,
+  "firewall_internal_errors": 0
 }
 ```
 
@@ -557,8 +561,10 @@ added on the normal end-of-run path — i.e. whenever `runner.run()` returns a
 result, `completed` or not — normally `null`; see `run_end` below for what
 each means. `stuck_on`, `files_changed`, `files_changed_truncated`,
 `last_tool_result`, `last_assistant_text`, `verify`, `trimmed_turns`,
-`timeouts`, `context_window_source`, `truncations` and `changed` are present on
-**every** payload (`null`/`[]`/`false`/`0` when they do not apply) — including
+`timeouts`, `context_window_source`, `truncations`, `changed`,
+`firewall_denials` (tool calls that were refused before they ran) and
+`firewall_internal_errors` (how many of those were errors of the firewall
+itself) are present on **every** payload (`null`/`[]`/`false`/`0` when they do not apply) — including
 the two paths below where `runner.run()` never returns, where they carry
 those same defaults rather than being omitted. Four of those 0.8 keys
 are there so a run that ends with an empty `final_message` is still
@@ -578,7 +584,8 @@ during that exception recovery — `finalize_error`, `watchdog_violation` and
 `watchdog_violation_kind` are not present on these two paths, since they
 never got far enough to know.
 
-**Exit codes:**
+**Exit codes** (`130` and `128 + N`, and the `interrupted` result on SIGTERM and
+SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
 
 - `0` — `completed`.
 - `1` — any non-`completed` status (`max_turns`, `timeout`, `stalled`,
@@ -598,7 +605,8 @@ never got far enough to know.
   refusal while a signal is held still exits `2`. A Ctrl-C is still a traceback
   with no JSON in two very short windows: just after `run.json` is first written,
   and when an error has just ended the run and its export has not started.
-  `run.json` then stays `running`.
+  `run.json` then stays `running`. A Ctrl-C during preflight, before the run
+  has a slug, also ends with a traceback; nothing has been created then.
 - A Ctrl-C while a run is ending, which is after its export: the run's end is
   written to `run.json` first, then the container and the volume are removed,
   then the JSON is printed. The first Ctrl-C changes neither the status nor the
@@ -608,8 +616,9 @@ never got far enough to know.
   the volume or does not answer. After a finished export, `dirtywork runs clean
   <slug>` removes what is left; otherwise it keeps the volume and says why. The
   JSON of a failed run is also printed after the removal. In the last moment of
-  the process, when the JSON and the `--result-file` are complete, a Ctrl-C can
-  still end it by the signal or with a traceback.
+  the process, when the `--result-file` is complete, a Ctrl-C, SIGTERM or SIGHUP
+  can still end it by the signal or with a traceback, and stdout can then be empty.
+  Wait for the process to end, or read the `--result-file`.
 - `130`: a second Ctrl-C while a run is ending. The command ends at once, without
   a traceback; a volume that may be left is named as above. The record in
   `run.json` is complete, except in the unlikely case that it could not be
@@ -659,7 +668,10 @@ config, `schema_version: 2`, plus provenance: `worktree`, `base_commit`,
 `context_window`, `context_window_source`, `resumed_from`),
 `assistant` (text + tool calls — text capped at 64 000 chars in the
 transcript only, the full text is still sent to the model), `tool_result`
-(truncated; tool names capped head-and-tail at 200 chars, 1.0/#67), `guardrail_block`, `nudge` (`{"event": "nudge", "kind":
+(truncated; tool names capped head-and-tail at 200 chars, 1.0/#67), `firewall_denial` (a tool call that
+was refused before it ran: `tool`, `reason_code`, `reason_class`),
+`guardrail_block` (a call that the tool itself refused), `verify` (one per
+`--verify` round), `nudge` (`{"event": "nudge", "kind":
 "truncated|empty|text_tool_call|stall|timeout|malformed_entry|stray_kill|sandbox_reset|no_change|unchanged_finish|name_recovered", "turn": N,
 "via": "tool_result|user"}` — eleven kinds; `no_change` (every ten turns, the
 worktree fingerprint equals the previous check's) and `unchanged_finish` (a

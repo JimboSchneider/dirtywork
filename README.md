@@ -260,7 +260,7 @@ it is running, the view refreshes every three seconds.
 
 The server binds only to your computer’s loopback interface. It runs until
 stopped; automatic startup is a separate setup step. For ports, custom run
-folders and metric definitions, see the [dashboard operating guide](docs/operating.md#dashboard).
+folders and metric definitions, see the [dashboard operating guide](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md#dashboard).
 
 ### The review→fix loop
 
