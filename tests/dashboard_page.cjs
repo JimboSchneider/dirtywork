@@ -69,7 +69,8 @@ class Node {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 // The next refresh reads `server.runs` and `server.summary`; `server.lost` gives no answer, `server.error` an error answer.
-// `server.post(run, body)` changes a run as a review request would; `server.now` is the browser's clock.
+// `server.post(run, body)` changes a run as a review request would (a promise holds back its answer);
+// `server.now` is the browser's clock.
 async function openPage(server) {
   const nodes = new Map();
   const listeners = {};
@@ -95,12 +96,12 @@ async function openPage(server) {
     if (server.error) return Promise.resolve({ok: false, status: 500, json: async () => ({error: server.error})});
     if (server.changes && url.endsWith('/changes')) return Promise.resolve({ok: true, status: 200, json: async () => ({message: '', files: server.changes})});
     const posted = options?.method === 'POST' && url.match(/^\/api\/runs\/([^/]+)\//)?.[1];
-    if (posted) server.post(server.runs.find(run => run.slug === decodeURIComponent(posted)), JSON.parse(options.body));
+    const held = posted ? server.post(server.runs.find(run => run.slug === decodeURIComponent(posted)), JSON.parse(options.body)) : null;
     const slug = posted || url.match(/^\/api\/runs\/([^/]+)$/)?.[1];
     const body = slug ? {warnings: [], activity: [], ...server.runs.find(run => run.slug === decodeURIComponent(slug))}
       : {runs: server.runs, repositories: server.repositories || [], models: [], warnings: [], task_type_options: [], csrf_token: 'token',
         updated_at: new Date().toISOString(), runs_dir: '/runs', summary: {...summary, ...server.summary}};
-    return Promise.resolve({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(posted ? {run: body} : body))});
+    return Promise.resolve(held).then(() => ({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(posted ? {run: body} : body))}));
   };
   const stored = new Map(Object.entries(server.stored || {}));
   const storage = {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)),

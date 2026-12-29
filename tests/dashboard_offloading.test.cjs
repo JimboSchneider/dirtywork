@@ -310,15 +310,19 @@ test('saved review summaries distinguish unrecorded time from a recorded zero', 
 
 test('active and unknown workers show a waiting explanation without review inputs', () => {
   const ui = taskTypeHarness();
-  for (const [activity_state, title] of [['running', 'Not ready to review yet'],
-    ['unconfirmed', 'Waiting for review'], [null, 'Waiting for review']]) {
+  const wait = 'Wait for the worker to finish';
+  for (const [activity_state, title, note, state] of [
+    ['running', 'Not ready to review yet', 'The worker is still running. Review will be available when it finishes.', wait],
+    ['unconfirmed', 'Not ready to review yet', 'Wait for the worker to finish before starting review.', wait],
+    ['unknown', 'Not open for review', 'No ending is recorded for this run.', '']]) {
     const run = {...ui.state.detail, verdict: null, review_eligible: false, status: 'running', activity_state};
     ui.renderReviewControls(run);
     assert.equal(ui.nodes['review-form'].hidden, true);
     assert.equal(ui.nodes['review-summary'].hidden, false);
     assert.doesNotMatch(ui.nodes['review-panel'].className, /\breview-actionable\b/);
     assert.equal(ui.nodes['review-summary-title'].textContent, title);
-    assert.match(ui.nodes['review-summary-note'].textContent, /worker|finish|end/i);
+    assert.equal(ui.nodes['review-summary-note'].textContent, note);
+    assert.equal(ui.nodes['review-controls-state'].textContent, state);
     assert.equal(ui.nodes['start-review'].disabled, true);
     assert.equal(ui.nodes['accept-review'].disabled, true);
     assert.equal(ui.nodes['reject-review'].disabled, true);
@@ -358,8 +362,8 @@ test('polling and run switches preserve review drafts while saved notes replace 
   ui.renderReviewControls(first);
   assert.equal(ui.nodes['review-note'].value, 'First run draft');
   ui.renderReviewControls({...first, verdict: 'accept', review_seconds: 12, note: 'Saved note'});
-  assert.equal(ui.nodes['review-note'].value, 'Saved note');
-  assert.match(ui.nodes['review-summary-note'].textContent, /Saved note/);
+  assert.equal(ui.nodes['review-note'].value, 'First run draft');
+  assert.equal(ui.nodes['review-note'].readOnly, true);
   assert.equal(ui.state.reviewNotes.get(second.slug), 'Second run draft');
 });
 
@@ -584,7 +588,8 @@ test('a note restored after a reload is sent with the decision', async () => {
 test('a saved decision drops the draft, while starting a review keeps it', async () => {
   for (const [action, kept] of [['start', true], ['accept', false], ['reject', false]]) {
     const store = sessionStore();
-    const ui = taskTypeHarness(async () => ({ok: true, json: async () => ({run: ui.state.detail})}), undefined, store);
+    const saved = action === 'start' ? {} : {verdict: action, note: 'My findings'};
+    const ui = taskTypeHarness(async () => ({ok: true, json: async () => ({run: {...ui.state.detail, ...saved}})}), undefined, store);
     ui.renderReviewControls(reviewable(ui));
     typeNote(ui, 'My findings');
     await ui.performReview(action);
@@ -592,14 +597,16 @@ test('a saved decision drops the draft, while starting a review keeps it', async
   }
 });
 
-test('a decision that was saved despite a failed request replaces and drops the draft', () => {
+test('a verdict with the typed note drops the draft, and one without it keeps the draft', () => {
   const store = sessionStore();
   const ui = taskTypeHarness(undefined, undefined, store);
   ui.renderReviewControls(reviewable(ui));
   typeNote(ui, 'My findings');
   assert.equal(store.entries.get(draftKey), 'My findings');
   ui.renderReviewControls({...ui.state.detail, verdict: 'accept', note: 'Saved findings'});
-  assert.equal(ui.nodes['review-note'].value, 'Saved findings');
+  assert.equal(ui.nodes['review-note'].value, 'My findings');
+  assert.equal(store.entries.has(draftKey), true);
+  ui.renderReviewControls({...ui.state.detail, verdict: 'accept', note: 'My findings'});
   assert.equal(store.entries.has(draftKey), false);
 });
 
@@ -646,7 +653,7 @@ test('a restored note opens its section, so it is not sent unseen', () => {
 });
 
 test('a failed save stops saying so once the run shows a verdict', async () => {
-  const elsewhere = 'This run already has a verdict.';
+  const elsewhere = 'This run already has a verdict. Your note was not saved.';
   for (const [action, typed, saved, expected] of [
     ['accept', 'My findings', {verdict: 'accept', note: 'My findings'}, ''],
     ['reject', '', {verdict: 'reject', note: 'Recorded earlier'}, ''],

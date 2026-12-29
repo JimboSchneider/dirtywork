@@ -375,6 +375,8 @@
     $('note-field').hidden = !open || $('review-form').hidden;
   }
   const focusQuietly = node => node.focus({preventScroll: true});
+  // How the server holds a note does not decide whether it was saved: outer space aside.
+  const sameNote = (one, other) => String(one ?? '').trim() === String(other ?? '').trim();
   const nextRun = run => presentation.nextToReview(state.snapshot.runs, run.slug, {scope: state.runScope, query: state.query});
   // Where the keyboard goes once a review control is gone: never to Accept.
   function focusAfterReview() {
@@ -404,6 +406,9 @@
     const eligible = Boolean(!settled && run.review_eligible && !run.resumed_by);
     const running = eligible && Boolean(run.review_in_progress);
     const panel = $('review-panel');
+    // A typed note is dropped only once the server holds it.
+    const draft = noteDraft(run.slug);
+    const unsaved = settled && !sameNote(draft, '') && !sameNote(draft, run.note);
     // The row follows the page while the timer runs, and stays with it after the decision.
     const following = running || (settled && panel.dataset.slug === run.slug && panel.classList.contains('review-following'));
     panel.dataset.slug = run.slug;
@@ -413,6 +418,7 @@
     $('review-form').hidden = !eligible;
     $('review-hint').hidden = !eligible;
     $('review-summary').hidden = eligible;
+    let hint = eligible ? 'Start review to begin timing' : '';
     if (settled) {
       const time = run.review_seconds != null ? `review time ${duration(run.review_seconds)}` : 'review time not recorded';
       set('review-summary-title', `${presentation.verdictText(run.verdict)} · ${time}`);
@@ -421,11 +427,17 @@
     } else if (run.resumed_by) {
       set('review-summary-title', 'Superseded');
       set('review-summary-note', `Continued in ${run.resumed_by}. Review the latest run.`);
+      hint = `Superseded by ${run.resumed_by}`;
     } else if (!eligible) {
-      set('review-summary-title', run.activity_state === 'running' ? 'Not ready to review yet' : 'Waiting for review');
-      set('review-summary-note', run.activity_state === 'running'
-        ? 'The worker is still running. Review will be available when it finishes.'
-        : 'Wait for the worker to finish before starting review.');
+      // Only a worker that may still be working is waited for.
+      const notReady = note => ['Not ready to review yet', note, 'Wait for the worker to finish'];
+      const [title, note, waiting] = {
+        running: notReady('The worker is still running. Review will be available when it finishes.'),
+        unconfirmed: notReady('Wait for the worker to finish before starting review.'),
+      }[run.activity_state] || ['Not open for review', 'No ending is recorded for this run.', ''];
+      set('review-summary-title', title);
+      set('review-summary-note', note);
+      hint = waiting;
     }
     const locked = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible;
     $('start-review').hidden = running;
@@ -436,27 +448,31 @@
     if (running) renderElapsed(run);
     renderNextButton(run);
     keepKeyboard(held);
-    $('review-note').disabled = state.reviewBusy || !eligible;
+    // A note that was not saved stays in sight under the result, to read and copy.
+    $('review-note').readOnly = settled;
+    $('review-note').disabled = !settled && (state.reviewBusy || !eligible);
     if (settled) {
-      // The saved note replaces the draft, also when the browser saw the save fail.
-      keepNoteDraft(run.slug, '');
-      $('review-note').value = run.note || '';
+      if (!unsaved) keepNoteDraft(run.slug, '');
+      const note = unsaved ? draft : run.note || '';
+      if ($('review-note').value !== note) $('review-note').value = note;
       $('review-note').dataset.slug = run.slug;
       showNote(false);
+      $('note-field').hidden = !unsaved;
     } else if ($('review-note').dataset.slug !== run.slug) {
-      $('review-note').value = noteDraft(run.slug);
+      $('review-note').value = draft;
       $('review-note').dataset.slug = run.slug;
       // A restored note is sent with the decision, so it must be in sight.
       showNote(Boolean($('review-note').value));
     } else showNote(noteShown());
-    set('review-controls-state', settled ? '' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : 'Start review to begin timing');
+    set('review-controls-state', hint);
     let feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
     if (settled && feedback?.error) {
       // "Not confirmed" is out of date: either this decision was saved, or another one stands.
       // An empty note leaves a note recorded earlier in place.
-      const saved = run.verdict === feedback.action && (!feedback.note || run.note === feedback.note);
+      const saved = run.verdict === feedback.action && (!feedback.note || sameNote(run.note, feedback.note));
       feedback = saved ? null : {message: 'This run already has a verdict.', error: true};
-    }
+    } else if (feedback?.error && feedback.action === 'start' && run.review_in_progress) feedback = null;
+    if (unsaved) feedback = {message: 'This run already has a verdict. Your note was not saved.', error: true};
     set('review-feedback', feedback?.message);
     $('review-feedback').classList.toggle('review-error', Boolean(feedback?.error));
   }
@@ -490,7 +506,6 @@
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not save the review.');
       saved = true;
-      if (action !== 'start') keepNoteDraft(slug, '');
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
