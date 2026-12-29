@@ -472,7 +472,7 @@ async function refreshAgainst(fetch) {
   nodes['connection-dot'].classList = {add: () => {}, remove: () => {}};
   nodes.error.title = 'An older browser error';
   const context = {state: {busy: false}, presentation, fetch, AbortSignal, clearTimeout,
-    document: {hidden: false}, syncIndicatorTimer: undefined,
+    document: {hidden: false}, attention: {due: () => true, lost: () => {}}, syncIndicatorTimer: undefined,
     $: id => { assert.ok(nodes[id], `unexpected refresh element: ${id}`); return nodes[id]; }};
   context.set = (id, value) => { context.$(id).textContent = value; };
   vm.createContext(context);

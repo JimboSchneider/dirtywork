@@ -174,6 +174,6 @@
       .map(part => /[.!?…]$/.test(part) ? part : part + '.').join(' ');
   }
 
-  return {taskTitle, ending, verdictText, reviewState, dayGroup, listWhen, startedLine, repositoryName, nextToReview, topLine,
+  return {taskTitle, needsReview, ending, verdictText, reviewState, dayGroup, listWhen, startedLine, repositoryName, nextToReview, topLine,
     scopeSnapshot, filterRuns, runCounts, outcomeNote, sentences, counted, whole};
 });

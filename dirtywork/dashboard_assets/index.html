@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/wopr.js" defer></script>
   <script src="/presentation.js" defer></script>
+  <script src="/attention.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -17,6 +18,9 @@
     <span class="wopr-badge" title="Please HACK THE PLANET responsibly.">HACK THE PLANET</span>
     <span class="eyebrow wordmark-caption">Worker observatory</span>
     <div class="preferences">
+      <label class="notify"><input type="checkbox" id="notify" role="switch"> Notify me when a run finishes</label>
+      <button id="notify-test" type="button" hidden>Send a test notification</button>
+      <span id="notify-note" role="status"></span>
       <label>Theme <select id="theme"><option value="ion">Ion</option><option value="orchid">Orchid</option><option value="terminal">Terminal</option></select></label>
       <label>Appearance <select id="appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     </div>

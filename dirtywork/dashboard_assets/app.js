@@ -39,8 +39,9 @@
     $('run-panel').classList.remove('wopr-activity-pulse');
     renderWoprRun(state.detail);
   }
-  function stored(key) { try { return localStorage.getItem('dirtywork.' + key); } catch { return null; } }
-  function remember(key, value) { try { localStorage.setItem('dirtywork.' + key, value); } catch { /* Private browsing can disable storage. */ } }
+  const storageKey = key => 'dirtywork.' + key;
+  function stored(key) { try { return localStorage.getItem(storageKey(key)); } catch { return null; } }
+  function remember(key, value) { try { localStorage.setItem(storageKey(key), value); } catch { /* Private browsing can disable storage. */ } }
   for (const [key, options, fallback] of [['theme', knownThemes, 'ion'], ['appearance', appearances, 'system']]) {
     const saved = stored(key);
     const value = options.includes(saved) ? saved : fallback;
@@ -349,7 +350,7 @@
   }
   $('task-type').addEventListener('change', performTaskType);
   // Unsaved review notes: memory first, copied to session storage so a reload keeps them.
-  const noteKey = slug => 'dirtywork.note.' + slug;
+  const noteKey = slug => storageKey('note.' + slug);
   function noteDraft(slug) {
     if (state.reviewNotes.has(slug)) return state.reviewNotes.get(slug);
     try { return sessionStorage.getItem(noteKey(slug)) || ''; } catch { return ''; }
@@ -560,6 +561,17 @@
       }
     });
   });
+  // Notifications cover all repositories, so a clicked run can be outside the chosen one.
+  function openNotified(slug) {
+    const listed = snapshot => snapshot.runs.some(run => run.slug === slug);
+    if (!listed(state.snapshot) && listed(state.allSnapshot)) {
+      $('repository').value = '';
+      repositoryChosen();
+    }
+    // Still unlisted: the run was removed, or a save under way refused the change of repository.
+    if (listed(state.snapshot)) openRun(slug, false);
+  }
+  const attention = window.DirtyworkAttention.connect({document, window, stored, remember, storageKey, open: openNotified, check: () => refresh()});
   function renderRepositoryScope() {
     const select = $('repository');
     const value = state.repository === null ? '' : 'repo:' + state.repository;
@@ -645,7 +657,7 @@
     const connection = `Live · ${number(summary.active)} active · ${summary.reviewing ? number(summary.reviewing) + ' in review · ' : ''}${number(summary.total)} recorded`;
     if (!state.stale) set('connection', connection);
   }
-  $('repository').addEventListener('change', () => {
+  function repositoryChosen() {
     if (state.reviewBusy || state.taskTypeBusy) {
       $('repository').value = state.repository === null ? '' : 'repo:' + state.repository;
       return;
@@ -658,7 +670,8 @@
     remember('repository', value);
     applyRepositoryScope();
     loadDetail();
-  });
+  }
+  $('repository').addEventListener('change', repositoryChosen);
   // The repository decides which runs; the filter and the search do not.
   $('review-newest').addEventListener('click', () => {
     const [newest] = presentation.filterRuns(state.snapshot.runs, {scope: 'review'});
@@ -1219,7 +1232,7 @@
     }
   }
   async function refresh() {
-    if (state.busy || document.hidden) return;
+    if (state.busy || !attention.due()) return;
     state.busy = true;
     try {
       const snapshot = await api('/api/runs');
@@ -1235,14 +1248,17 @@
       $('connection').title = `Refreshes every 3 seconds · Last synced ${new Date(snapshot.updated_at).toLocaleTimeString()}`;
       set('source', snapshot.runs_dir);
       applyRepositoryScope();
+      attention.observe(snapshot.runs);
       $('data-warnings').hidden = !snapshot.warnings.length;
       set('warning-summary', `All repositories · ${number(snapshot.warnings.length)} run data notices`);
       replaceRows('warnings-list', snapshot.warnings, warning => element('li', '', warning));
-      await loadDetail();
+      // A hidden page needs the list only; the selected run is read when it is seen again.
+      if (!document.hidden) await loadDetail();
     } catch (error) {
       clearTimeout(syncIndicatorTimer);
       state.stale = true;
       $('next-line').hidden = true;
+      attention.lost();
       // Without contact only the notice shows; after an error answer the page was reached.
       $('live-line').hidden = Boolean(error.lost);
       $('connection-dot').classList.remove('syncing');

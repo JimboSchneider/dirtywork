@@ -243,7 +243,10 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
   const durationStart = source.indexOf('  const duration = value =>');
   const durationEnd = source.indexOf('  const words =', durationStart);
   assert.ok(durationStart !== -1 && durationEnd > durationStart, 'the real duration formatter must exist');
-  vm.runInContext(source.slice(durationStart, durationEnd)
+  const keyStart = source.indexOf('  const storageKey =');
+  const keyEnd = source.indexOf('  function stored(key)', keyStart);
+  assert.ok(keyStart !== -1 && keyEnd > keyStart, 'the real storage key helper must exist');
+  vm.runInContext(source.slice(keyStart, keyEnd) + source.slice(durationStart, durationEnd)
     + source.slice(start, end) + source.slice(end, reviewStart)
     + source.slice(reviewStart, reviewEnd) + source.slice(detailStart, detailEnd)
     + '\nthis.controls = {renderTaskType, performTaskType, renderReviewControls, performReview, loadDetail};', context);

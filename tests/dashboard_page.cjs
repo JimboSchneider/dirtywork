@@ -71,15 +71,22 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 // The next refresh reads `server.runs` and `server.summary`; `server.lost` gives no answer, `server.error` an error answer.
 // `server.post(run, body)` changes a run as a review request would (a promise holds back its answer);
 // `server.now` is the browser's clock.
+// `server.away` takes the focus from the window; `server.Notification` is the browser's, none by default.
 async function openPage(server) {
   const nodes = new Map();
   const listeners = {};
+  // Two scripts may listen for the same event.
+  const listen = heard => (name, listener) => {
+    const first = heard[name];
+    heard[name] = first ? event => { first(event); listener(event); } : listener;
+  };
+  const windowListeners = {};
   const document = {hidden: false, activeElement: null, listeners,
     createElement: tag => new Node(tag, document),
     getElementById: id => nodes.get(id) || null,
     querySelectorAll: () => [],
-    hasFocus: () => true,
-    addEventListener: (name, listener) => { listeners[name] = listener; }};
+    hasFocus: () => !server.away,
+    addEventListener: listen(listeners)};
   document.body = new Node('body', document);
   document.documentElement = new Node('html', document);
   for (const [, tag, rest] of read('index.html').matchAll(/<(\w+)([^>]*\sid="[^"]*"[^>]*)>/g)) {
@@ -112,14 +119,15 @@ async function openPage(server) {
     requestAnimationFrame: listener => listener(), getComputedStyle: () => ({position: 'sticky'}),
     scrollBy: (x, y) => { document.scrolledBy = y; },
     fetch: (url, options) => answer(url, options), localStorage: storage, sessionStorage: storage, innerWidth: 1320, innerHeight: 900,
-    addEventListener: () => {}, matchMedia: () => ({matches: false}), setTimeout: () => 0, clearTimeout: () => {},
+    addEventListener: listen(windowListeners), focus: () => {}, matchMedia: () => ({matches: false}), setTimeout: () => 0, clearTimeout: () => {},
     setInterval: (listener, every) => intervals.push({listener, every})});
   context.window = context;
-  for (const script of ['wopr.js', 'presentation.js', 'app.js']) vm.runInContext(read(script), context);
+  if (server.Notification) context.Notification = server.Notification;
+  for (const script of ['wopr.js', 'presentation.js', 'attention.js', 'app.js']) vm.runInContext(read(script), context);
   await settle();
   const $ = id => document.getElementById(id);
   const tick = async every => { for (const interval of intervals) if (interval.every === every) interval.listener(); await settle(); };
-  return {$, document, tick, refresh: () => tick(3000),
+  return {$, document, windowListeners, tick, refresh: () => tick(3000),
     press: async id => { $(id).focus(); $(id).click(); await settle(); },
     rows: () => $('run-list').children.filter(node => node.dataset.slug),
     choose: async slug => { $('run-list').children.find(node => node.dataset.slug === slug).click(); await settle(); }, settle};

@@ -148,3 +148,9 @@
 #run-task{scroll-margin-top:3.25rem}
 #start-review:focus{outline:2px solid var(--accent);outline-offset:0.25rem}
 #open-all{margin:0.25rem 0 0}
+.notify input{width:1.125rem;height:1.125rem;margin:0;accent-color:var(--accent);cursor:pointer}
+.preferences .notify{cursor:pointer}
+.preferences button,#notify-note{font-size:.75rem}
+.preferences button{padding:0 .625rem}
+#notify-note{align-self:center;color:var(--muted);max-width:25rem}
+#notify-note:empty{display:none}
