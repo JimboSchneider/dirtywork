@@ -87,22 +87,48 @@ def no_finished_export(run: dict) -> bool:
     return bool(run.get("volume")) and run.get("export_status") != "ok"
 
 
+def worker_never_started(run_dir: Path, run: dict) -> bool:
+    """A Docker run with no finished export whose transcript proves that the worker never started: it
+    can be read, every line of it that is not empty is an event, and none is run_start, assistant or
+    tool_result. Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
+    if not no_finished_export(run):
+        return False
+    try:
+        with open(Path(run_dir) / "transcript.jsonl", "r", encoding="utf-8") as fh:
+            return all(json.loads(line).get("event") not in ("run_start", "assistant", "tool_result")
+                       for line in fh if line.strip())
+    except (OSError, ValueError, AttributeError):  # AttributeError: a line that is not an object
+        return False
+
+
+def _brought_no_work(run_dir: Path, run: dict) -> bool:
+    """True for a run that never started and is not running now: a live one is still in its setup."""
+    if run.get("status") == "running" and pid_alive(run.get("host_pid")):
+        return False
+    return worker_never_started(run_dir, run)
+
+
 def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     """The slug of the run whose work came into this run's worktree last, when that was after this run
     started; else `resumed_by`, which counts when that run's record is gone; else None. A run's work comes
     in from its start and, with a finished export, as late as that export: `runs export` of an earlier run
-    can be after this one started. Times are UTC ISO text, so text order is time order."""
+    can be after this one started. Times are UTC ISO text, so text order is time order. A run that never
+    started brought no work in, so it does not count."""
     worktree = run.get("worktree")
     last_time, last = str(run.get("started") or ""), None
     for run_dir in iter_run_dirs(runs_dir) if worktree else ():
         other = None if run_dir.name == slug else _run_json_or_none(run_dir)
-        if other is None or other.get("worktree") != worktree:
+        if other is None or other.get("worktree") != worktree or _brought_no_work(run_dir, other):
             continue
         keys = ("started", "ended", "exported_at") if other.get("export_status") == "ok" else ("started",)
         came_in = max(str(other.get(key) or "") for key in keys)
         if came_in > last_time:
             last_time, last = came_in, run_dir.name
-    return last or run.get("resumed_by")
+    if last or not run.get("resumed_by"):
+        return last
+    resumed_by = Path(runs_dir) / run["resumed_by"]
+    record = _run_json_or_none(resumed_by)
+    return None if record is not None and _brought_no_work(resumed_by, record) else run["resumed_by"]
 
 
 def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str:

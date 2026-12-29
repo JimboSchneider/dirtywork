@@ -1,0 +1,69 @@
+"""Issue #237 and issue #238: a Docker run whose worker never started, and what `runs clean` says
+about a later run's work, a branch with commits, a leftover export container and a missing volume."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import shutil
+
+import pytest
+
+from dirtywork import rundir, runs
+from dirtywork.resume import (ResumeError, check_resumable, later_run_in_worktree, load_prior_run,
+                              occupied_ways_on, stash_dir_for, worker_never_started)
+from dirtywork.sandbox import docker_args
+from tests.docker_fakes import _fail, _ok
+from tests.test_clean_keeps_unexported_volume import _args, _setup, _volume_rms
+from tests.test_runs import _export_args, _git, repo  # noqa: F401
+
+LOOK = " (look at it or move it first: it can hold the only copy of a run's work)"
+
+
+def _transcript(run_dir, *events):
+    (run_dir / "transcript.jsonl").write_text("".join(json.dumps({"event": e}) + "\n" for e in events))
+
+
+def _run(tmp_path, repo, monkeypatch, slug="slug1", *, events=(), **extra):
+    extra.setdefault("export_status", "n/a")
+    wt, run_dir, fake = _setup(tmp_path, repo, monkeypatch, slug, task="t", model="m", **extra)
+    _transcript(run_dir, *events)
+    return wt, run_dir, fake
+
+
+def _sibling(tmp_path, slug, wt, *, events=("run_start",), **extra):
+    """Another run's record that shares the worktree."""
+    run_dir = tmp_path / "runs" / slug
+    run_dir.mkdir(parents=True, exist_ok=True)
+    data = {"slug": slug, "worktree": str(wt), "volume": f"dw-{slug}-work", "status": "interrupted",
+            "sandbox": "docker", "export_status": "n/a", **extra}
+    (run_dir / "run.json").write_text(json.dumps(data))
+    _transcript(run_dir, *events)
+    return run_dir
+
+
+# ---- the predicate ----
+
+
+@pytest.mark.parametrize("write, never", [
+    (lambda p: None, False),                                        # missing
+    (lambda p: p.mkdir(), False),                                   # cannot be read
+    (lambda p: p.write_bytes(b"\xff\xfe\n"), False),                # cannot be read
+    (lambda p: p.write_text(""), True),
+    (lambda p: p.write_text('{"event": "sandbox_reset"}\n\n'), True),
+    (lambda p: p.write_text('{"event": "sandbox_reset"}\n{"event": "run_e'), False),
+    (lambda p: p.write_bytes(b"\0\0\0"), False),
+    (lambda p: p.write_text("5\n"), False),
+    (lambda p: p.write_text('{"event": "run_start"}\n'), False),
+    (lambda p: p.write_text('{"event": "assistant"}\n'), False),
+    (lambda p: p.write_text('{"event": "tool_result"}\n'), False),
+])
+def test_never_started_means_a_transcript_that_proves_it(tmp_path, write, never):
+    write(tmp_path / "transcript.jsonl")
+    assert worker_never_started(tmp_path, {"volume": "v", "export_status": "n/a"}) is never
+
+
+@pytest.mark.parametrize("run", [{"volume": "v", "export_status": "ok"}, {"export_status": "n/a"}])
+def test_a_finished_export_or_no_volume_is_not_the_never_started_state(tmp_path, run):
+    _transcript(tmp_path)
+    assert not worker_never_started(tmp_path, run)

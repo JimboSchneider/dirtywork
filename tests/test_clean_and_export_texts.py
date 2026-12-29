@@ -34,7 +34,8 @@ def test_the_in_use_advice_names_both_containers(tmp_path):
 
 
 def _end(run_dir, status):
-    (run_dir / "transcript.jsonl").write_text(json.dumps({"event": "run_end", "status": status}) + "\n")
+    events = [{"event": "run_start"}, {"event": "run_end", "status": status}]
+    (run_dir / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
 
 
 def _record(run_dir):

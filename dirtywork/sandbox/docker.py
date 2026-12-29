@@ -47,7 +47,7 @@ from .watchdog import Watchdog
 
 from . import export
 from ..workspace import host_read_tree
-from ..resume import earlier_content_note, finish_by_hand_note, stash_dir_for
+from ..resume import earlier_content_note, finish_by_hand_note, stash_dir_for, worker_never_started
 from . import strays
 from .strays import sandbox_reset_text, stray_kill_text, parse_tether_pid
 
@@ -417,8 +417,11 @@ class DockerSandbox:
             return
         if self.export_pending:
             if self._exported is None:
-                why = (f"the export did not finish. If the worktree is missing the work, run "
-                       f"`dirtywork runs export {self._slug}` to recover it.")
+                if worker_never_started(self.run_dir, {"volume": self.volume}):  # runs export refuses it
+                    why = "the export did not finish. The worker never started."
+                else:
+                    why = (f"the export did not finish. If the worktree is missing the work, run "
+                           f"`dirtywork runs export {self._slug}` to recover it.")
                 why += earlier_content_note(self._worktree, self._slug)
             else:
                 unwanted = None if self.cfg.keep_volume else self.volume
