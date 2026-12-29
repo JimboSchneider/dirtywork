@@ -65,3 +65,18 @@ test('with none left in the chosen repository the result says so', async () => {
   assert.equal(text(page, 'next-none'), 'Nothing left to review in this repository.');
   assert.equal(focused(page), 'review-summary-title');
 });
+
+test('open all files opens every file and puts the focus on the first', async () => {
+  const changes = ['a.py', 'b.py'].map(path => ({path, change_type: 'modified', additions: 1, deletions: 0, rows: []}));
+  const page = await open([run('one', 0, {files_changed: ['a.py', 'b.py']})], {changes});
+  page.$('files-details').open = true;
+  await page.refresh();
+  const rows = page.$('files-output').children;
+  assert.deepEqual([page.$('open-all').hidden, page.$('open-all').disabled, rows.map(row => row.open)], [false, false, [false, false]]);
+  await page.press('open-all');
+  assert.deepEqual([page.$('open-all').disabled, rows.map(row => row.open)], [true, [true, true]]);
+  assert.equal(page.document.activeElement, rows[0].children[0]);
+  rows[1].open = false;
+  rows[1].listeners.toggle();
+  assert.equal(page.$('open-all').disabled, false);
+});

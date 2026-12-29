@@ -94,7 +94,7 @@ function detailRenderer() {
     querySelectorAll: () => [], replaceChildren: () => {}};
   const nothing = () => {};
   const context = {$, set: (id, value) => { $(id).textContent = value; },
-    renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing, showOpened: nothing, showPanel: nothing,
+    renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing, renderOpenAll: nothing, showOpened: nothing, showPanel: nothing,
     renderTimeline: nothing, loadChanges: nothing, duration: String, number: String, words: String,
     chips: () => {}, element: (tag, className, content) => new Element(tag, className, content),
     presentation: {taskTitle: () => 'Task', startedLine: () => '', reviewState: () => null}, document: {activeElement: null}};

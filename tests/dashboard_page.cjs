@@ -93,6 +93,7 @@ async function openPage(server) {
   const answer = (url, options) => {
     if (server.lost) return Promise.reject(new TypeError('Failed to fetch'));
     if (server.error) return Promise.resolve({ok: false, status: 500, json: async () => ({error: server.error})});
+    if (server.changes && url.endsWith('/changes')) return Promise.resolve({ok: true, status: 200, json: async () => ({message: '', files: server.changes})});
     const posted = options?.method === 'POST' && url.match(/^\/api\/runs\/([^/]+)\//)?.[1];
     if (posted) server.post(server.runs.find(run => run.slug === decodeURIComponent(posted)), JSON.parse(options.body));
     const slug = posted || url.match(/^\/api\/runs\/([^/]+)$/)?.[1];

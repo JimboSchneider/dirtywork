@@ -567,11 +567,13 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute() {}
+  addEventListener() {}
   querySelectorAll() { return this.children.filter(node => node.tag === 'details' && node.open); }
 }
 function browser() {
   const state = {selected: 'alpha', detailRevision: 0};
-  const nodes = {'files-output': new Element('div'), 'files-status': new Element('p'), 'files-details': new Element('details')};
+  const nodes = {'files-output': new Element('div'), 'files-status': new Element('p'), 'files-details': new Element('details'),
+    'open-all': new Element('button')};
   nodes['files-details'].open = true;
   const requests = [];
   const fetch = path => new Promise(resolve => requests.push({path, finish: data => resolve({ok: true, json: async () => data})}));

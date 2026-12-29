@@ -956,16 +956,29 @@
         const row = element('details', 'file-diff');
         row.dataset.path = file.path;
         row.open = data.files.length === 1 || expanded.has(file.path);
+        row.addEventListener('toggle', renderOpenAll);
         const heading = element('summary');
         heading.append(element('span', 'diff-filename', file.path), element('span', 'diff-type', file.change_type),
           element('span', 'diff-count-add', `+${file.additions}`), element('span', 'diff-count-remove', `−${file.deletions}`));
         row.append(heading, diffCode(file)); return row;
       }));
       output.dataset.signature = signature;
+      renderOpenAll();
     } catch (_) {
       if (state.selected === slug && state.detailRevision === revision) set('files-status', 'Could not load changes. Retrying on the next refresh.');
     }
   }
+  function renderOpenAll() {
+    const rows = [...$('files-output').children];
+    $('open-all').hidden = rows.length < 2;
+    $('open-all').disabled = rows.every(row => row.open);
+  }
+  $('open-all').addEventListener('click', () => {
+    const rows = [...$('files-output').children];
+    for (const row of rows) row.open = true;
+    renderOpenAll();
+    focusQuietly(rows[0].querySelector('summary'));
+  });
   $('files-details').addEventListener('toggle', () => {
     if ($('files-details').open && state.selected) loadChanges(state.selected);
   });
@@ -1010,6 +1023,7 @@
       $('files-output').replaceChildren();
       $('files-output').dataset.slug = run.slug;
       $('files-output').dataset.signature = '';
+      renderOpenAll();
       $('files-details').open = Boolean(run.review_eligible || run.activity_state === 'running' || run.files_changed?.length);
       $('verify-details').open = Boolean(run.verify && run.review_eligible);
       set('files-status', 'Expand to load file changes.');
