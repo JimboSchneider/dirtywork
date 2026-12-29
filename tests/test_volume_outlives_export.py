@@ -194,3 +194,32 @@ def test_cmd_export_failed_removal_warns_and_still_returns_0(tmp_path, repo, mon
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert ("warning: the work is exported, but docker volume dw-slug1-work could not be removed; "
             "remove it with: docker volume rm dw-slug1-work") in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fails, count", [(True, 1), (False, 2)], ids=["diff.patch-cannot-be-opened", "whole-export"])
+def test_no_kill_timer_of_an_export_can_hold_the_process(tmp_path, monkeypatch, fails, count):
+    wt, run_dir = tmp_path / "wt", tmp_path / "rundir"
+    wt.mkdir()
+    (wt / ".git").write_text("gitdir: /somewhere\n")
+    (run_dir / "diff.patch" if fails else run_dir).mkdir(parents=True)     # a folder cannot be opened for writing
+    fake = FakeDocker()
+    _script_export(fake, XNAME, _tar(("a.txt", b"A")))
+    timers, real = [], export_mod.threading.Timer
+
+    def timer(*args):
+        timers.append(real(*args))
+        return timers[-1]
+
+    monkeypatch.setattr(export_mod.threading, "Timer", timer)
+    try:
+        artifacts = export_run(
+            DockerConfig(), slug=SLUG, base_commit=BASE, worktree=wt, run_dir=run_dir,
+            objects_dir=Path("/repo/.git/objects"), image_ref="dirtywork/worker@sha256:" + "a" * 64,
+            uid=501, gid=20, repo_label="deadbeef", run=fake.run, popen=fake.popen)
+        assert artifacts.export_status.startswith("export_failed") == fails
+    except OSError:
+        pass
+    finally:
+        for t in timers:
+            t.cancel()
+    assert [t.daemon for t in timers] == [True] * count

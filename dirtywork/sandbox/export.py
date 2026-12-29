@@ -556,6 +556,7 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
         # block .read() forever. A kill-timer bounds each streamed step at
         # T_EXPORT_STEP so the export fails closed like every other docker call.
         diff_timer = threading.Timer(docker_cli.T_EXPORT_STEP, diff_proc.kill)
+        diff_timer.daemon = True   # an error before the cancel() below must not keep the process
         diff_timer.start()
         fd = open_nofollow(patch_target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
@@ -592,6 +593,7 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
         )
         archive_proc = popen(archive_argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         archive_timer = threading.Timer(docker_cli.T_EXPORT_STEP, archive_proc.kill)
+        archive_timer.daemon = True   # an error before the cancel() below must not keep the process
         archive_timer.start()
         try:
             report = extract_validated(archive_proc.stdout, worktree,
