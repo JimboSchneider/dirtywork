@@ -28,7 +28,7 @@ from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_sta
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
                      occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
-                     never_started_refusal, worker_never_started)
+                     never_started_refusal, never_started_way_on, worker_never_started)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -1432,7 +1432,9 @@ def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
     takes = []
     if fate == "removes":
         later = later_run_in_worktree(rundir.RUNS_DIR, data, slug)
-        whose = f", which {may_hold(later)}," if later else ""
+        never_started = worker_never_started(Path(rundir.RUNS_DIR) / slug, data)
+        earlier = data.get("resumed_from") if never_started else None
+        whose = f", which {may_hold(later, earlier)}," if later or earlier else ""
         takes.append(f"removes the worktree {data['worktree']}{whose} with any uncommitted changes in it")
     if _branch_fate(data, fate)[0] == "delete":
         branch = data["branch"]
@@ -1469,7 +1471,8 @@ def _kept_run_dir(run_dir: Path, force_does: str | None) -> tuple:
 
 def _keep_volume_why(slug: str, data: dict) -> str:
     """Why `runs clean` keeps the volume of a run with no finished export. It sends the user
-    to `runs export` only when that command would accept the worktree."""
+    to `runs export` only when that command would accept the worktree, and never for a run whose
+    worker never started, which that command refuses."""
     status = data.get("export_status") or "not recorded"
     head = (f"run.json records no finished export (export status: {status}), "
             f"so this volume may hold the only copy of the work")
@@ -1479,6 +1482,14 @@ def _keep_volume_why(slug: str, data: dict) -> str:
             state, later = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
         except OSError:
             pass
+    if worker_never_started(Path(rundir.RUNS_DIR) / slug, data):
+        earlier = data.get("resumed_from")
+        holds = (f"a copy, maybe a part, of what was in the worktree after run {earlier}" if earlier
+                 else "only a copy of the repository")
+        head = f"the worker of this run never started, so this volume can hold {holds}"
+        if state not in (None, "missing"):  # the worktree is there
+            way_on = never_started_way_on(rundir.RUNS_DIR, data, slug)
+            return f"{head}; {way_on or 'this run may be removed with --force'}"
     if state in EXPORT_ACCEPTS:
         return f"{head} -- run 'dirtywork runs export {slug}' first"
     if state == "occupied":

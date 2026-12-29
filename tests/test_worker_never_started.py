@@ -161,6 +161,63 @@ def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
     assert later_run_in_worktree(tmp_path / "runs", a, "a") == later
 
 
+# ---- runs clean ----
+
+
+def _copy_of(earlier=None):
+    holds = (f"a copy, maybe a part, of what was in the worktree after run {earlier}" if earlier
+             else "only a copy of the repository")
+    return f"the worker of this run never started, so this volume can hold {holds}"
+
+
+def test_a_plain_clean_keeps_the_volume_of_a_first_run_that_never_started(
+        tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch)
+    rc, out = _clean(capsys)
+    assert rc == 1
+    assert f"skip-volume: 'dw-slug1-work': {_copy_of()}; this run may be removed with --force\n" in out
+    assert "runs export" not in out
+    assert _volume_rms(fake) == [] and run_dir.exists() and wt.exists()
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0, out
+    assert len(_volume_rms(fake)) == 1 and not run_dir.exists()
+
+
+@pytest.mark.parametrize("run_between", [False, True])
+def test_clean_of_a_resumed_run_that_never_started_says_to_resume_the_earlier_one(
+        tmp_path, repo, monkeypatch, capsys, run_between):
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch)
+    if run_between:  # old was resumed twice: the work in the worktree and in the volume is the first resume's
+        _sibling(tmp_path, "between", wt, export_status="ok", started="2026-01-01T12", ended="2026-01-01T13")
+    rc, out = _clean(capsys)
+    assert rc == 1 and _volume_rms(fake) == []
+    assert (f"{_copy_of('old')}; the worktree may hold the work of run old or of a later run; resume run "
+            f"old instead\n") in out
+    assert f"removes the worktree {wt}, which may hold the work of run old or of a later run, with any" in out
+    assert (wt / "work.txt").exists()
+
+
+@pytest.mark.parametrize("status", ["interrupted", "running"])
+def test_with_the_worktree_gone_the_volume_is_kept_and_can_be_looked_into(
+        tmp_path, repo, monkeypatch, capsys, status):
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch, status=status, host_pid=999999)
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    rc, out = _clean(capsys)
+    assert rc == 1 and _volume_rms(fake) == [] and run_dir.exists()
+    assert f"{_copy_of('old')}. The worktree is gone" in out
+    assert "docker run --rm -v dw-slug1-work:/work:ro" in out
+    assert "resume run" not in out and "may be removed" not in out
+
+
+def test_a_dead_run_that_never_started_is_not_sent_to_export(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, status="running", host_pid=999999)
+    rc, out = _clean(capsys)
+    assert (f"skip: 'slug1': status is 'running' with a dead host process; docker volume "
+            f"dw-slug1-work still exists: {_copy_of()}; this run may be removed with --force (--force "
+            f"confirms the cleanup; it skips the check") in out
+    assert "runs export" not in out and _volume_rms(fake) == []
+
+
 def test_run_json_is_read_again_under_the_lock(tmp_path, repo, monkeypatch, capsys):
     wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",))
 
