@@ -74,7 +74,7 @@ Full model, known exposures and the host-mode caveats:
 | Unsupported | Windows | the unit suite runs on `windows-latest` in CI as an advisory (allowed-to-fail) job with a per-file pass/fail/error/skip table and, since #96 tier 1, runs to completion — the three POSIX-only crashes (`killpg`, `O_NOFOLLOW`, `os.kill(pid, 0)`) have Windows branches; Windows remains unsupported until an integration suite passes (Docker mode there is untested) (see the note in [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)); the plan is [#96](https://github.com/JimboSchneider/dirtywork/issues/96); **WSL2 is the way in — note below** |
 **Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Native
 Windows no longer crashes on the three POSIX-only calls (0.13.0, #96 tier 1), but the unit suite
-still fails there in ~158 places — the tier-2 list on
+still fails there in 687 places (CI, 2026-12-29) — the tier-2 list on
 [#96](https://github.com/JimboSchneider/dirtywork/issues/96) — so it stays unsupported. Inside
 WSL2 it's the CI-tested Linux path. What to get right — the first report hit the third and fourth:
 
@@ -108,7 +108,8 @@ Other OpenAI-compatible servers (vLLM, llama.cpp) should work via
 (`--provider ollama`) are both exercised — recorded-fixture contract tests for
 each, plus an opt-in live smoke per server; the Anthropic API adapter
 (`--provider anthropic`) has recorded-fixture tests and no live tests. Parallel
-tool calls are unverified on Ollama.
+tool calls are unverified on Ollama. The Ollama models tried so far are
+`qwen3.6:latest` (three bench tasks) and `gemma4:latest` (the live smoke's default).
 
 ## Requirements
 
