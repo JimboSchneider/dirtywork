@@ -7,6 +7,7 @@
   'use strict';
   function statusStamp(run) {
     if (!run) return '';
+    if (run.verdict === 'accept') return '[ MISSION COMPLETE ]';
     if (['unconfirmed', 'unknown'].includes(run.activity_state)) return '[ AWAITING SIGNAL ]';
     if (run.activity_state === 'inactive') return '[ SIGNAL LOST ]';
     if (run.activity_state === 'running') {
@@ -16,7 +17,7 @@
     }
     if (run.status === 'verify_failed') return '[ VERIFICATION FAILED ]';
     if (run.status === 'completed') {
-      return run.verify?.passed === false ? '[ VERIFICATION FAILED ]' : '[ MISSION COMPLETE ]';
+      return run.verify?.passed === false ? '[ VERIFICATION FAILED ]' : '[ WORKER FINISHED ]';
     }
     return '[ SIGNAL LOST ]';
   }

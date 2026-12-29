@@ -52,11 +52,19 @@ test('model and tool activity establish worker evidence even when counts are zer
   }
 });
 
-test('completed runs report the mission result and respect failed verification', () => {
+test('a finished worker is not an accomplished mission until its run is accepted', () => {
   const completed = run({status: 'completed', activity_state: 'ended'});
-  assert.equal(statusStamp(completed), '[ MISSION COMPLETE ]');
-  assert.equal(statusStamp({...completed, verify: {passed: true}}), '[ MISSION COMPLETE ]');
+  assert.equal(statusStamp(completed), '[ WORKER FINISHED ]');
+  assert.equal(statusStamp({...completed, verify: {passed: true}}), '[ WORKER FINISHED ]');
+  assert.equal(statusStamp({...completed, verdict: 'reject'}), '[ WORKER FINISHED ]');
   assert.equal(statusStamp({...completed, verify: {passed: false}}), '[ VERIFICATION FAILED ]');
+});
+
+test('an accepted run has the same stamp however it ended', () => {
+  for (const status of ['completed', 'verify_failed', 'timeout']) {
+    const accepted = run({status, activity_state: 'ended', verdict: 'accept', verify: {passed: false}});
+    assert.equal(statusStamp(accepted), '[ MISSION COMPLETE ]', status);
+  }
 });
 
 test('a run that ended on a failed final check says so instead of reporting lost signal', () => {

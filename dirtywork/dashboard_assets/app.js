@@ -99,7 +99,7 @@
   const savedRepository = stored('repository');
   state.repository = savedRepository?.startsWith('repo:') ? savedRepository.slice(5) : null;
   state.runScope = ['all', 'active', 'review'].includes(stored('runScope')) ? stored('runScope') : 'all';
-  const number = value => value == null ? '—' : new Intl.NumberFormat(undefined, {maximumFractionDigits: 0}).format(value);
+  const number = value => value == null ? '—' : presentation.whole.format(value);
   const compactNumber = value => value == null ? '—' : new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1}).format(value);
   const duration = value => {
     if (value == null) return '—';
@@ -444,7 +444,7 @@
       const key = 'repo:' + group.repo;
       let option = [...select.children].find(option => option.value === key);
       if (!option) { option = element('option'); option.value = key; }
-      const text = `${group.repo || 'Repository not recorded'} · ${number(group.summary.total)} ${group.summary.total === 1 ? 'run' : 'runs'}`;
+      const text = `${group.repo || presentation.repositoryName()} · ${presentation.counted(group.summary.total, 'run', 'runs')}`;
       if (option.textContent !== text) option.textContent = text;
       if (previous.nextSibling !== option) select.insertBefore(option, previous.nextSibling);
       previous = option;
@@ -457,7 +457,7 @@
     const scope = all ? 'All repositories' : 'This repository';
     const context = all ? 'All repositories' : `Repository: ${state.repository || 'Not recorded'}`;
     const total = state.snapshot.summary.total;
-    const description = `${state.repositoryNotice || ''}${context} · ${number(total)} recorded ${total === 1 ? 'run' : 'runs'}`;
+    const description = `${state.repositoryNotice || ''}${context} · ${presentation.counted(total, 'recorded run', 'recorded runs')}`;
     set('repository-context', description);
     set('token-scope', `Lifetime · ${scope.toLowerCase()} · including demos`);
     set('outcomes-scope', `${scope} · all runs, including demos`);
@@ -540,7 +540,7 @@
       set('filter-count-' + scope, number(counts[scope]));
       $('filter-' + scope).setAttribute('aria-pressed', String(scope === state.runScope));
     }
-    set('run-count', `${number(runs.length)}${state.query ? ' matches' : ' runs'}`);
+    set('run-count', presentation.counted(runs.length, ...(state.query ? ['match', 'matches'] : ['run', 'runs'])));
     const jump = $('run-jump');
     const jumpScope = JSON.stringify([state.repository, state.runScope, state.query]);
     const choiceBeforePoll = jump.value;
@@ -593,7 +593,7 @@
       button.children[1].textContent = `${label(run)} · ${duration(run.duration_s)}`;
       button.children[2].textContent = run.model || 'Unknown model';
       button.children[3].textContent = run.slug;
-      button.children[4].textContent = `${run.repo ? run.repo.split(/[\\/]/).filter(Boolean).pop() : 'Repository not recorded'} · ${run.branch || 'Branch not recorded'}`;
+      button.children[4].textContent = `${presentation.repositoryName(run.repo)} · ${run.branch || 'Branch not recorded'}`;
       button.children[4].title = [run.repo, run.worktree, run.branch].filter(Boolean).join('\n');
       const next = previous ? previous.nextSibling : list.firstChild;
       if (next !== button) list.insertBefore(button, next);
@@ -962,7 +962,8 @@
         name.addEventListener('click', () => selectGroup(group));
         type.append(element('span', 'fit-key', index + 1), name);
       } else type.append(element('span', '', group.label));
-      type.append(element('small', '', `${number(group.total)} ${group.total === 1 ? 'run' : 'runs'} · ${number(group.distinct_tasks)} unique task ${group.distinct_tasks === 1 ? 'description' : 'descriptions'}`));
+      type.append(element('small', '', [presentation.counted(group.total, 'run', 'runs'),
+        presentation.counted(group.distinct_tasks, 'unique task description', 'unique task descriptions')].join(' · ')));
       const rate = element('td');
       const knownRate = Number.isFinite(group.acceptance_rate) && group.acceptance_rate >= 0 && group.acceptance_rate <= 1;
       rate.append(element('span', 'fit-value', knownRate ? `${Math.round(group.acceptance_rate * 100)}%` : 'No verdicts'),
@@ -988,7 +989,7 @@
         coverage.title = 'No timed reviews recorded';
       }
       evidence.append(coverage,
-        element('small', '', `${number(group.distinct_reviewed_tasks)} unique reviewed task ${group.distinct_reviewed_tasks === 1 ? 'description' : 'descriptions'} · ${number(group.distinct_timed_tasks)} timed`));
+        element('small', '', `${presentation.counted(group.distinct_reviewed_tasks, 'unique reviewed task description', 'unique reviewed task descriptions')} · ${number(group.distinct_timed_tasks)} timed`));
       row.append(type, rate, review, evidence); return row;
     }));
     if (!groups.length) {

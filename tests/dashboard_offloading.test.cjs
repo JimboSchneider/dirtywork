@@ -37,7 +37,7 @@ function harness(offloading) {
   const nodes = Object.fromEntries(['offload-fit-summary', 'offload-fit-empty', 'offload-fit-chart',
     'offload-fit-types', 'offload-fit-selection'].map(id => [id, new Element('div')]));
   const context = {
-    state: {snapshot: {offloading}}, $: id => {
+    presentation, state: {snapshot: {offloading}}, $: id => {
       assert.ok(nodes[id], `unexpected dashboard element: ${id}`); return nodes[id];
     },
     element: (tag, className, content) => new Element(tag, className, content),
