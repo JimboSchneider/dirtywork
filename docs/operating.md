@@ -278,15 +278,15 @@ instead of five, which is most of the difference on a small local model.
 > `insert_*` write into a sibling `.dw-tmp.<name>.<8 hex>` file and promote it
 > with an atomic rename, so an I/O error or a kill mid-write leaves the target
 > byte-identical instead of truncated. The file's mode is carried across the
-> promote (an executable stays executable). Two exceptions keep the old
-> behaviour on purpose: a target with more than one hard link is written
+> promote (an executable stays executable). In host mode two exceptions keep the
+> old behaviour on purpose: a target with more than one hard link is written
 > through the shared inode, because that is what a hardlink is *for*; and a
 > target in a directory dirtywork cannot write is written in place, because a
-> rename is impossible there. In docker mode there is no fd fallback: a
-> writable file inside an unwritable directory refuses (Permission denied)
-> where host mode writes in place. The promote changes the inode, so a
-> background process the worker left holding the file open keeps seeing the
-> old content. Recovery for a genuinely bad write is still `git -C <worktree>
+> rename is impossible there. In docker mode the rename replaces a hard link with
+> a file of its own, and there is no fd fallback: a writable file inside an
+> unwritable directory refuses (Permission denied) where host mode writes in
+> place. The promote changes the inode, so a background process the worker left
+> holding the file open keeps seeing the old content. Recovery for a genuinely bad write is still `git -C <worktree>
 > checkout -- <path>` — the worktree is a scratch branch.
 
 #### Verifying a run
