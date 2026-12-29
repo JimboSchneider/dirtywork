@@ -1192,16 +1192,16 @@ def _commits_beyond_base(repo: str, base_commit, branch):
         return None
 
 
-def _worktree_branches(repo: str) -> dict | None:
-    """{resolved worktree path: short branch name} from `git worktree list --porcelain`, without
-    detached worktrees; None when git cannot be asked."""
+def _worktree_branches(repo: str) -> tuple[dict | None, str]:
+    """({resolved worktree path: short branch name}, "") from `git worktree list --porcelain`, without
+    detached worktrees; (None, what git or the system said) when git cannot be asked."""
     try:
         cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
                             capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e)
     if cp.returncode != 0:
-        return None
+        return None, cp.stderr.strip()
     branches, current = {}, None
     for line in cp.stdout.splitlines():
         if line.startswith("worktree "):
@@ -1211,7 +1211,7 @@ def _worktree_branches(repo: str) -> dict | None:
                 current = None
         elif line.startswith("branch refs/heads/") and current:
             branches[current] = line[len("branch refs/heads/"):]
-    return branches
+    return branches, ""
 
 
 def _worktree_checked_out_branch(repo: str, worktree):
@@ -1223,7 +1223,7 @@ def _worktree_checked_out_branch(repo: str, worktree):
         target = str(Path(worktree).resolve())
     except OSError:
         return None
-    return (_worktree_branches(repo) or {}).get(target)
+    return (_worktree_branches(repo)[0] or {}).get(target)
 
 
 def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
@@ -1248,9 +1248,9 @@ def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
     # the worktree is already gone: only dirtywork's own branch, checked out nowhere else
     if not str(branch).startswith("dirtywork/"):
         return "leave", "not a dirtywork/* branch -- left alone"
-    branches = _worktree_branches(repo)
+    branches, said = _worktree_branches(repo)
     if branches is None:
-        return "leave", "cannot list worktrees"
+        return "leave", "cannot list worktrees" + (f" ({said})" if said else "")
     own = str(Path(worktree).resolve())
     if any(name == branch for path, name in branches.items() if path != own):
         return "leave", "still checked out in a worktree"
@@ -1511,7 +1511,8 @@ def _keep_volume_why(slug: str, data: dict) -> str:
                 f"not empty. {occupied_ways_on(slug, data['volume'])}")
     if state == "missing":
         no_export = "" if never_started else f", so 'dirtywork runs export {slug}' has nothing to export into"
-        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with "
+                f"'docker volume inspect {data['volume']} && docker run --rm -v {data['volume']}:/work:ro "
                 f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
     if state == "later-run":
         return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
@@ -1588,7 +1589,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
             log, done = _clean_locked(slug, force=force)
     except rundir.ExportInProgress:
         return [("skip", rundir.export_busy_text(slug))]
-    except OSError as e:
+    except (OSError, TypeError) as e:    # TypeError: a run.json field with a wrong type
         return [("skip", f"'{slug}': cannot clean: {e}")]
     if done:  # after the lock: Windows cannot delete the lock file while it is open
         _clean_run_dir(run_dir, keep_transcript, log)
