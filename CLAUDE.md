@@ -20,13 +20,14 @@ install; check the current PyPI version first):
 ```
 pipx run --spec 'dirtywork==<latest>' dirtywork run "<task>" \
   --repo /Users/jimschneider/repos/dirtywork \
-  --model qwen/qwen3-coder-next --sandbox docker \
+  --model qwen/qwen3.6-35b-a3b --reasoning-effort none --max-tokens 16384 \
+  --sandbox docker \
   --image dirtywork-worker-pytest:<X.Y> \
   --verify "python3 -m pytest -q -p no:cacheprovider" --verify-rounds 2 \
   --max-turns 60 --timeout 1800
 ```
 
-- Worker: `qwen/qwen3-coder-next` via LM Studio (`http://localhost:1234/v1`);
+- Worker: `qwen/qwen3.6-35b-a3b` via Bionic (`http://localhost:1234/v1`);
   `mistralai/devstral-small-2-2512` as the second worker for fan-out.
 - Image: the maintained worker image ships without pytest. Build a derived
   image (`FROM ghcr.io/jimboschneider/dirtywork-worker:<X.Y>` +
@@ -50,5 +51,7 @@ pipx run --spec 'dirtywork==<latest>' dirtywork run "<task>" \
 ### Approvals
 
 Never merge a PR or cut a release without an explicit per-action go-ahead.
+Change the version on the website only after PyPI has the release, so that the
+page never names a version that people cannot install yet.
 After any `docs/` merge, verify the Pages build succeeded and the sitemap
 URLs return 200 before calling a post live (Pages is not a PR check).

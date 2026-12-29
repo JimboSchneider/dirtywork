@@ -267,7 +267,7 @@
     <span class="dirty">Local models do the dirty work.</span>
   </p>
   <p class="install"><span class="p">$</span> pipx install dirtywork<span class="caret"></span></p>
-  <p class="sub-install">Installs the released CLI, including <a href="#observatory-heading">Worker Observatory</a>.</p>
+  <p class="sub-install">Installs the newest release, including <a href="#observatory-heading">Worker Observatory</a>. This page shows 0.15.1; to get exactly that version, run <code>pipx install dirtywork==0.15.1</code>.</p>
   <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; Windows unsupported) · needs LM&nbsp;Studio (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up Claude Code as the orchestrator</a> with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
 </header>
 
@@ -300,6 +300,7 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
   <p class="observatory-lead"><strong>See the evidence. Keep the judgment.</strong>
   Bring your runs and their evidence into one local browser view.</p>
   <ul class="observatory-benefits">
+    <li><strong>Know what needs you.</strong> One line says how many runs are working and how many wait for your review. If you like, a notification tells you when a run ends.</li>
     <li><strong>See progress live.</strong> Inspect activity, verification evidence and file diffs as worker actions finish.</li>
     <li><strong>Time your review.</strong> Start the timer and inspect the result. Choosing Accept or Reject stops the timer and records the review outcome, elapsed review time and optional note. Merging changes, retrying the task and cleaning up the worker’s workspace are separate steps handled by you or your AI agent.</li>
     <li><strong>Choose what to delegate.</strong> Compare acceptance and recorded review effort by task type, with sample counts in view.</li>
@@ -334,7 +335,7 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
       <source srcset="assets/worker-observatory-dark.png" media="(prefers-color-scheme: dark)">
       <img src="assets/worker-observatory-light.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run with its file changes and timed review controls, and the list of runs.">
     </picture>
-    <figcaption>Illustrative sample data · <a href="assets/worker-observatory-light.png">View full-size image</a></figcaption>
+    <figcaption>dirtywork 0.15.1 with illustrative sample data · <a href="assets/worker-observatory-light.png">View full-size image</a></figcaption>
   </figure>
   <p class="observatory-note observatory-requirement"><strong>Included in dirtywork 0.14.0 and later.</strong>
   Install from PyPI, then launch:</p>
