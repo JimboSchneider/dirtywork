@@ -901,7 +901,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         workspace.host_read_tree(worktree)
     except WorkspaceError as e:
         _tell(f"warning: the work is exported into {worktree}, but its git index could not be "
-              f"read: {e}; run: git -C {worktree} read-tree HEAD")
+              f"read: {e}; run: {workspace.read_tree_command(worktree)}")
     if not args.keep_volume:
         # export_run never removes the volume; the work is on the host and run.json
         # says so, so the volume goes last (labels are checked, as in `runs clean`).

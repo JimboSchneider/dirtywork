@@ -107,7 +107,9 @@ def test_unwritable_run_info_file_fails_the_run_with_its_json(tmp_path, monkeypa
     rc = m.main(["run", "--repo", str(repo), "--sandbox", "none", "--run-info-file", str(info), "t"])
     payload = json.loads(capsys.readouterr().out)
     assert rc == 1
-    assert payload["status"] == "model_error" and "unexpected error" in payload["final_message"]
+    assert payload["status"] == "model_error"
+    assert payload["final_message"].startswith(f"cannot write --run-info-file {info}: ")
+    assert "unexpected error" not in payload["final_message"] and "No such file" in payload["final_message"]
     assert json.loads((Path(payload["run_dir"]) / "run.json").read_text())["status"] == "model_error"
     assert Path(payload["worktree"]).is_dir()
     assert not info.exists()

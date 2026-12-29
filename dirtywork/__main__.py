@@ -579,19 +579,27 @@ def _update_run_json(run_dir: Path, *, mark_ended: bool = True, **fields) -> Non
         pass
 
 
+class RunInfoError(Exception):
+    """--run-info-file cannot be written; the text is the whole message."""
+
+
 def _write_run_info(path: Path, ctx: RunContext, *, run_dir: Path, transcript_path: Path) -> None:
     """--run-info-file (issue #211): how a launcher learns which run it
     started. Written once run.json exists. The values are converted exactly as
     `_emit_result` and `_write_run_json_start` convert them, so the stdout
     JSON, run.json and this file always agree."""
-    write_json_atomic(path, {
+    info = {
         "slug": ctx.slug,
         "run_dir": str(run_dir),
         "transcript": str(transcript_path),
         "worktree": str(ctx.worktree),
         "branch": ctx.branch,
         "host_pid": os.getpid(),
-    })
+    }
+    try:
+        write_json_atomic(path, info)
+    except OSError as e:
+        raise RunInfoError(f"cannot write --run-info-file {path}: {e}") from e
 
 
 def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: Path,
@@ -719,7 +727,7 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
         fail_status, message = "interrupted", str(e) or "interrupted"
     elif isinstance(e, SandboxError):
         fail_status, message = "sandbox_error", str(e)
-    elif isinstance(e, LLMError):
+    elif isinstance(e, (LLMError, RunInfoError)):
         fail_status, message = "model_error", str(e)
     else:
         fail_status, message = "model_error", f"unexpected error: {e!r}"

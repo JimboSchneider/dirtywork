@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -291,6 +292,13 @@ def load_repo_context(repo: Path, base_commit: str) -> str | None:
             text = text[:MAX_CONTEXT_CHARS] + "\n[truncated at 32000 chars]"
         return text
     return None
+
+
+def read_tree_command(worktree: Path) -> str:
+    """The command a user runs to do host_read_tree by hand, with the path quoted for their shell."""
+    path = str(worktree)
+    quoted = subprocess.list2cmdline([path]) if os.name == "nt" else shlex.quote(path)
+    return f"git -C {quoted} read-tree HEAD"
 
 
 def host_read_tree(worktree: Path) -> None:
