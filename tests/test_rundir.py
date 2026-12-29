@@ -306,3 +306,9 @@ def test_iter_run_dirs_is_in_name_order_and_skips_a_folder_without_run_json(tmp_
         (tmp_path / slug / "run.json").write_text("{}")
     (tmp_path / "c").mkdir()
     assert [d.name for d in iter_run_dirs(tmp_path)] == ["a", "b"]
+
+
+def test_run_json_that_is_nested_too_deeply_is_a_value_error(tmp_path: Path):
+    (tmp_path / "run.json").write_text("[" * 200_000)
+    with pytest.raises(ValueError):
+        read_run_json(tmp_path)

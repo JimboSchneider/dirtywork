@@ -12,15 +12,17 @@ from .resume import pid_alive
 from datetime import datetime, timezone
 
 
-def _terminal_event(run_dir):
-    """Read complete transcript records; a partial final write is not evidence."""
-    end = None
+def transcript_end(run_dir):
+    """(the last run_end record or None, the time of the last record or None). Only complete
+    records count; a partial final write is not evidence. Raises OSError when there is a
+    transcript that cannot be read."""
+    end = last = None
     try:
         fd = open_nofollow(Path(run_dir) / "transcript.jsonl",
                            os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
-            return None
+            raise OSError("transcript.jsonl is not a regular file")
         with os.fdopen(fd, "rb") as source:
             while True:
                 line = source.readline(1_048_577)
@@ -36,11 +38,26 @@ def _terminal_event(run_dir):
                     event = json.loads(line)
                 except (ValueError, UnicodeError, RecursionError):
                     continue
-                if isinstance(event, dict) and event.get("event") == "run_end":
+                if not isinstance(event, dict):
+                    continue
+                if event.get("event") == "run_end":
                     end = event
-    except OSError:
+                try:
+                    review_timestamp(event.get("ts"))
+                except ValueError:
+                    continue
+                last = event["ts"]
+    except FileNotFoundError:
         pass
-    return end
+    return end, last
+
+
+def _terminal_event(run_dir):
+    """The recorded end; None also when the transcript cannot be read, so that a list goes on."""
+    try:
+        return transcript_end(run_dir)[0]
+    except OSError:
+        return None
 
 
 def final_status(status, extra) -> str:
@@ -99,7 +116,7 @@ def effective_run_status(data, end=None, *, run_dir=None):
             end = _terminal_event(run_dir)
         if end:
             terminal_status = end.get("status")
-            status = (terminal_status if isinstance(terminal_status, str)
+            status = (final_status(terminal_status, end) if isinstance(terminal_status, str)
                       and terminal_status and terminal_status != "running" else "ended")
     if status == "running":
         pid = data.get("host_pid")
@@ -108,6 +125,13 @@ def effective_run_status(data, end=None, *, run_dir=None):
     else:
         activity = "unknown" if status == "unknown" else "ended"
     return status, activity
+
+
+def closed_status(data, end=None, *, run_dir=None) -> str:
+    """What a run recorded as running becomes when its process is gone: the status its recorded
+    end stands for, else `interrupted`. The one rule for `runs end` and `runs export`."""
+    status, _ = effective_run_status(data, end, run_dir=run_dir)
+    return "interrupted" if status in ("running", "ended") else status
 
 
 def review_eligible(status, activity_state):

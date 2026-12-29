@@ -237,4 +237,7 @@ def update_run_json(run_dir: Path, transform) -> dict:
 
 def read_run_json(run_dir: Path) -> dict:
     with open(run_dir / "run.json", "r", encoding="utf-8") as fh:
-        return json.load(fh)
+        try:
+            return json.load(fh)
+        except RecursionError:
+            raise ValueError("it is nested too deeply") from None

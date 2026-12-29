@@ -163,3 +163,51 @@ def test_verdict_without_a_note_keeps_the_existing_note():
     assert review.record_verdict(data, "accept", None, 1, NOW)["note"] == "standalone"
     assert review.record_verdict(data, "accept", "new", 1, NOW)["note"] == "new"
     assert review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)["note"] is None
+
+
+T1, T2, T3 = "2026-12-01T10:00:00+00:00", "2026-12-01T10:05:00+00:00", "2026-12-01T10:06:00+00:00"
+
+
+def _transcript(run_dir, *records, tail=""):
+    (run_dir / "transcript.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records) + tail)
+
+
+@pytest.mark.parametrize("end,means", [
+    ({"status": "completed", "export_status": "export_failed: x"}, "export_failed"),
+    ({"status": "completed", "finalize_error": "OSError: x"}, "export_failed"),
+    ({"status": "completed", "watchdog_violation": "disk", "watchdog_violation_kind": "budget"}, "budget_exceeded"),
+    ({"status": "completed", "watchdog_violation": "x", "watchdog_violation_kind": "sandbox_error"}, "sandbox_error"),
+    ({"status": "max_turns", "export_status": "export_failed: x"}, "max_turns"),
+])
+def test_a_recorded_end_means_what_the_run_would_have_written(end, means):
+    record = {"event": "run_end", **end}
+    assert review.effective_run_status({"status": "running"}, record) == (means, "ended")
+
+
+def test_transcript_end_gives_the_last_end_and_the_last_time(tmp_path):
+    _transcript(tmp_path, {"event": "run_end", "ts": T1, "status": "completed"},
+                {"event": "run_end", "ts": T2, "status": "timeout"}, {"event": "note", "ts": T3})
+    end, last = review.transcript_end(tmp_path)
+    assert (end["status"], last) == ("timeout", T3)
+
+
+def test_transcript_end_ignores_what_is_not_a_complete_record(tmp_path):
+    assert review.transcript_end(tmp_path) == (None, None)     # no file
+    _transcript(tmp_path)
+    assert review.transcript_end(tmp_path) == (None, None)     # empty
+    _transcript(tmp_path, {"event": "a", "ts": T1}, {"event": "b"}, {"event": "c", "ts": "soon"}, [1],
+                tail=json.dumps({"event": "run_end", "ts": T2, "status": "completed"}))   # cut off
+    assert review.transcript_end(tmp_path) == (None, T1)
+    link = tmp_path / "link"
+    link.mkdir()
+    try:
+        (link / "transcript.jsonl").symlink_to(tmp_path / "transcript.jsonl")
+    except OSError:
+        pytest.skip("symlinks are not available")
+    with pytest.raises(OSError):
+        review.transcript_end(link)
+
+
+# ---- closing a run whose process is gone ----
+
+DEAD = {"status": "running", "host_pid": 102}

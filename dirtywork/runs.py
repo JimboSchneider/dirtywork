@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir, workspace
-from .review import effective_run_status, record_note, record_verdict, start_review
+from .review import closed_status, effective_run_status, record_note, record_verdict, start_review
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
                      load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
@@ -208,10 +208,7 @@ def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
     recorded end it is 'interrupted', whatever the export does."""
     previous = data.get("status")
     if previous == "running":
-        status, _ = effective_run_status(data, run_dir=run_dir)
-        if status == "running":
-            return "interrupted"
-        previous = status
+        previous = closed_status(data, run_dir=run_dir)
     if export_status == "ok":
         return "completed" if previous in (None, "", "export_failed") else previous
     return "export_failed" if previous in (None, "", "completed") else previous
