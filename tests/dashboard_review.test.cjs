@@ -16,7 +16,7 @@ const classes = page => ['following', 'slim', 'settled']
 const focused = page => page.document.activeElement?.id;
 const text = (page, id) => page.$(id).textContent;
 
-test('the box stays in place until the timer runs, then one row follows', async () => {
+test('the box stays in place until the timer runs, then one row follows with the focus on the timer', async () => {
   const page = await open([run('one')]);
   assert.deepEqual(classes(page), []);
   assert.equal(page.$('review-timer').hidden, true);
@@ -28,6 +28,7 @@ test('the box stays in place until the timer runs, then one row follows', async 
   assert.equal(text(page, 'review-timer'), '5s');
   assert.equal(page.$('start-review').hidden, true);
   assert.equal(text(page, 'note-toggle'), 'Add note');
+  assert.equal(focused(page), 'review-timer');
 });
 
 test('after a decision the row keeps following, until another run is opened', async () => {
@@ -37,6 +38,7 @@ test('after a decision the row keeps following, until another run is opened', as
   assert.deepEqual(classes(page), ['following', 'settled']);
   assert.equal(text(page, 'review-summary-title'), 'Accepted · review time 4m 12s');
   assert.equal(text(page, 'review-feedback'), 'Accepted. Decision and review time saved.');
+  assert.equal(focused(page), 'review-summary-title');
   assert.equal(page.$('review-hint').hidden, true);
   assert.equal(text(page, 'review-controls-state'), '');
   await page.refresh();
@@ -72,4 +74,39 @@ test('the note opens and closes from the row, and a restored note is open', asyn
   assert.equal(page.$('note-field').hidden, true);
   await page.choose('two');
   assert.deepEqual([page.$('note-field').hidden, page.$('review-note').value], [false, 'Seen before']);
+});
+
+test('a control focused under the following row is scrolled out from under it', async () => {
+  const page = await open([run('one', 0, {review_in_progress: true})]);
+  const box = (rect, keyboard = true) => ({getBoundingClientRect: () => rect, matches: () => keyboard});
+  page.$('review-panel').getBoundingClientRect = () => ({top: 10, bottom: 70, left: 0, right: 600});
+  page.document.listeners.focusin({target: box({top: 40, bottom: 60, left: 20, right: 90}, false)});
+  assert.equal(page.document.scrolledBy, undefined, 'a click moves nothing');
+  page.document.listeners.focusin({target: box({top: 40, bottom: 60, left: 20, right: 90})});
+  assert.equal(page.document.scrolledBy, 40 - 70 - 12);
+  delete page.document.scrolledBy;
+  page.document.listeners.focusin({target: box({top: 40, bottom: 60, left: 700, right: 900})});
+  page.document.listeners.focusin({target: box({top: 90, bottom: 120, left: 20, right: 90})});
+  assert.equal(page.document.scrolledBy, undefined);
+});
+
+test('a finished save does not take the focus from the search field', async () => {
+  const page = await open([run('one', 0, {review_in_progress: true, review_elapsed_s: 1})]);
+  page.$('accept-review').focus();
+  page.$('accept-review').click();
+  page.$('run-search').focus();
+  await page.settle();
+  assert.equal(text(page, 'review-summary-title'), 'Accepted · review time 4m 12s');
+  assert.equal(focused(page), 'run-search');
+});
+
+test('a failed Start keeps the focus on Start Review', async () => {
+  const page = await open([run('one')]);
+  page.server.post = () => {
+    // A browser drops the focus of a button while it is disabled.
+    page.document.activeElement = page.document.body;
+    throw new TypeError('Failed to fetch');
+  };
+  await page.press('start-review');
+  assert.equal(focused(page), 'start-review');
 });

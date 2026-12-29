@@ -448,6 +448,9 @@
     const token = state.snapshot?.csrf_token;
     if (!token) return;
     const note = noteDraft(slug);
+    const pressed = $(action + '-review');
+    const held = document.activeElement === pressed; // disabling it drops the focus
+    let saved = false;
     state.reviewBusy = true;
     const revision = ++state.detailRevision;
     state.reviewFeedback = {slug, message: 'Saving…', error: false};
@@ -461,6 +464,7 @@
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not save the review.');
+      saved = true;
       if (action !== 'start') keepNoteDraft(slug, '');
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
@@ -470,6 +474,10 @@
     } finally {
       state.reviewBusy = false;
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }
+      // Never to Accept: after Start Review a second Enter must decide nothing.
+      if (held && state.selected === slug && [document.body, pressed].includes(document.activeElement)) {
+        focusQuietly(!saved ? pressed : $(action === 'start' ? 'review-timer' : 'review-summary-title'));
+      }
       refresh();
     }
   }
@@ -479,6 +487,18 @@
   setInterval(() => {
     if (state.detail?.review_in_progress && !state.stale) renderElapsed(state.detail);
   }, 1000);
+  // The following row must not cover the control that has the focus.
+  document.addEventListener('focusin', event => {
+    const box = $('review-panel');
+    if (!event.target.matches(':focus-visible') || box.contains(event.target) || !box.classList.contains('review-following')) return;
+    requestAnimationFrame(() => {
+      if (getComputedStyle(box).position !== 'sticky') return;
+      const target = event.target.getBoundingClientRect(), cover = box.getBoundingClientRect();
+      if (target.top < cover.bottom && target.bottom > cover.top && target.left < cover.right && target.right > cover.left) {
+        scrollBy(0, target.top - cover.bottom - 12);
+      }
+    });
+  });
   function renderRepositoryScope() {
     const select = $('repository');
     const value = state.repository === null ? '' : 'repo:' + state.repository;
@@ -524,6 +544,16 @@
     set('next-text', presentation.topLine(summary, unconfirmed, state.repository));
     $('review-newest').hidden = !summary.awaiting_review;
   }
+  // The run's panel, or what stands in for it while the run is on the way.
+  function showPanel(ready) {
+    $('run-panel').hidden = !ready;
+    $('run-loading').hidden = ready || !state.selected;
+    if (ready) return;
+    state.detail = null;
+    for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
+    renderWoprRun(null);
+    set('run-task', 'Loading selected run…');
+  }
   function applyRepositoryScope() {
     if (!state.allSnapshot) return;
     let snapshot = presentation.scopeSnapshot(state.allSnapshot, state.repository);
@@ -543,15 +573,8 @@
     }
     const hasDetail = state.detail?.slug === state.selected && Boolean(state.selected) &&
       (state.repository === null || (state.detail.repo || '') === state.repository);
-    $('run-panel').hidden = !hasDetail;
-    $('run-loading').hidden = !state.selected || hasDetail;
+    showPanel(hasDetail);
     $('empty').hidden = snapshot.runs.length > 0;
-    if (!hasDetail) {
-      state.detail = null;
-      for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
-      renderWoprRun(null);
-      set('run-task', 'Loading selected run…');
-    }
     renderRepositoryScope();
     renderList();
     renderOutcomes();
@@ -589,10 +612,7 @@
     $('review-panel').classList.remove('review-following');
     remember('run', slug);
     renderList();
-    $('run-panel').hidden = true;
-    $('run-loading').hidden = false;
-    renderWoprRun(null);
-    set('run-task', 'Loading selected run…');
+    showPanel(false);
     loadDetail();
   }
   function renderList() {
@@ -903,8 +923,7 @@
   });
 
   function renderDetail(run) {
-    $('run-panel').hidden = false;
-    $('run-loading').hidden = true;
+    showPanel(true);
     renderWoprRun(run);
     renderTaskType(run);
     renderReviewControls(run);
