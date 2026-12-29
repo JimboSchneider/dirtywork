@@ -509,8 +509,13 @@ class DockerSandbox:
         output, and it must still run."""
         if self._finalized is not None:
             return self._finalized
-        if self._exported is not None:
-            return self._finish_export(*self._exported)
+        # A second export, after a failed one, runs while a Ctrl-C is only counted.
+        # Docker can keep it waiting for minutes, so the first Ctrl-C ends it too.
+        with cancel.first_interrupt_raises():
+            return self._finish_export(*self._exported) if self._exported is not None else self._export()
+
+    def _export(self) -> export.RunArtifacts:
+        """The body of finalize(): sweep, stop the worker container, export."""
         self.export_pending = True
         sweep_argv = docker_args.exec_argv(
             self.container, ["/usr/bin/find", "/work", "-type", "f", "-regextype",

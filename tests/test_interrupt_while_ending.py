@@ -155,6 +155,67 @@ def test_ctrl_c_while_a_failed_run_is_ending(tmp_path, monkeypatch, capsys, sent
     assert json.loads(capsys.readouterr().out)["status"] == "model_error"
 
 
+@no_escape
+def test_ctrl_c_in_the_export_of_a_failed_run(tmp_path, monkeypatch, capsys, sentinel, ctrl_c):
+    m, argv, calls = docker_run(tmp_path, monkeypatch, export=lambda cfg, **kw: ctrl_c())
+    monkeypatch.setattr(m.Runner, "run", _boom)
+    assert m.main(argv) == 1
+    out, data = capsys.readouterr(), run_json(tmp_path)
+    assert data["status"] == "model_error" == json.loads(out.out)["status"]
+    assert f"docker volume {data['volume']} kept: the export did not finish." in out.err
+    assert not any(map(is_volume_rm, calls))
+
+
+def _full_disk_at_run_end(monkeypatch, then=lambda: None):
+    """The first run_end line is not written, so a run that was exported ends in _fail_run, which exports again."""
+    real, failed = Transcript.write, []
+
+    def write(self, event, **fields):
+        if event == "run_end" and not failed:
+            failed.append(event)
+            then()
+            raise OSError(28, "No space left on device")
+        return real(self, event, **fields)
+
+    monkeypatch.setattr(Transcript, "write", write)
+
+
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize("when,exports", [("before", 1), ("during", 2)])
+@no_escape
+def test_ctrl_c_ends_the_second_export_of_a_failed_run(
+        tmp_path, monkeypatch, capsys, sentinel, ctrl_c, when, exports, times):
+    started = []
+
+    def export(cfg, **kw):
+        started.append(cfg)
+        if len(started) == 2 and when == "during":
+            _press(times)
+        return RunArtifacts(export_status="export_failed: x")
+
+    m, argv, calls = docker_run(tmp_path, monkeypatch, export=export)
+    _full_disk_at_run_end(monkeypatch, (lambda: _press(times)) if when == "before" else lambda: None)
+    assert m.main(argv) == (1 if times == 1 else 130)
+    out, data = capsys.readouterr(), run_json(tmp_path)
+    assert len(started) == exports
+    assert data["status"] == "model_error" and data["ended"]
+    assert json.loads(out.out)["status"] == "model_error" if times == 1 else out.out == ""
+    assert "export_status" not in data      # the second export gave no result
+    assert f"docker volume {data['volume']} kept: the export did not finish." in out.err
+    assert not any(map(is_volume_rm, calls))
+
+
+@no_escape
+def test_ctrl_c_after_a_finished_export_of_a_failed_run_keeps_its_result(
+        tmp_path, monkeypatch, capsys, sentinel, ctrl_c):
+    m, argv, _ = docker_run(tmp_path, monkeypatch)
+    _full_disk_at_run_end(monkeypatch, ctrl_c)
+    assert m.main(argv) == 1
+    out, data = capsys.readouterr(), run_json(tmp_path)
+    _complete(data, "model_error")
+    assert "kept" not in json.loads(out.out)["final_message"] and left_line(data) in out.err
+
+
 @pytest.mark.parametrize("cause", ["setup-failure", "ctrl-c-before-the-start"])
 @no_escape
 def test_ctrl_c_during_a_rollback_is_recorded(tmp_path, monkeypatch, capsys, sentinel, ctrl_c, cause):
@@ -234,6 +295,31 @@ class _CtrlCAtBytecode:
             return call()
         finally:
             sys.settrace(None)
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["first-export", "second-export"])
+@no_escape
+def test_finalize_never_lets_go_and_raises(tmp_path, monkeypatch, sentinel, ctrl_c, held):
+    monkeypatch.setattr(docker_mod, "host_read_tree", lambda worktree: None)
+
+    def one(n):
+        sandbox = DockerSandbox(docker_args.DockerConfig(image="i"), run_dir=tmp_path, run=None, popen=None)
+        sandbox.export_pending, sandbox._worktree = True, tmp_path
+        artifacts, got, tracer = RunArtifacts(), None, _CtrlCAtBytecode(n)
+        sandbox._exported = (artifacts, None)       # the export came back; the steps after it are left
+        with cancel.signals_cancel_run():
+            if held:
+                cancel.hold_interrupts()
+            try:
+                got = tracer.run(sandbox.finalize)
+            except KeyboardInterrupt:
+                pass
+        return (sandbox.export_pending, got is artifacts), tracer.count
+
+    total = one(0)[1]
+    assert total > 20
+    # Either it raised with the volume still pending, or it returned the result.
+    assert {one(n)[0] for n in range(1, total + 1)} == {(True, False), (False, True)}
 
 
 @pytest.mark.parametrize("times", [1, 2])

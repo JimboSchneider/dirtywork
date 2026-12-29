@@ -718,7 +718,7 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
         try:
             artifacts = sandbox.finalize()
             export_status = artifacts.export_status
-        except Exception:
+        except (Exception, KeyboardInterrupt):  # a Ctrl-C ends the export, not the run's record
             message += f" (docker volume kept for recovery: {sandbox.volume})"
     cancel.hold_interrupts()
 
