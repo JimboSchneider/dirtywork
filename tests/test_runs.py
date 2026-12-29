@@ -1836,3 +1836,29 @@ def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert not [c for c in calls if c[:1] == ["rm"]]
     assert "leftover export container" not in capsys.readouterr().err
+
+
+DENIAL = {"event": "firewall_denial", "ts": "T1", "tool": "bash", "reason_code": "repo_publish",
+          "reason_class": "authority"}
+
+
+def test_timeline_line_firewall_denial():
+    assert runs._timeline_line(DENIAL) == "T1  firewall_denial bash: repo_publish (authority)"
+    assert runs._timeline_line(dict(DENIAL, reason_code="x" * 500)).endswith("bash: " + "x" * 120)
+
+
+def test_md_event_lines_firewall_denial():
+    assert runs._md_event_lines(DENIAL) == ["> **firewall_denial** `bash`: repo_publish (authority)", ""]
+
+
+def test_firewall_denial_views_tolerate_missing_and_odd_typed_fields():
+    for event in ({"event": "firewall_denial"},
+                  {"event": "firewall_denial", "tool": 5, "reason_code": ["<x>"], "reason_class": None}):
+        assert "firewall_denial" in runs._timeline_line(event)
+        assert runs._md_event_lines(event)[0].startswith("> **firewall_denial** `")
+    assert "<x>" not in runs._md_event_lines(event)[0]
+
+
+def test_md_firewall_denial_keeps_a_tool_name_with_a_line_break_inside_the_callout():
+    lines = runs._md_event_lines(dict(DENIAL, tool="a`\n\n# b"))
+    assert "\n" not in lines[0] and lines[0].startswith("> **firewall_denial** `` a`  # b ``: ")

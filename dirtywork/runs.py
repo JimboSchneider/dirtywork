@@ -289,6 +289,17 @@ def _tool_result_outcome(result_text, tool=None) -> str:
     return "ok"
 
 
+# The events that say a tool call was refused: the old guardrail's and the Worker Action Firewall's.
+REFUSAL_EVENTS = ("guardrail_block", "firewall_denial")
+
+
+def _refusal_why(event: dict) -> str:
+    """Why a refusal event's call was refused."""
+    if event.get("event") == "guardrail_block":
+        return str(event.get("reason", ""))
+    return f"{event.get('reason_code', '')} ({event.get('reason_class', '')})"
+
+
 def _timeline_line(event: dict) -> str:
     ts = event.get("ts", "")
     name = str(event.get("event", ""))
@@ -306,8 +317,8 @@ def _timeline_line(event: dict) -> str:
         return f"{ts}  {name:<15} " + (f"tools: {tools}" if tools else "text reply") + sent_as
     if name == "nudge":
         return f"{ts}  {name:<15} kind={event.get('kind', '')} turn={event.get('turn', '')}"
-    if name == "guardrail_block":
-        return f"{ts}  {name:<15} {event.get('tool', '')}: {str(event.get('reason', ''))[:120]}"
+    if name in REFUSAL_EVENTS:
+        return f"{ts}  {name:<15} {event.get('tool', '')}: {_refusal_why(event)[:120]}"
     if name == "sandbox_reset":
         reason = str(event.get('reason', ''))
         strays = event.get("strays") or []
@@ -408,9 +419,10 @@ def _md_event_lines(event: dict) -> list:
         return lines
     if name == "nudge":
         return [f"> **nudge** `{event.get('kind', '')}` (turn {event.get('turn', '')})", ""]
-    if name == "guardrail_block":
-        return [f"> **guardrail_block** `{event.get('tool', '')}`: "
-                f"{_md_inline(event.get('reason', ''), MD_ARGS_CHARS)}", ""]
+    if name in REFUSAL_EVENTS:
+        # _md_code: the tool name is the model's own text and may hold a backtick or a line break
+        return [f"> **{name}** {_md_code(event.get('tool', ''), MD_ARGS_CHARS)}: "
+                f"{_md_inline(_refusal_why(event), MD_ARGS_CHARS)}", ""]
     if name == "sandbox_reset":
         reason = _md_inline(event.get('reason', ''), MD_ARGS_CHARS)
         strays = event.get("strays") or []

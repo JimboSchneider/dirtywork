@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir
+from .firewall.reasons import ReasonClass
 from .runner import FAILURE_KINDS
 
 
@@ -206,8 +207,10 @@ def _run_acceptance(task: str, bench_data: dict, volume: str, *,
 
 
 def _event_counts(run_dir, *, events=None) -> dict:
-    """One pass over the transcript: nudges by kind plus the two whole-run
-    event counters.
+    """One pass over the transcript: nudges by kind plus the whole-run event
+    counters. "guardrail_block" counts the calls the worker was told were
+    BLOCKED: `guardrail_block` events and `firewall_denial` events of the
+    authority class (other classes are not counted).
 
     `events` lets a caller that already parsed the transcript once (e.g.
     tools/soak_harvest.py, which also needs it for tool mix and feature
@@ -235,6 +238,8 @@ def _event_counts(run_dir, *, events=None) -> dict:
         name = event.get("event")
         if name in ("guardrail_block", "sandbox_reset"):
             counts[name] += 1
+        elif name == "firewall_denial" and event.get("reason_class") == ReasonClass.AUTHORITY.value:
+            counts["guardrail_block"] += 1
         elif name == "stray_kill":
             counts["stray_kill"] += 1
         elif name == "nudge":

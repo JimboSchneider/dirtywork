@@ -67,6 +67,7 @@ def test_show_timeline_has_no_raw_control_bytes(tmp_path, monkeypatch, capsys):
         {"event": "tool_result", "tool": EVIL, "args": EVIL, "result": "ok"},
         {"event": "guardrail_block", "tool": EVIL, "reason": EVIL},
         {"event": "sandbox_reset", "reason": EVIL, "strays": [EVIL]},
+        {"event": "firewall_denial", "tool": EVIL, "reason_code": EVIL, "reason_class": EVIL},
     ]
     _setup(tmp_path, monkeypatch, events=events)
     out = _show(capsys)
@@ -87,6 +88,14 @@ def test_show_markdown_stdout_has_no_raw_control_bytes(tmp_path, monkeypatch, ca
     _setup(tmp_path, monkeypatch, data={"error": EVIL}, events=events, patch=EVIL)
     out = _show(capsys, markdown=True, diff=True)
     assert "\\x1b[2J" in out
+    assert not RAW_CONTROL.search(out)
+
+
+def test_show_markdown_firewall_denial_has_no_raw_control_bytes(tmp_path, monkeypatch, capsys):
+    events = [{"event": "firewall_denial", "tool": EVIL, "reason_code": EVIL, "reason_class": EVIL}]
+    _setup(tmp_path, monkeypatch, data={"task": "t", "note": "n", "files_changed": []}, events=events)
+    out = _show(capsys, markdown=True)
+    assert "firewall_denial" in out and "\\x1b]52" in out
     assert not RAW_CONTROL.search(out)
 
 

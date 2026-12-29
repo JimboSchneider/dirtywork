@@ -881,3 +881,17 @@ def test_summarize_legend_and_detail_cell_list_eleven_kinds(tmp_path, monkeypatc
     assert len(cells) == len(bench.DETAIL_COLUMNS)
     assert cells[bench.DETAIL_COLUMNS.index("nudges")] == "0/0/0/0/0/0/3/0/0/0/0"
     assert cells[bench.DETAIL_COLUMNS.index("failures")] == "unchanged"
+
+
+def test_event_counts_counts_authority_firewall_denials_as_guardrail_blocks():
+    counts = bench._event_counts(None, events=[
+        {"event": "guardrail_block"},
+        {"event": "firewall_denial", "reason_class": "authority"},
+        {"event": "firewall_denial", "reason_class": "malformed"},
+        {"event": "firewall_denial", "reason_class": "bounds"},
+        {"event": "firewall_denial", "reason_class": "internal"},
+        {"event": "firewall_denial"},
+        {"event": "firewall_denial", "reason_class": ["authority"]},
+    ])
+    assert counts["guardrail_block"] == 2
+    assert "firewall_denial" not in counts
