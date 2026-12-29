@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dirtywork.guardrails import build_env
 from dirtywork.tools import bash, grep
 
 
@@ -116,14 +117,36 @@ def test_bash_popen_failure_returns_error_prefix(wt: Path, monkeypatch):
     assert "boom" in out
 
 
-def test_bash_git_ignores_worktree_gitconfig(wt: Path):
+@pytest.mark.parametrize("name", [".gitconfig", ".config/git/config"])
+def test_bash_git_ignores_worktree_gitconfig(wt: Path, name: str):
     # HOME is the worktree, so a committed .gitconfig must not run code via git.
     marker = wt.parent / (wt.name + "-marker")
-    (wt / ".gitconfig").write_text(
+    (wt / name).parent.mkdir(parents=True, exist_ok=True)
+    (wt / name).write_text(
         f"[alias]\n\tst = !touch {marker}\n[core]\n\tpager = touch {marker}\n")
     out = bash(wt, "git init -q . ; git st; git -p status")
     assert "exit code" in out
     assert not marker.exists()
+
+
+def test_the_git_config_switch_never_names_a_device(wt: Path):
+    # As root, `git config --global` renames a file over the path it is given.
+    (wt / ".gitconfig").write_text("[user]\n\tname = committed\n")
+    env = build_env(home=wt)
+    assert Path(env["GIT_CONFIG_GLOBAL"]).parent == Path("/dev/null")
+    p = subprocess.run(["git", "config", "--global", "user.name", "x"], cwd=wt, env=env, capture_output=True)
+    assert p.returncode != 0
+    assert "committed" in (wt / ".gitconfig").read_text()
+
+
+def test_bash_git_is_untouched_without_a_worktree_gitconfig(wt: Path):
+    # A test suite that brings its own HOME and git config has to work as usual.
+    assert not [k for k in build_env(home=wt) if k.startswith("GIT_")]
+    (wt / "t.sh").write_text(
+        'mkdir home; HOME="$PWD/home"; export HOME\ngit config --global user.name Tester\n'
+        'git config --global --get user.name\n')
+    out = bash(wt, "sh t.sh")
+    assert "exit code: 0" in out and "Tester" in out
 
 
 def test_bash_python_ignores_worktree_user_site(wt: Path):

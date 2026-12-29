@@ -301,6 +301,14 @@ def check_bash_command(
     return None
 
 
+# HOME is the worktree, so these files of the repository would be git's global config.
+_WORKTREE_GIT_CONFIGS = (".gitconfig", ".config/git/config")
+# What git is given as its global config instead: a path below a device. git reads it as "no such
+# file" and can never create it. Never the device itself: as root, `git config --global` in a
+# script would replace /dev/null with a regular file.
+_NO_GIT_CONFIG = "/dev/null/gitconfig"
+
+
 def build_env(home: str | Path) -> dict:
     """Environment for bash subprocesses.
 
@@ -327,8 +335,10 @@ def build_env(home: str | Path) -> dict:
     keep = ("PATH", "TERM", "LANG", "TMPDIR")
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env["HOME"] = str(home)
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null"  # a committed ~/.gitconfig must not become trusted git config
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    # A git config in the worktree must not become trusted git config. Without one git keeps its
+    # normal behaviour, which the repository's own tests and scripts may rely on.
+    if any(os.path.lexists(os.path.join(home, name)) for name in _WORKTREE_GIT_CONFIGS):
+        env["GIT_CONFIG_GLOBAL"] = _NO_GIT_CONFIG
     env["PYTHONNOUSERSITE"] = "1"  # no usercustomize.py or .pth from the user site under the redirected HOME
     user_site = _operator_user_site(env.get("PATH"))
     if user_site is not None:

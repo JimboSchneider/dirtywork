@@ -254,7 +254,7 @@ def test_build_env_relocates_home(tmp_path, monkeypatch):
     for key in env:
         assert key in ("PATH", "HOME", "TERM", "LANG", "TMPDIR", "PYTHONPATH",
                        "VOLTA_HOME", "RUSTUP_HOME", "CARGO_HOME", "NVM_DIR", "PYENV_ROOT",
-                       "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "PYTHONNOUSERSITE")
+                       "PYTHONNOUSERSITE")
 
 
 def test_build_env_carries_toolchain_homes(tmp_path, monkeypatch):
