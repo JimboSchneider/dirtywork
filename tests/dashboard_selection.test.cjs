@@ -100,18 +100,20 @@ function harness(runs = fixtureRuns(), overrides = {}) {
     element: (tag, className, content) => new Element(tag, className, content),
     number: value => String(value),
     duration: value => value == null ? '—' : `${value}s`,
-    label: run => run.verdict || run.status,
     remember: () => {},
     selectRun: slug => { selections.push(slug); },
   };
   context.set = (id, value) => { context.$(id).textContent = value; };
   context.document = {createElement: tag => new Element(tag)};
   vm.createContext(context);
+  const writers = source.indexOf('  function set(id, value)');
+  vm.runInContext(source.slice(writers, source.indexOf('  const explanations =', writers)), context);
   vm.runInContext(source.slice(start, end) + '\nthis.render = renderList;', context);
   return {nodes, state: context.state, selections, render: context.render};
 }
 
 function slugs(ui) { return ui.nodes['run-list'].children.map(node => node.dataset.slug).filter(Boolean); }
+// The menu holds one group per day under its prompt.
 function jumpOptions(ui) {
   return ui.nodes['run-jump'].children.flatMap(node => node.tagName === 'OPTGROUP' ? node.children : [node]);
 }

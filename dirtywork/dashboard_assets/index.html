@@ -58,7 +58,7 @@
       <p id="run-loading" class="secondary" role="status" hidden>Loading selected run…</p>
       <div class="activity-layout">
         <aside class="panel recent-panel" aria-label="Run selection">
-          <div class="section-head"><h3 data-help="runs">Runs</h3><span id="run-count" class="secondary mono">0 records</span></div>
+          <div class="section-head"><h3 data-help="runs" aria-level="2">Runs</h3><span id="run-count" class="secondary mono">0 records</span></div>
           <div class="run-filters" role="group" aria-label="Filter runs">
             <button id="filter-active" type="button" aria-pressed="false">Active <span id="filter-count-active">0</span></button>
             <button id="filter-review" type="button" aria-pressed="false">Needs review <span id="filter-count-review">0</span></button>
@@ -69,7 +69,7 @@
           <div id="run-list" class="run-list"></div><p id="no-matches" class="secondary" hidden>No matching runs.</p><button id="more-runs" class="secondary-button" hidden type="button">Show more runs</button>
         </aside>
         <article class="panel run-detail" id="run-panel" aria-label="Selected run">
-          <div class="section-head"><span class="run-identifier"><span class="eyebrow" id="run-slug">Selected run</span><span data-help="selected-run"></span></span><span id="run-status" class="badge">—</span></div>
+          <div class="section-head"><span class="run-identifier"><span class="eyebrow" id="run-slug">Selected run</span><span data-help="selected-run"></span></span><span id="run-status" class="chips"></span></div>
           <div id="wopr-run-status" role="status" aria-live="polite" aria-atomic="true"></div>
           <h2 id="run-task">Loading run records…</h2>
           <div id="run-model" class="secondary mono"></div>

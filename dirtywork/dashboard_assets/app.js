@@ -109,25 +109,16 @@
     return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   };
   const words = value => String(value || 'Unknown').replaceAll('_', ' ');
-  function label(run) {
-    if (run.verdict === 'accept') return 'Accepted';
-    if (run.verdict === 'reject') return 'Rejected';
-    if (run.verdict === 'cleanup') return 'Cleanup';
-    if (run.resumed_by) return `Superseded by ${run.resumed_by}`;
-    if (run.review_in_progress) return 'In review';
-    if (run.activity_state === 'inactive') return 'Inactive · process stopped';
-    if (run.activity_state === 'unconfirmed') return 'Running · unconfirmed';
-    return words(run.status);
-  }
   function element(tag, className, content) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (content != null) node.textContent = content;
     return node;
   }
+  function set(id, value) { put($(id), value); }
   // Writing unchanged text would drop the reader's text selection on every refresh.
-  function set(id, value) {
-    const node = $(id), text = String(value ?? '');
+  function put(node, value) {
+    const text = String(value ?? '');
     if (node.textContent !== text) node.textContent = text;
   }
   // Rebuilt rows drop the selection too, so a list is rebuilt only when its data changes.
@@ -140,6 +131,33 @@
   function replaceRows(id, items, row) {
     const list = $(id);
     if (changed(list, items)) list.replaceChildren(...items.map(row));
+  }
+  // Children that stay are not moved or made again, for the same reason.
+  function keyedChildren(parent, keys, make) {
+    const key = node => node.dataset.key || '';
+    const wanted = new Set(keys);
+    for (const child of [...parent.children]) if (!wanted.has(key(child))) child.remove();
+    const kept = new Map([...parent.children].map(child => [key(child), child]));
+    return keys.map((name, index) => {
+      let node = kept.get(name);
+      if (!node) { node = make(index); node.dataset.key = name; }
+      if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
+      return node;
+    });
+  }
+  // The status words of a run: for its row, its header and its menu entry.
+  const statusStates = run => [presentation.reviewState(run), presentation.ending(run)];
+  const statusWords = run => statusStates(run).filter(Boolean).map(status => status.text).join(' · ');
+  function chips(container, run) {
+    const states = statusStates(run);
+    if (!changed(container, states)) return;
+    container.replaceChildren(...states.map((status, index) => {
+      if (!status) return null;
+      const node = element('span', index ? 'chip' : 'chip review-chip', status.text);
+      node.dataset.tone = status.tone;
+      node.title = status.stored;
+      return node;
+    }).filter(Boolean));
   }
   // Failures are marked from run data, never from the words shown.
   function setTone(id, bad) {
@@ -561,24 +579,20 @@
     const jumpScope = JSON.stringify([state.repository, state.runScope, state.query]);
     const choiceBeforePoll = jump.value;
     const jumpKeys = new Set(['', ...runs.map(run => run.slug)]);
-    for (const option of [...jump.children]) if (!jumpKeys.has(option.value)) option.remove();
-    let previousOption = [...jump.children].find(option => option.value === '');
-    if (!previousOption) {
-      previousOption = element('option'); previousOption.value = '';
-      jump.insertBefore(previousOption, jump.firstChild);
-    }
+    const days = byDay(runs);
+    const option = value => { const node = element('option'); node.value = value; return node; };
+    const [prompt, ...groups] = keyedChildren(jump, ['', ...days.map(([day]) => 'day:' + day)],
+      index => index ? element('optgroup') : option(''));
     // The page ships this entry as "Loading runs…".
-    const prompt = 'Select a run…';
-    if (previousOption.textContent !== prompt) previousOption.textContent = prompt;
-    for (const run of runs) {
-      let option = [...jump.children].find(option => option.value === run.slug);
-      if (!option) { option = element('option'); option.value = run.slug; }
-      const title = `${presentation.taskTitle(run.task, run.slug)} · ${label(run)} · ${run.slug}`;
-      if (option.textContent !== title) option.textContent = title;
-      const next = previousOption.nextSibling;
-      if (next !== option) jump.insertBefore(option, next);
-      previousOption = option;
-    }
+    put(prompt, 'Select a run…');
+    days.forEach(([day, dayRuns], group) => {
+      groups[group].label = day;
+      keyedChildren(groups[group], dayRuns.map(run => run.slug), index => option(dayRuns[index].slug))
+        .forEach((node, index) => {
+          const run = dayRuns[index];
+          put(node, `${presentation.listWhen(run.started)} · ${presentation.taskTitle(run.task, run.slug)} · ${statusWords(run)} · ${run.slug}`);
+        });
+    });
     const selectedInScope = runs.some(run => run.slug === state.selected);
     if (jump.dataset.scope !== jumpScope || jump.dataset.selected !== state.selected || !jumpKeys.has(choiceBeforePoll)) {
       jump.value = selectedInScope ? state.selected : '';
@@ -586,40 +600,52 @@
     jump.dataset.scope = jumpScope;
     jump.dataset.selected = state.selected;
     jump.disabled = !runs.length;
-    const list = $('run-list');
-    const desired = runs.slice(0, state.limit);
-    if (state.selected && !desired.some(run => run.slug === state.selected)) {
-      const selected = runs.find(run => run.slug === state.selected);
-      if (selected) desired.unshift(selected);
-    }
-    const keep = new Set(desired.map(run => run.slug));
-    for (const child of [...list.children]) if (!keep.has(child.dataset.slug)) child.remove();
-    let previous = null;
-    for (const run of desired) {
-      let button = [...list.children].find(child => child.dataset.slug === run.slug);
-      if (!button) {
-        button = element('button', 'run-choice');
-        button.type = 'button';
-        button.dataset.slug = run.slug;
-        button.append(element('span', 'run-choice-title'), element('span', 'run-choice-meta'), element('span', 'run-choice-model'), element('span', 'run-choice-slug'), element('span', 'run-choice-context'));
-        button.addEventListener('click', () => selectRun(run.slug));
-      }
-      button.setAttribute('aria-pressed', String(run.slug === state.selected));
-      button.children[0].textContent = presentation.taskTitle(run.task, run.slug);
-      button.children[1].textContent = `${label(run)} · ${duration(run.duration_s)}`;
-      button.children[2].textContent = run.model || 'Unknown model';
-      button.children[3].textContent = run.slug;
-      button.children[4].textContent = `${presentation.repositoryName(run.repo)} · ${run.branch || 'Branch not recorded'}`;
-      button.children[4].title = [run.repo, run.worktree, run.branch].filter(Boolean).join('\n');
-      const next = previous ? previous.nextSibling : list.firstChild;
-      if (next !== button) list.insertBefore(button, next);
-      previous = button;
-    }
-    $('more-runs').hidden = runs.length <= state.limit;
+    // All of today and yesterday is listed, and a selected run further down in its place.
+    const recent = new Set(days.filter(([day]) => day === 'Today' || day === 'Yesterday').flatMap(([, dayRuns]) => dayRuns));
+    const listed = new Set(runs.filter((run, index) => index < state.limit || recent.has(run)));
+    const shown = byDay(runs.filter(run => listed.has(run) || run.slug === state.selected));
+    const rows = shown.flatMap(([day, dayRuns]) => [day, ...dayRuns]);
+    keyedChildren($('run-list'), rows.map(row => typeof row === 'string' ? 'day:' + row : row.slug),
+      index => typeof rows[index] === 'string' ? dayHeading(rows[index]) : runRow(rows[index].slug))
+      .forEach((node, index) => { if (typeof rows[index] !== 'string') fillRow(node, rows[index]); });
+    $('more-runs').dataset.listed = listed.size;
+    $('more-runs').hidden = rows.length - shown.length >= runs.length;
     $('no-matches').hidden = runs.length > 0 && selectedInScope;
     set('no-matches', runs.length ? 'Choose a run from this filter. Your current selection is unchanged.'
       : state.query ? 'No runs match this search in the selected filter.' : state.runScope === 'active'
       ? 'No active workers right now.' : state.runScope === 'review' ? 'No runs are waiting for review.' : 'No saved runs yet.');
+  }
+  // Days in the order of the runs: [[heading, runs], …].
+  function byDay(runs) {
+    const now = new Date(), days = new Map();
+    for (const run of runs) {
+      const day = presentation.dayGroup(run.started, now);
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(run);
+    }
+    return [...days];
+  }
+  function dayHeading(day) {
+    const heading = element('h4', 'day-heading', day);
+    heading.setAttribute('aria-level', '3');
+    return heading;
+  }
+  function runRow(slug) {
+    const button = element('button', 'run-choice');
+    button.type = 'button';
+    button.dataset.slug = slug;
+    button.append(...['title', 'meta', 'state', 'model'].map(part => element('span', 'run-choice-' + part)));
+    button.addEventListener('click', () => selectRun(slug));
+    return button;
+  }
+  function fillRow(button, run) {
+    button.setAttribute('aria-pressed', String(run.slug === state.selected));
+    const [title, meta, status, model] = button.children;
+    put(title, presentation.taskTitle(run.task, run.slug));
+    put(meta, `${presentation.listWhen(run.started)} · ${duration(run.duration_s)}`);
+    chips(status, run);
+    put(model, `${run.model || 'Unknown model'} · ${presentation.repositoryName(run.repo)}`);
+    button.title = [run.slug, run.repo, run.worktree, run.branch].filter(Boolean).join('\n');
   }
   for (const scope of ['all', 'active', 'review']) $('filter-' + scope).addEventListener('click', () => {
     state.runScope = scope; state.limit = 8;
@@ -632,7 +658,7 @@
     state.limit = 8;
     if (state.snapshot) renderList();
   });
-  $('more-runs').addEventListener('click', () => { state.limit += 20; renderList(); });
+  $('more-runs').addEventListener('click', () => { state.limit = Number($('more-runs').dataset.listed) + 20; renderList(); });
   const timelineLanes = [['lifecycle', 'Run'], ['model', 'Model'], ['tools', 'Tools'], ['harness', 'Harness'], ['verify', 'Verify']];
   const timelineNodes = new Map();
   let timelineSlug = null;
@@ -868,13 +894,9 @@
     set('run-repository', run.repo || 'Not recorded');
     set('run-worktree', run.worktree || 'Not recorded');
     set('run-branch', run.branch || 'Not recorded');
-    set('run-status', label(run));
+    chips($('run-status'), run);
     setTone('verdict', run.verdict === 'reject');
     setTone('verification', run.verify?.passed === false);
-    // While the run is going, a failed check round is not yet its final check.
-    setTone('run-status', run.verdict === 'reject' ||
-      (!run.verdict && run.status !== 'running' && run.verify?.passed === false));
-    $('run-status').classList.toggle('warning', run.verdict === 'reject' || ['inactive', 'unconfirmed', 'unknown'].includes(run.activity_state) || !['running', 'completed'].includes(run.status));
     const verification = run.verify?.passed === true ? 'Passed' : run.verify?.passed === false ? 'Failed' : 'Not recorded';
     set('verification', verification);
     set('tokens', `${number(run.usage?.prompt_tokens)} / ${number(run.usage?.completion_tokens)}`);
