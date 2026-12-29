@@ -18,6 +18,7 @@ from tests.test_clean_keeps_unexported_volume import _args, _setup, _volume_rms
 from tests.test_runs import _export_args, _git, repo  # noqa: F401
 
 LOOK = " (look at it or move it first: it can hold the only copy of a run's work)"
+MAY_GO = "this run may be removed with 'dirtywork runs clean slug1 --force'"
 
 
 def _transcript(run_dir, *events):
@@ -227,12 +228,20 @@ def test_a_plain_clean_keeps_the_volume_of_a_first_run_that_never_started(
     wt, run_dir, fake = _run(tmp_path, repo, monkeypatch)
     rc, out = _clean(capsys)
     assert rc == 1
-    assert f"skip-volume: 'dw-slug1-work': {_copy_of()}; this run may be removed with --force\n" in out
+    assert f"skip-volume: 'dw-slug1-work': {_copy_of()}; {MAY_GO}\n" in out
     assert "runs export" not in out
     assert _volume_rms(fake) == [] and run_dir.exists() and wt.exists()
     rc, out = _clean(capsys, force=True)
     assert rc == 0, out
     assert len(_volume_rms(fake)) == 1 and not run_dir.exists()
+
+
+def test_with_files_in_the_worktree_of_such_a_run_the_advice_is_to_look_first(tmp_path, repo, monkeypatch, capsys):
+    wt, _, fake = _run(tmp_path, repo, monkeypatch)
+    (wt / "mine.txt").write_text("put there by hand\n")
+    rc, out = _clean(capsys)
+    assert rc == 1 and _volume_rms(fake) == []
+    assert f"{_copy_of()}; {MAY_GO}, but the worktree is not empty: look at it or move it first\n" in out
 
 
 @pytest.mark.parametrize("run_between", [False, True])
@@ -265,7 +274,7 @@ def test_a_dead_run_that_never_started_is_not_sent_to_export(tmp_path, repo, mon
     wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, status="running", host_pid=999999)
     rc, out = _clean(capsys)
     assert (f"skip: 'slug1': status is 'running' with a dead host process; docker volume "
-            f"dw-slug1-work still exists: {_copy_of()}; this run may be removed with --force (--force "
+            f"dw-slug1-work still exists: {_copy_of()}; {MAY_GO} (--force "
             f"confirms the cleanup; it skips the check") in out
     assert "runs export" not in out and _volume_rms(fake) == []
 

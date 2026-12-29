@@ -1487,7 +1487,8 @@ def _keep_volume_why(slug: str, data: dict) -> str:
         head = f"the worker of this run never started, so this volume can hold {holds}"
         if state not in (None, "missing"):  # the worktree is there
             way_on = never_started_way_on(rundir.RUNS_DIR, data, slug)
-            return f"{head}; {way_on or 'this run may be removed with --force'}"
+            look = "" if state == "pristine" else ", but the worktree is not empty: look at it or move it first"
+            return f"{head}; " + (way_on or f"this run may be removed with 'dirtywork runs clean {slug} --force'{look}")
     if state in EXPORT_ACCEPTS:
         return f"{head} -- run 'dirtywork runs export {slug}' first"
     if state == "occupied":
