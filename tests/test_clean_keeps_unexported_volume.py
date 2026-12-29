@@ -122,8 +122,9 @@ def _old_kept_dir(run_dir):
 
 
 def _dead(volume_text, does):
-    return ("skip: 'slug1': status is 'running' with a dead host process; if docker volume "
-            f"dw-slug1-work still exists: {volume_text} (--force confirms the cleanup; it {does})")
+    return (f"skip: 'slug1': status is 'running' with a dead host process; docker volume "
+            f"dw-slug1-work still exists: {volume_text} (--force confirms "
+            f"the cleanup; it {does})")
 
 
 def _check_kept(run_dir, wt, fake, capsys, rc, expected, does=None):
@@ -347,7 +348,7 @@ def test_dead_running_unexported_run_gets_a_refusal_built_from_the_volume_text(
         does = (f"{SKIPS}, {_removes(wt)}, and deletes {stash_dir_for(wt, 'slug1')} beside the "
                 f"worktree{LOOK}")
     assert capsys.readouterr().out.splitlines() == [_dead(text("slug1", "n/a"), does)]
-    assert fake.calls == [] and run_dir.exists()
+    assert _volume_rms(fake) == [] and run_dir.exists()
     assert rc == 1
 
 

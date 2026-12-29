@@ -100,6 +100,17 @@ def test_run_json_is_read_again_under_the_lock(tmp_path, repo, monkeypatch, caps
     assert len(_volume_rms(fake)) == 1
 
 
+def test_a_dead_run_without_a_volume_keeps_the_word_about_files_in_the_worktree(
+        tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",), status="running",
+                             host_pid=999999)
+    fake.script(["volume", "inspect"], _fail(b"Error: No such volume: dw-slug1-work"))
+    monkeypatch.setattr(runs.docker_cli, "run", fake.run)
+    (wt / "work.txt").write_text("x")
+    rc, out = _clean(capsys)
+    assert f"What is in worktree {wt} may be the only full copy of a run's work" in out
+
+
 # ---- what happens to the branch: one answer for the text and for the deletion ----
 
 
@@ -210,6 +221,24 @@ def test_clean_waits_for_an_export_in_progress(tmp_path, repo, monkeypatch, caps
     assert ("skip: another 'runs export' or a 'runs clean' of 'slug1' is in progress; "
             "wait for it to finish\n") in out
     assert fake.calls == [] and run_dir.exists() and wt.exists()
+
+
+@pytest.mark.parametrize("answer, said", [
+    (_fail(b"Error: No such volume: dw-slug1-work"),
+     "docker volume dw-slug1-work does not exist, so there is nothing to export"),
+    (_fail(b"Cannot connect to the Docker daemon"),
+     "docker cannot be asked whether volume dw-slug1-work still exists (Cannot connect to the Docker "
+     "daemon). Try again when docker answers"),
+])
+def test_a_dead_run_gets_no_volume_advice_without_a_volume(tmp_path, repo, monkeypatch, capsys,
+                                                           answer, said):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch, events=("run_start",), status="running",
+                             host_pid=999999)
+    fake.script(["volume", "inspect"], answer)
+    monkeypatch.setattr(runs.docker_cli, "run", fake.run)
+    rc, out = _clean(capsys)
+    assert rc == 1 and said in out
+    assert "docker run" not in out and "runs export" not in out
 
 
 @pytest.mark.parametrize("then, sentence", [

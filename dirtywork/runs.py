@@ -1045,12 +1045,33 @@ def _staleness(slug: str, data: dict, force: bool):
         return False, f"status is 'running' and its host process ({host_pid}) is alive"
     if force:
         return True, None
+    dead = "status is 'running' with a dead host process"
     if no_finished_export(data):
-        return False, ("status is 'running' with a dead host process; if docker volume "
-                       f"{data['volume']} still exists: {_keep_volume_why(slug, data)} (--force "
-                       f"confirms the cleanup; it {_force_does(data, slug, guarded=True)})")
-    return False, ("status is 'running' with a dead host process -- "
-                   f"{_pass_force(data, slug, 'confirm cleanup')}")
+        return False, f"{dead}{_dead_run_volume_why(slug, data)}"
+    return False, f"{dead} -- {_pass_force(data, slug, 'confirm cleanup')}"
+
+
+def _dead_run_volume_why(slug: str, data: dict) -> str:
+    """The rest of the text for a dead run with no finished export. Docker is asked first, so no
+    advice is about a volume that is not there."""
+    volume = data["volume"]
+    try:
+        exists = docker_cli.volume_exists(volume)
+    except Exception as e:
+        return (f", and docker cannot be asked whether volume {volume} still exists ({e}). Try again when "
+                f"docker answers; {_pass_force(data, slug, 'confirm cleanup')}")
+    if exists:
+        return (f"; docker volume {volume} still exists: {_keep_volume_why(slug, data)} (--force confirms "
+                f"the cleanup; it {_force_does(data, slug, guarded=True)})")
+    text = f"; docker volume {volume} does not exist, so there is nothing to export"
+    worktree = data.get("worktree")
+    try:
+        holds_files = bool(worktree) and not export.worktree_is_pristine(Path(worktree))
+    except OSError:  # gone, or it cannot be listed
+        holds_files = bool(worktree) and Path(worktree).is_dir()
+    if holds_files:
+        text += f". What is in worktree {worktree} may be the only full copy of a run's work"
+    return f"{text} -- {_pass_force(data, slug, 'confirm cleanup')}"
 
 
 def _run_json_owned_by_current_user(run_dir: Path) -> bool:
