@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -159,13 +160,24 @@ def test_http_assets_and_api_show_new_runs_without_restart(dashboard_http):
     assert "script-src 'self'" in headers["Content-Security-Policy"]
     for path, mime in (("/app.js", "javascript"), ("/wopr.js", "javascript"),
                        ("/presentation.js", "javascript"), ("/attention.js", "javascript"),
-                       ("/style.css", "text/css")):
+                       ("/style.css", "text/css"), ("/favicon.svg", "image/svg+xml")):
         status, headers, body = request(server, path)
         assert status == 200 and mime in headers["Content-Type"] and body
     assert json.loads(request(server, "/api/runs")[2])["runs"] == []
     record(root, "new", {"task": "Real task", "status": "completed"})
     assert json.loads(request(server, "/api/runs")[2])["runs"][0]["task"] == "Real task"
     assert json.loads(request(server, "/api/runs/new")[2])["slug"] == "new"
+
+
+def test_tab_icon_header_and_website_share_one_drawing_of_the_mark():
+    root = Path(__file__).resolve().parents[1]
+    assets = root / "dirtywork" / "dashboard_assets"
+    page = (assets / "index.html").read_text(encoding="utf-8")
+    assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
+    assert '<use href="/favicon.svg#mark"/>' in page
+    icon = (assets / "favicon.svg").read_bytes()
+    assert b'<g id="mark">' in icon
+    assert (root / "docs" / "favicon.svg").read_bytes() == icon
 
 
 @pytest.mark.parametrize("path,headers,method,status", [

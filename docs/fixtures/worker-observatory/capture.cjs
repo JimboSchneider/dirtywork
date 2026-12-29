@@ -17,7 +17,7 @@ async function capture() {
   const snapshot = await (await fetch(new URL('/api/runs', base))).json();
   assert.deepEqual(snapshot.runs.map(run => run.slug).sort(), fixtures,
     'Point the capture at a disposable copy of the six committed fixture runs.');
-  for (const asset of ['index.html', 'app.js', 'style.css', 'presentation.js', 'attention.js', 'wopr.js']) {
+  for (const asset of ['index.html', 'app.js', 'style.css', 'presentation.js', 'attention.js', 'wopr.js', 'favicon.svg']) {
     const served = Buffer.from(await (await fetch(new URL(asset === 'index.html' ? '/' : '/' + asset, base))).arrayBuffer());
     const expected = execFileSync('git', ['show', `${revision}:dirtywork/dashboard_assets/${asset}`], {cwd: root});
     assert.ok(served.equals(expected), `Serve the dashboard assets from main (${revision}): ${asset}`);
