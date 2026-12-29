@@ -1759,7 +1759,7 @@ def test_finalize_consumes_watchdog_violation_and_still_exports(started, monkeyp
 
 
 def test_finalize_reports_watchdog_violation_kind_sandbox_error(started, monkeypatch):
-    # D1: finalize() must also consume the kind so _final_status can map a
+    # D1: finalize() must also consume the kind so final_status can map a
     # watchdog-thread sample failure to "sandbox_error" instead of the
     # default "budget_exceeded".
     from dirtywork.sandbox import RunArtifacts

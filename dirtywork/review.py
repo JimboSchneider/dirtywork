@@ -8,19 +8,21 @@ import json
 from pathlib import Path
 
 from .osfs import open_nofollow
-from .resume import pid_alive
+from .resume import pid_alive, usable_pid
 from datetime import datetime, timezone
 
 
-def _terminal_event(run_dir):
-    """Read complete transcript records; a partial final write is not evidence."""
-    end = None
+def transcript_end(run_dir):
+    """(the last run_end record or None, the time of the last record or None). Only complete
+    records count; a partial final write is not evidence. Raises OSError when there is a
+    transcript that cannot be read."""
+    end = last = None
     try:
         fd = open_nofollow(Path(run_dir) / "transcript.jsonl",
                            os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
-            return None
+            raise OSError("transcript.jsonl is not a regular file")
         with os.fdopen(fd, "rb") as source:
             while True:
                 line = source.readline(1_048_577)
@@ -36,11 +38,78 @@ def _terminal_event(run_dir):
                     event = json.loads(line)
                 except (ValueError, UnicodeError, RecursionError):
                     continue
-                if isinstance(event, dict) and event.get("event") == "run_end":
+                if not isinstance(event, dict):
+                    continue
+                if event.get("event") == "run_end":
                     end = event
-    except OSError:
+                try:
+                    review_timestamp(event.get("ts"))
+                except ValueError:
+                    continue
+                last = event["ts"]
+    except FileNotFoundError:
         pass
-    return end
+    return end, last
+
+
+def _terminal_event(run_dir):
+    """The recorded end; None also when the transcript cannot be read, so that a list goes on."""
+    try:
+        return transcript_end(run_dir)[0]
+    except OSError:
+        return None
+
+
+def final_status(status, extra) -> str:
+    """Spec: an export failure must be visible in the final status even
+    though it is not one of Runner's own terminal states. `finalize_error`
+    (Runner.finish() catching an exception out of `finalize()`) and an
+    export_status the sandbox itself reported as failed both mean the
+    worker's changes never safely reached the host — either way the run did
+    not deliver what its own status claims. However, export_failed should
+    only replace 'completed'; other statuses (budget_exceeded, timeout, etc.)
+    are the actual cause of the run ending and should be preserved.
+
+    A `watchdog_violation` (Fix item 1: a disk-floor or fail-closed kill
+    that fired after the model's last tool call, with no bash call left to
+    surface it via BudgetExceeded) is checked before export_status and
+    takes precedence over it — the budget breach is the actual cause of the
+    run ending, same as a BudgetExceeded raised mid-run already is; an
+    export failure downstream of that kill is a secondary symptom. Same
+    only-replaces-'completed' rule applies.
+
+    D1: `watchdog_violation_kind` (RunArtifacts.watchdog_violation_kind,
+    threaded through by DockerSandbox.finalize()) picks which status the
+    violation maps to -- "sandbox_error" for a watchdog-thread sample()
+    failure (spec §6's second-failure case), "budget_exceeded" (the
+    default kind, "budget") for every other watchdog kill."""
+    if extra.get("finalize_error"):
+        # Only replace completed with export_failed; keep other statuses as-is
+        if status == "completed":
+            return "export_failed"
+        # For non-completed statuses, keep the original status
+        return status
+    if extra.get("watchdog_violation"):
+        if status == "completed":
+            mapped = "sandbox_error" if extra.get("watchdog_violation_kind") == "sandbox_error" else "budget_exceeded"
+            return mapped
+        return status
+    export_status = extra.get("export_status", "")
+    if isinstance(export_status, str) and export_status.startswith("export_failed"):
+        # Only replace completed with export_failed; keep other statuses as-is
+        if status == "completed":
+            return "export_failed"
+        # For non-completed statuses, keep the original status
+        return status
+    return status
+
+
+def process_state(data):
+    """"running", "inactive" (gone) or "unconfirmed" (no usable process id) for the run's host process."""
+    pid = data.get("host_pid")
+    if not usable_pid(pid):
+        return "unconfirmed"
+    return "running" if pid_alive(pid) else "inactive"
 
 
 def effective_run_status(data, end=None, *, run_dir=None):
@@ -55,15 +124,20 @@ def effective_run_status(data, end=None, *, run_dir=None):
             end = _terminal_event(run_dir)
         if end:
             terminal_status = end.get("status")
-            status = (terminal_status if isinstance(terminal_status, str)
+            status = (final_status(terminal_status, end) if isinstance(terminal_status, str)
                       and terminal_status and terminal_status != "running" else "ended")
     if status == "running":
-        pid = data.get("host_pid")
-        valid_pid = type(pid) is int and 0 < pid <= 2 ** 31 - 1
-        activity = "unconfirmed" if not valid_pid else "running" if pid_alive(pid) else "inactive"
+        activity = process_state(data)
     else:
         activity = "unknown" if status == "unknown" else "ended"
     return status, activity
+
+
+def closed_status(data, end=None, *, run_dir=None) -> str:
+    """What a run recorded as running becomes when its process is gone: the status its recorded
+    end stands for, else `interrupted`. The one rule for `runs end` and `runs export`."""
+    status, _ = effective_run_status(data, end, run_dir=run_dir)
+    return "interrupted" if status in ("running", "ended") else status
 
 
 def review_eligible(status, activity_state):
@@ -101,6 +175,37 @@ def start_review(data, now, *, run_dir=None, end=None):
             raise ValueError("Review start is in the future.")
         return dict(data)
     return {**data, "review_started_at": now.isoformat()}
+
+
+class NotRunning(ValueError):
+    """The record does not say running."""
+
+
+class StillRunning(ValueError):
+    """The run's process is alive."""
+
+
+def end_dead_run(data, *, run_dir):
+    """Close a run that is recorded as running although its process is gone. Changes the status, the
+    end time and a missing export status, nothing else."""
+    if data.get("status") != "running":
+        raise NotRunning(f"it is not recorded as running (status: {data.get('status') or 'none'})")
+    state = process_state(data)
+    if state == "running":
+        raise StillRunning(f"process {data['host_pid']} is alive. If that is not dirtywork, another program "
+                           f"may have taken over the number")
+    if state == "unconfirmed":
+        raise ValueError("no usable process id is recorded, so dirtywork cannot tell whether it still works")
+    try:
+        end, last = transcript_end(run_dir)
+    except OSError as e:
+        raise ValueError(f"its transcript cannot be read, so dirtywork cannot tell how it ended: {e}")
+    data = {**data, "status": closed_status(data, end)}
+    if last:
+        data["ended"] = last
+    if end and data.get("export_status") is None and isinstance(end.get("export_status"), str):
+        data["export_status"] = end["export_status"]
+    return data
 
 
 VERDICTS = ("accept", "reject", "cleanup")

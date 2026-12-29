@@ -263,3 +263,157 @@ def test_a_signal_while_the_handlers_are_put_back_is_only_remembered(sentinel, m
     assert sentinel.seen == []
     cancel.redeliver_received()
     assert sentinel.seen == [signal.SIGTERM]            # the first of the two, handed on
+
+
+# ---- Ctrl-C (SIGINT): raised as always until the run's end is being recorded ----
+
+@pytest.fixture
+def ctrl_c():
+    """Send SIGINT, with Python's own handler installed for the test (a
+    background start or a test runner may have SIGINT ignored)."""
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield lambda *_args, **_kwargs: signal.raise_signal(signal.SIGINT)
+    signal.signal(signal.SIGINT, previous)
+
+
+@no_escape
+def test_ctrl_c_raises_as_always_before_the_hold(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        for _ in range(2):
+            with pytest.raises(KeyboardInterrupt) as caught:
+                ctrl_c()
+            assert not isinstance(caught.value, cancel.RunCancelled)
+
+
+@no_escape
+def test_held_ctrl_c_is_counted_then_raised_in_the_block(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        ctrl_c()
+        with pytest.raises(KeyboardInterrupt):
+            with cancel.first_interrupt_raises():
+                raise AssertionError("the block ran")
+
+
+@no_escape
+def test_the_first_raises_once_and_only_inside_the_block(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        with pytest.raises(KeyboardInterrupt):
+            with cancel.first_interrupt_raises():
+                ctrl_c()
+        cancel.hold_interrupts()                # a second call keeps the count
+        with cancel.first_interrupt_raises():
+            pass
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        with cancel.first_interrupt_raises():
+            pass
+        ctrl_c()
+
+
+@no_escape
+def test_a_hold_inside_the_block_ends_it(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        with cancel.first_interrupt_raises():
+            cancel.hold_interrupts()
+            ctrl_c()
+
+
+@no_escape
+def test_the_second_ends_the_command(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        cancel.release_second_interrupt()
+        ctrl_c()
+        with pytest.raises(cancel.RunCancelled) as caught:
+            ctrl_c()
+        assert caught.value.exit_code == 130
+        ctrl_c()
+
+
+@no_escape
+def test_two_held_ctrl_c_raise_at_the_release(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        ctrl_c()
+        ctrl_c()
+        with pytest.raises(cancel.RunCancelled):
+            cancel.release_second_interrupt()
+
+
+@no_escape
+def test_the_second_wins_while_the_first_unwinds(sentinel, ctrl_c):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        cancel.release_second_interrupt()
+        with pytest.raises(cancel.RunCancelled):
+            with cancel.first_interrupt_raises():
+                try:
+                    ctrl_c()
+                finally:
+                    ctrl_c()
+
+
+@no_escape
+def test_a_ctrl_c_while_the_handlers_are_put_back_is_ignored(sentinel, ctrl_c, monkeypatch):
+    real = signal.signal
+
+    def restoring(signum, handler):
+        if handler is sentinel or handler is signal.default_int_handler:
+            signal.raise_signal(signal.SIGINT)
+        return real(signum, handler)
+
+    with cancel.signals_cancel_run():
+        monkeypatch.setattr(signal, "signal", restoring)
+    monkeypatch.undo()
+    assert signal.getsignal(signal.SIGTERM) is sentinel
+    assert signal.getsignal(signal.SIGHUP) is sentinel
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, lambda *_: None], ids=["ignored", "foreign"])
+@no_escape
+def test_a_foreign_or_ignored_sigint_handler_is_left_alone(sentinel, ctrl_c, handler):
+    signal.signal(signal.SIGINT, handler)       # ctrl_c puts the old one back
+    with cancel.signals_cancel_run():
+        assert signal.getsignal(signal.SIGINT) is handler
+    assert signal.getsignal(signal.SIGINT) is handler
+
+
+@pytest.mark.parametrize("presses", [1, 2])
+@no_escape
+def test_redeliver_hands_on_only_a_second_ctrl_c(sentinel, ctrl_c, presses):
+    with cancel.signals_cancel_run():
+        cancel.hold_interrupts()
+        cancel.release_second_interrupt()
+        ctrl_c()
+        if presses == 2:
+            with pytest.raises(cancel.RunCancelled):
+                ctrl_c()
+    seen = []
+    signal.signal(signal.SIGINT, lambda signum, frame: seen.append(signum))
+    cancel.redeliver_received()
+    assert seen == ([signal.SIGINT] if presses == 2 else [])
+
+
+@no_escape
+def test_interrupt_functions_do_nothing_off_the_main_thread(sentinel, ctrl_c):
+    errors = []
+
+    def use():
+        try:
+            cancel.hold_interrupts()
+            cancel.release_second_interrupt()
+            with cancel.first_interrupt_raises():
+                pass
+        except BaseException as e:
+            errors.append(e)
+
+    with cancel.signals_cancel_run():
+        thread = threading.Thread(target=use)
+        thread.start()
+        thread.join()
+        with pytest.raises(KeyboardInterrupt):  # the main thread's gate holds nothing
+            ctrl_c()
+    assert errors == []

@@ -264,7 +264,7 @@ def test_docker_lifecycle_container_killed_during_exec_run_continues_after_reset
         assert "recovered" in bash_results[-1]
 
         # Completed run with keep_volume=False (default) and no export
-        # failure removes its volume (docker.py's _stop_volume) -- absence
+        # failure removes its volume (docker.py's _remove_volume) -- absence
         # here proves housekeeping/export ran cleanly even after the
         # mid-run container kill and reset.
         assert f"dw-{slug}-work" not in _docker_volume_ls(f"label=dirtywork.run={slug}")

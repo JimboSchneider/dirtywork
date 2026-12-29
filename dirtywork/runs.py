@@ -23,9 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import rundir, workspace
-from .review import effective_run_status, record_note, record_verdict, start_review
+from .review import (NotRunning, StillRunning, closed_status, effective_run_status, end_dead_run, process_state,
+                     record_note, record_verdict, start_review)
 from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
-                     load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
+                     load_prior_run, no_finished_export, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
                      occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
                      never_started_refusal, never_started_way_on, worker_never_started)
@@ -200,7 +201,7 @@ def _uid_gid():
 
 
 def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
-    """What `status` becomes after a re-export, mirroring `__main__._final_status`:
+    """What `status` becomes after a re-export, mirroring `review.final_status`:
     an export result only ever replaces a status that was ABOUT the export. A run
     that ended `budget_exceeded` or `timeout` keeps that status — the export is not
     why it ended. A run left 'running' by a crash first gets the end its transcript
@@ -208,10 +209,7 @@ def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
     recorded end it is 'interrupted', whatever the export does."""
     previous = data.get("status")
     if previous == "running":
-        status, _ = effective_run_status(data, run_dir=run_dir)
-        if status == "running":
-            return "interrupted"
-        previous = status
+        previous = closed_status(data, run_dir=run_dir)
     if export_status == "ok":
         return "completed" if previous in (None, "", "export_failed") else previous
     return "export_failed" if previous in (None, "", "completed") else previous
@@ -697,7 +695,7 @@ def cmd_export(args) -> int:
         print(f"error: run '{args.slug}' is not a docker-sandbox run; nothing to export",
               file=sys.stderr)
         return 2
-    if data.get("status") == "running" and pid_alive(data.get("host_pid")):
+    if data.get("status") == "running" and process_state(data) == "running":
         print(f"error: run '{args.slug}' is still running (pid {data.get('host_pid')}); "
               f"wait for it to finish before exporting", file=sys.stderr)
         return 2
@@ -1017,18 +1015,19 @@ def cmd_snapshot(args) -> int:
 def dispatch(args) -> int:
     """`main()` routes `dirtywork runs <sub>` here. Each later task adds one
     entry to this table and one parser block in `__main__._add_runs_parsers`."""
-    if args.runs_cmd == "clean":
+    if args.runs_cmd in ("clean", "end"):
         if not args.all and not args.slug:
-            print("error: 'runs clean' needs a slug or --all", file=sys.stderr)
+            print(f"error: 'runs {args.runs_cmd}' needs a slug or --all", file=sys.stderr)
             return 2
         if args.all and args.slug:
-            print("error: 'runs clean' takes a slug or --all, not both", file=sys.stderr)
+            print(f"error: 'runs {args.runs_cmd}' takes a slug or --all, not both", file=sys.stderr)
             return 2
     handlers = {
         "list": cmd_list,
         "show": cmd_show,
         "export": cmd_export,
         "clean": cmd_clean,
+        "end": cmd_end,
         "verdict": cmd_verdict,
         "note": cmd_note,
         "review-start": cmd_review_start,
@@ -1042,11 +1041,11 @@ def _staleness(slug: str, data: dict, force: bool):
     stale; 'running' is stale only with a confirmed-dead host_pid AND --force."""
     if data.get("status") != "running":
         return True, None
-    host_pid = data.get("host_pid")
-    if not isinstance(host_pid, int) or isinstance(host_pid, bool):
-        return False, "status is 'running' and no host_pid is recorded to check"
-    if pid_alive(host_pid):
-        return False, f"status is 'running' and its host process ({host_pid}) is alive"
+    state = process_state(data)
+    if state == "unconfirmed":
+        return False, "status is 'running' and no usable process id is recorded to check"
+    if state == "running":
+        return False, f"status is 'running' and its host process ({data['host_pid']}) is alive"
     if force:
         return True, None
     dead = "status is 'running' with a dead host process"
@@ -1482,28 +1481,83 @@ def _keep_volume_why(slug: str, data: dict) -> str:
             state, later = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
         except OSError:
             pass
-    if worker_never_started(Path(rundir.RUNS_DIR) / slug, data):
+    never_started = worker_never_started(Path(rundir.RUNS_DIR) / slug, data)
+    if never_started:
         earlier = data.get("resumed_from")
         holds = (f"a copy, maybe a part, of what was in the worktree after run {earlier}" if earlier
                  else "only a copy of the repository")
         head = f"the worker of this run never started, so this volume can hold {holds}"
-        if state not in (None, "missing"):  # the worktree is there
+        if state is None:  # no worktree to look at, and `runs export` refuses this run anyway
+            return head
+        if state != "missing":  # the worktree is there
             way_on = never_started_way_on(rundir.RUNS_DIR, data, slug)
-            return f"{head}; {way_on or 'this run may be removed with --force'}"
+            look = "" if state == "pristine" else ", but the worktree is not empty: look at it or move it first"
+            return f"{head}; " + (way_on or f"this run may be removed with 'dirtywork runs clean {slug} --force'{look}")
     if state in EXPORT_ACCEPTS:
         return f"{head} -- run 'dirtywork runs export {slug}' first"
     if state == "occupied":
         return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
                 f"not empty. {occupied_ways_on(slug, data['volume'])}")
     if state == "missing":
-        return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
-                f"into; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+        no_export = "" if never_started else f", so 'dirtywork runs export {slug}' has nothing to export into"
+        return (f"{head}. The worktree is gone{no_export}; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
                 f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
     if state == "later-run":
         return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
                 f"{may_hold(later)} -- run it to see what to move")
     return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
             f"-- run it to see why")
+
+
+def _chosen_slugs(args) -> list:
+    """The runs a command that takes a slug or --all is about."""
+    return [d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug]
+
+
+def cmd_end(args) -> int:
+    """Close runs that are recorded as running although their process is gone. Deletes nothing, asks
+    Docker nothing, and does not wait for an export of the same run: that writes other fields, and the
+    status comes out the same whichever is first (closed_status)."""
+    failed = said = False
+    try:
+        slugs = _chosen_slugs(args)
+    except OSError as e:
+        print(f"error: cannot list the runs: {e}", file=sys.stderr)
+        return 2
+    for slug in slugs:
+        try:
+            run_dir, data = _open_run(slug)
+            if args.all and data.get("status") != "running":
+                continue
+            # Asked first: an export that finishes before run.json is read again has closed the run itself.
+            busy = rundir.export_lock_held(run_dir)
+            data = rundir.update_run_json(run_dir, lambda current: end_dead_run(current, run_dir=run_dir))
+        except (RunsError, OSError, TypeError, ValueError) as e:
+            if args.all and isinstance(e, NotRunning):
+                continue                # it ended between the look and the write: nothing to close
+            if args.all and isinstance(e, StillRunning):
+                print(f"skip: '{slug}': {e}")
+                said = True
+                continue
+            print(f"error: cannot end '{slug}': {e}", file=sys.stderr)
+            failed = True
+            continue
+        said = True
+        print(f"ended '{slug}' as {data['status']}")
+        try:
+            if busy:
+                print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
+                      f"volume or the worktree")
+            elif no_finished_export(data):
+                print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
+                      f"{_keep_volume_why(slug, data)}")
+        except (OSError, TypeError) as e:   # a field with a wrong type, a folder that cannot be read
+            print(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
+                  f"be worked out; it may hold work: {e}", file=sys.stderr)
+            failed = True
+    if args.all and not said and not failed:
+        print("no run to end")
+    return 2 if failed else 0
 
 
 def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
@@ -1573,9 +1627,8 @@ def _clean_locked(slug: str, *, force: bool) -> tuple:
 
 
 def cmd_clean(args) -> int:
-    slugs = ([d.name for d in rundir.iter_run_dirs(rundir.RUNS_DIR)] if args.all else [args.slug])
     any_skipped = False
-    for slug in slugs:
+    for slug in _chosen_slugs(args):
         for action, detail in _clean_one(slug, keep_transcript=args.keep_transcript,
                                          force=args.force):
             print(f"{action}: {detail}")

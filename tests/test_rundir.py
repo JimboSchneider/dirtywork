@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import os
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from dirtywork.rundir import (RunDirError, create_run_dir, ensure_bench_dir, ensure_runs_dir,
-                              iter_run_dirs, read_run_json, write_run_json)
+                              iter_run_dirs, read_run_json, write_run_json,
+                              export_lock)
 
 
 def test_ensure_runs_dir_creates_0700_dirs(tmp_path: Path):
@@ -306,3 +309,27 @@ def test_iter_run_dirs_is_in_name_order_and_skips_a_folder_without_run_json(tmp_
         (tmp_path / slug / "run.json").write_text("{}")
     (tmp_path / "c").mkdir()
     assert [d.name for d in iter_run_dirs(tmp_path)] == ["a", "b"]
+
+
+def test_run_json_that_is_nested_too_deeply_is_a_value_error(tmp_path: Path):
+    (tmp_path / "run.json").write_text("[" * 200_000)
+    with pytest.raises(ValueError):
+        read_run_json(tmp_path)
+
+
+def test_the_export_lock_waits_a_moment_for_a_holder_that_lets_go(tmp_path: Path):
+    held = threading.Event()
+
+    def hold_briefly():
+        with export_lock(tmp_path):
+            held.set()
+            time.sleep(0.05)
+
+    holder = threading.Thread(target=hold_briefly)
+    holder.start()
+    try:
+        assert held.wait(5)
+        with export_lock(tmp_path):
+            pass
+    finally:
+        holder.join()

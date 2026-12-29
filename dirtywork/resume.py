@@ -59,6 +59,15 @@ def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
             f"{volume_in_use_note(slug)}")
 
 
+def volume_left_note(slug: str, volume: str, worktree: Path | None) -> str:
+    """The run has ended, but its volume was not seen to go. `worktree` holds the exported work;
+    None when the sandbox never started, so there is no work."""
+    head = (f"the run is finished and its work is in {worktree}" if worktree
+            else "the worker never started")
+    return (f"{head}, but docker volume {volume} may still exist. Remove it with: docker volume rm {volume}. "
+            f"{volume_in_use_note(slug)}.")
+
+
 def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     """What is left to do when the work is in the worktree but the last steps did not finish.
     `volume` is None when the volume is meant to stay."""
@@ -265,11 +274,16 @@ def load_prior_run(run_dir: Path) -> dict:
     return data
 
 
+def usable_pid(pid) -> bool:
+    """Whether `pid` can be the id of a process: a positive integer that the operating system takes."""
+    return isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid <= 2 ** 31 - 1
+
+
 def pid_alive(pid, *, win=None) -> bool:
     """Is `pid` a live process? POSIX: os.kill(pid, 0). Windows: OpenProcess +
     GetExitCodeProcess -- never os.kill, whose signal 0 is CTRL_C_EVENT and
     would Ctrl-C the operator's own console (#96). `win` is for tests."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+    if not usable_pid(pid):
         return False
     if os.name == "nt":
         return _pid_alive_windows(pid, osfs.win32() if win is None else win)

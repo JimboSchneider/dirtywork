@@ -430,6 +430,21 @@ of whether the run is still going:
   `running` but whose host process is gone shows `running` with `inactive`. One
   whose transcript holds a complete end shows that end status. `run.json` is
   never rewritten.
+- `dirtywork runs end <slug>` or `dirtywork runs end --all` — closes a run that
+  is recorded as `running` although its process is gone, after a hard kill or a
+  power cut for example. It deletes nothing: the worktree, the container, the
+  volume, the verdict and the note stay. The status becomes the end that the
+  transcript records, else `interrupted`. The real end time is not known, so
+  `ended` is the time of the last transcript entry (unset when there is none).
+  When the run has a volume and no finished export, a `note:` line says that the
+  volume may hold work and what to do next. It refuses a run whose process is
+  alive, one with no usable process id in its record, and one whose transcript
+  is there but cannot be read; `--all` skips a run whose process is alive.
+  A process id means something only on the machine that started the run, and
+  another program may have taken over the number: the message names it so that
+  you can look. If it is another program, run the command again when that
+  program has ended. A closed run counts in the dashboard's median duration,
+  with the time from its start to its last transcript entry.
 - `dirtywork runs show <slug> [--diff] [--markdown] [--out FILE]` — the run's
   summary fields, its full `run.json`, and a timeline reconstructed from the
   transcript; `--diff` also prints `diff.patch`. `--markdown` renders the same
@@ -459,8 +474,8 @@ of whether the run is still going:
   After a successful export the command reads the worktree's git index, so
   `git status` there shows the work as changes against the base commit,
   and only then removes the Docker volume (`--keep-volume` keeps it). A run
-  that was still recorded as `running` (killed, or stopped by a second
-  Ctrl-C) gets the end its transcript records, or `interrupted` when it
+  that was still recorded as `running` (after a hard kill or a power cut,
+  for example) gets the end its transcript records, or `interrupted` when it
   records none, whether this export succeeds or fails (`export_status` says
   which). The export result then applies as for any run: `completed`
   becomes `export_failed` when the export fails, and `export_failed`
@@ -945,14 +960,25 @@ are not part of the installed package.
     the worktree is not empty: move everything except the `.git` file to a
     place you keep and run it again. It removes the leftover container
     itself.
-  - The interrupt came while the volume itself was being removed, after a
-    finished export. The command ends with a Python traceback and the run
-    stays recorded as `running`. The work is in the worktree. If the volume
-    is still there, remove it with `docker volume rm dw-<slug>-work` (if Docker
-    says it is in use, first
-    `docker rm -f dw-<slug> dw-<slug>-export`).
+  - The Ctrl-C came after a finished export, while `run` or `resume` was
+    removing the container or the volume. The run's end is already recorded.
+    The command stops the removal, prints one line, then the normal JSON
+    result, and exits with the code the run has earned:
+
+    ```text
+    the run is finished and its work is in <worktree>, but docker volume dw-<slug>-work may still exist. Remove it with: docker volume rm dw-<slug>-work. If docker says that the volume is in use, first remove the leftover containers with 'docker rm -f dw-<slug> dw-<slug>-export'.
+    ```
+
+    The same line appears when Docker refuses to remove the volume or does not
+    answer. `dirtywork runs clean <slug>` removes the leftover too. A second
+    Ctrl-C ends the command at once with exit code 130; the record is complete.
+    A run that is still recorded as `running` with no process left (a hard
+    kill, a power cut) is closed with `dirtywork runs end <slug>`.
 - **One command per run at a time** — `runs export` and `runs clean` refuse
-  to work on a run while another of them does. The other pairs are not guarded yet: do
+  to work on a run while another of them does. `runs end` may run beside a
+  `runs export`: it then says only that you should wait. Do not run `runs end`
+  and `runs clean` of the same run at the same moment: the record of the
+  removed run can come back. The other pairs are not guarded yet: do
   not run `resume`, `runs export`, `runs snapshot` or `runs clean` on the
   same run, or on a run and a resume of it, at the same time. What was
   seen when they overlap, with real Docker on a test setup:

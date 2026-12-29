@@ -163,3 +163,127 @@ def test_verdict_without_a_note_keeps_the_existing_note():
     assert review.record_verdict(data, "accept", None, 1, NOW)["note"] == "standalone"
     assert review.record_verdict(data, "accept", "new", 1, NOW)["note"] == "new"
     assert review.record_verdict({"status": "completed"}, "accept", None, 1, NOW)["note"] is None
+
+
+T1, T2, T3 = "2026-12-01T10:00:00+00:00", "2026-12-01T10:05:00+00:00", "2026-12-01T10:06:00+00:00"
+
+
+def _transcript(run_dir, *records, tail=""):
+    (run_dir / "transcript.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records) + tail)
+
+
+@pytest.mark.parametrize("end,means", [
+    ({"status": "completed", "export_status": "export_failed: x"}, "export_failed"),
+    ({"status": "completed", "finalize_error": "OSError: x"}, "export_failed"),
+    ({"status": "completed", "watchdog_violation": "disk", "watchdog_violation_kind": "budget"}, "budget_exceeded"),
+    ({"status": "completed", "watchdog_violation": "x", "watchdog_violation_kind": "sandbox_error"}, "sandbox_error"),
+    ({"status": "max_turns", "export_status": "export_failed: x"}, "max_turns"),
+])
+def test_a_recorded_end_means_what_the_run_would_have_written(end, means):
+    record = {"event": "run_end", **end}
+    assert review.effective_run_status({"status": "running"}, record) == (means, "ended")
+
+
+@pytest.mark.parametrize("pid,state", [
+    (101, "running"), (102, "inactive"), (None, "unconfirmed"), (0, "unconfirmed"), (True, "unconfirmed"),
+    ("123", "unconfirmed"), (2 ** 31, "unconfirmed")])
+def test_process_state(monkeypatch, pid, state):
+    monkeypatch.setattr(review, "pid_alive", lambda p: p == 101)
+    assert review.process_state({"host_pid": pid}) == state
+
+
+def test_transcript_end_gives_the_last_end_and_the_last_time(tmp_path):
+    _transcript(tmp_path, {"event": "run_end", "ts": T1, "status": "completed"},
+                {"event": "run_end", "ts": T2, "status": "timeout"}, {"event": "note", "ts": T3})
+    end, last = review.transcript_end(tmp_path)
+    assert (end["status"], last) == ("timeout", T3)
+
+
+def test_transcript_end_ignores_what_is_not_a_complete_record(tmp_path):
+    assert review.transcript_end(tmp_path) == (None, None)     # no file
+    _transcript(tmp_path)
+    assert review.transcript_end(tmp_path) == (None, None)     # empty
+    _transcript(tmp_path, {"event": "a", "ts": T1}, {"event": "b"}, {"event": "c", "ts": "soon"}, [1],
+                tail=json.dumps({"event": "run_end", "ts": T2, "status": "completed"}))   # cut off
+    assert review.transcript_end(tmp_path) == (None, T1)
+    link = tmp_path / "link"
+    link.mkdir()
+    try:
+        (link / "transcript.jsonl").symlink_to(tmp_path / "transcript.jsonl")
+    except OSError:
+        pytest.skip("symlinks are not available")
+    with pytest.raises(OSError):
+        review.transcript_end(link)
+
+
+# ---- closing a run whose process is gone ----
+
+DEAD = {"status": "running", "host_pid": 102}
+
+
+def _end(monkeypatch, run_dir, data, *records):
+    monkeypatch.setattr(review, "pid_alive", lambda p: p == 101)
+    if records:
+        _transcript(run_dir, *records)
+    return review.end_dead_run(data, run_dir=run_dir)
+
+
+def test_a_dead_run_becomes_interrupted_at_its_last_entry(tmp_path, monkeypatch):
+    data = dict(DEAD, task="t")
+    ended = _end(monkeypatch, tmp_path, data, {"event": "run_start", "ts": T1}, {"event": "assistant", "ts": T2})
+    assert ended == {**data, "status": "interrupted", "ended": T2}
+    assert data == dict(DEAD, task="t")
+
+
+def test_a_recorded_end_is_taken_over(tmp_path, monkeypatch):
+    ended = _end(monkeypatch, tmp_path, DEAD,
+                 {"event": "run_end", "ts": T2, "status": "completed", "export_status": "ok"})
+    assert ended == {**DEAD, "status": "completed", "ended": T2, "export_status": "ok"}
+
+
+@pytest.mark.parametrize("recorded", [{}, {"export_status": "export_failed: x"}])
+def test_an_export_status_in_the_record_is_kept(tmp_path, monkeypatch, recorded):
+    ended = _end(monkeypatch, tmp_path, dict(DEAD, export_status="ok"),
+                 {"event": "run_end", "ts": T2, "status": "completed", **recorded})
+    assert ended["export_status"] == "ok"
+
+
+def test_a_run_end_without_a_status_is_not_an_end(tmp_path, monkeypatch):
+    assert _end(monkeypatch, tmp_path, DEAD, {"event": "run_end", "ts": T2})["status"] == "interrupted"
+
+
+def test_a_live_process_wins_over_a_recorded_end(tmp_path, monkeypatch):
+    with pytest.raises(review.StillRunning, match="process 101 is alive"):
+        _end(monkeypatch, tmp_path, dict(DEAD, host_pid=101), {"event": "run_end", "ts": T2, "status": "completed"})
+
+
+def test_a_run_without_a_process_id_is_refused(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="no usable process id is recorded") as caught:
+        _end(monkeypatch, tmp_path, {"status": "running"})
+    assert not isinstance(caught.value, review.StillRunning)
+
+
+@pytest.mark.parametrize("data,said", [({"status": "completed"}, "status: completed"),
+                                       ({"status": "interrupted"}, "status: interrupted"), ({}, "status: none")])
+def test_only_running_can_be_ended(tmp_path, monkeypatch, data, said):
+    with pytest.raises(ValueError, match=said):
+        _end(monkeypatch, tmp_path, data)
+
+
+def test_a_transcript_that_cannot_be_read_is_not_one_without_an_end(tmp_path, monkeypatch):
+    (tmp_path / "transcript.jsonl").mkdir()
+    with pytest.raises(ValueError, match="its transcript cannot be read, so .* how it ended"):
+        _end(monkeypatch, tmp_path, DEAD)
+    assert review.effective_run_status(DEAD, run_dir=tmp_path) == ("running", "inactive")    # `runs list` goes on
+
+
+def test_verdict_note_and_review_stay(tmp_path, monkeypatch):
+    kept = {"verdict": "reject", "note": "n", "verdict_at": T3, "review_started_at": T1, "review_seconds": 5,
+            "review_seconds_source": "explicit", "time_to_verdict_s": 9, "worktree": "/w",
+            "container": "dw-s", "volume": "dw-s-work"}
+    ended = _end(monkeypatch, tmp_path, {**DEAD, **kept}, {"event": "a", "ts": T1})
+    assert {k: ended[k] for k in kept} == kept
+
+
+def test_no_transcript_time_leaves_ended_unset(tmp_path, monkeypatch):
+    assert _end(monkeypatch, tmp_path, DEAD, {"event": "a"}) == {**DEAD, "status": "interrupted"}

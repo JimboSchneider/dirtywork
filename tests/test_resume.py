@@ -431,3 +431,7 @@ def test_build_resume_task_strips_both_markers_so_blocks_never_stack():
     assert back_to_plain.count("--- RESUMED RUN: REVIEW FEEDBACK ---") == 0
     assert back_to_plain.count("--- RESUMED RUN ---") == 1
     assert back_to_plain.startswith("Fix the bug\n\n--- RESUMED RUN ---")
+
+
+def test_a_number_too_large_for_a_process_id_is_not_alive():
+    assert pid_alive(2 ** 40) is False

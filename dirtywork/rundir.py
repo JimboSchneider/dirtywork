@@ -169,15 +169,28 @@ def _run_json_lock(run_dir: Path):
 
 
 def export_lock(run_dir: Path):
-    """Exclusive, non-waiting lock for one `runs export` or `runs clean` of a run at a time.
+    """Exclusive lock for one `runs export` or `runs clean` of a run at a time. It waits 0.2 s, so
+    that `runs end`, which only asks whether it is held, does not make another command refuse.
     A different file from the run.json lock, which update_run_json takes while
     this one is held."""
-    return _file_lock(run_dir / ".export.lock", 0, ExportInProgress, "export is in progress")
+    return _file_lock(run_dir / ".export.lock", 0.2, ExportInProgress, "export is in progress")
 
 
 def export_busy_text(slug: str) -> str:
     """What a command that finds the export lock held says."""
     return f"another 'runs export' or a 'runs clean' of '{slug}' is in progress; wait for it to finish"
+
+
+def export_lock_held(run_dir: Path) -> bool:
+    """Whether a `runs export` or `runs clean` of this run is at work. The question takes the lock for
+    a moment; False when it cannot be taken for another reason, for then both refuse too."""
+    try:
+        with export_lock(run_dir):
+            return False
+    except ExportInProgress:
+        return True
+    except OSError:
+        return False
 
 
 def write_json_atomic(path: Path, data) -> None:
@@ -237,4 +250,7 @@ def update_run_json(run_dir: Path, transform) -> dict:
 
 def read_run_json(run_dir: Path) -> dict:
     with open(run_dir / "run.json", "r", encoding="utf-8") as fh:
-        return json.load(fh)
+        try:
+            return json.load(fh)
+        except RecursionError:
+            raise ValueError("it is nested too deeply") from None

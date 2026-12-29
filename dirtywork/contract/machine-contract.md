@@ -68,12 +68,18 @@ the empty string on exit 2). The write is atomic. The file is not written when
 argument parsing fails, when a signal kills the process (SIGKILL at any time;
 SIGTERM or SIGHUP before the handlers are installed), when an exception escapes
 `main`, on a Ctrl-C before `run.json` exists, or on the last-resort exit path
-of `main` (see "Exit codes"). A SIGTERM or SIGHUP before the run has a slug
+of `main`, which a second Ctrl-C while a run is ending takes (a file written
+before it stays; see "Exit codes"). A SIGTERM or SIGHUP before the run has a slug
 does write it, with `exit_code` 143 or 129 and an empty `stdout`. If stdout can
 no longer be written, the run still ends and the file holds its result; the
 process exit status may then differ from `exit_code` (see "Exit codes"). If the
 file cannot be written, one `error:` line goes to stderr and stdout and the
 exit code stay as they were.
+
+`run.json` can show a run's end before this file exists and before the process
+has ended: the container and the volume are removed after the end is recorded,
+and that can take minutes when Docker does not answer. Wait for the process to
+end or for this file, not for `run.json`.
 
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
@@ -113,6 +119,26 @@ status) but whose transcript holds a complete `run_end` record is listed with
 that end status. The command never rewrites `run.json`. An unreadable
 `run.json` gives `status: "?"` and `activity_state: "unknown"`. The human list
 shows the same value in an `ACTIVITY_STATE` column.
+
+`dirtywork runs end <slug>`, or `dirtywork runs end --all`, closes a run that is
+recorded as `running` although its process is gone (after a hard kill or a power
+cut, for example). It deletes nothing and does not ask Docker. The status
+becomes the end the transcript records, else `interrupted`; `ended` becomes the
+time of the last transcript entry and stays unset when there is none;
+`export_status` is taken from the recorded end when `run.json` has none.
+Verdict, note, review times, worktree, container and volume stay as they are.
+It prints `ended '<slug>' as <status>`, and for a run that names a volume and
+has no finished export one `note:` line, which says that the volume may hold
+work and what to do next. While a `runs export` or a `runs clean` of the run is at
+work, the line only says to wait for it. Exit 0: the run was closed; with `--all`, every run
+whose process is gone was closed, and runs whose process is alive were skipped with
+a `skip:` line; `no run to end` when there was neither. Exit 2: no slug and no
+`--all`, or both; there is no run with that slug; the run's process is alive, no usable process id is
+recorded, the run is not recorded as `running`, its transcript is there but
+cannot be read, a `run.json` cannot be read or written, or what to do with the
+volume of a closed run cannot be worked out (`--all` goes on with the other
+runs); or the runs cannot be listed, and none is closed. A process id that another program has
+taken over counts as alive, and the message names it.
 
 `dashboard` runs until Ctrl-C (exit 0), prints its local URL and records directory
 as human-readable startup text, and exits 2 on invalid ports or binding errors.
@@ -563,16 +589,33 @@ never got far enough to know.
   it as `model_error` via the same JSON contract, so a post-preflight run
   never tracebacks. An interrupt (Ctrl-C, SIGTERM or SIGHUP) ends the run
   `interrupted`, with the same JSON, from the moment `run.json` exists until the
-  run has its result. The container is removed and the worktree is kept. Two
+  run has its result. The worktree is kept and the container is removed. Two
   cases remove the worktree and branch a new run created: a Ctrl-C before the
-  sandbox has started, and a sandbox that fails to start (`sandbox_error`). Any
+  sandbox has started, and a sandbox that fails to start (`sandbox_error`). A
+  Ctrl-C while git removes them can leave them behind. Any
   other error before the
   sandbox has started keeps its own status (`model_error`), and a preflight
   refusal while a signal is held still exits `2`. A Ctrl-C is still a traceback
-  with no JSON in two short windows, and `run.json` then stays `running`: just
-  after `run.json` is first written, and after the run has its result, while the
-  container is removed and the final `run.json` update is written. A Ctrl-C
-  after that update, while the JSON is printed, is a traceback too.
+  with no JSON in two very short windows: just after `run.json` is first written,
+  and when an error has just ended the run and its export has not started.
+  `run.json` then stays `running`.
+- A Ctrl-C while a run is ending, which is after its export: the run's end is
+  written to `run.json` first, then the container and the volume are removed,
+  then the JSON is printed. The first Ctrl-C changes neither the status nor the
+  exit code. It stops the removal, so the container and the volume may be left;
+  one stderr line names a volume that may be left (not with `--keep-volume`
+  after a finished export). The same line appears when Docker refuses to remove
+  the volume or does not answer. After a finished export, `dirtywork runs clean
+  <slug>` removes what is left; otherwise it keeps the volume and says why. The
+  JSON of a failed run is also printed after the removal. In the last moment of
+  the process, when the JSON and the `--result-file` are complete, a Ctrl-C can
+  still end it by the signal or with a traceback.
+- `130`: a second Ctrl-C while a run is ending. The command ends at once, without
+  a traceback; a volume that may be left is named as above. The record in
+  `run.json` is complete, except in the unlikely case that it could not be
+  written. stdout may be empty or cut short, and the `--result-file` may be
+  missing. One that this command wrote before the second Ctrl-C stays: it is
+  complete and holds the exit code the run had earned.
 - `128 + N` (`143` for SIGTERM, `129` for SIGHUP): the signal came before the
   run had a slug. Nothing is created, except the `--result-file` when one was
   asked for, and nothing goes to stdout. A

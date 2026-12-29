@@ -29,6 +29,7 @@ from .contract import AGENTS
 from .firewall_gate import policy_context_for
 from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
+from .review import final_status
 from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
                      run_dir_for, write_json_atomic, write_run_json, update_run_json)
 from .runner import (
@@ -498,32 +499,23 @@ def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
 
 def _build_sandbox(sandbox, cfg, args, ctx: RunContext):
     """Start `sandbox` (from _make_sandbox), returning sandbox_info for
-    Runner's run_info. A failure or an interrupt anywhere in the setup
-    (start(), the watchdog thread, sandbox_info) is cleaned up here
-    (best-effort stop(), so a half-created container/volume is not left
-    running) before the exception propagates — callers only need to decide
-    what to report, not what to tear down."""
-    try:
-        sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
-        if ctx.sandbox_mode != "docker":
-            return "none"
-        sandbox.watchdog.start()  # only place a real Watchdog thread is started
-        return {
-            "backend": "docker", "image": args.image, "image_digest": ctx.image_digest,
-            "image_pinned": ctx.image_pinned,
-            "network": cfg.network, "memory": cfg.memory, "cpus": cfg.cpus,
-            "pids_limit": cfg.pids_limit, "tmp_size": cfg.tmp_size,
-            "gitdir_size": cfg.gitdir_size, "home_size": cfg.home_size,
-            "max_worktree_mb": cfg.max_worktree_mb,
-            "max_worktree_files": cfg.max_worktree_files,
-            "user": f"{sandbox.uid}:{sandbox.gid}",
-        }
-    except BaseException:
-        try:
-            sandbox.stop()
-        except Exception:
-            pass
-        raise
+    Runner's run_info. A failure or an interrupt here is not cleaned up here:
+    the caller has `sandbox` bound and stops it in _finish_run, after the run's
+    end is recorded, or in its `finally` when an exception gets out."""
+    sandbox.start(ctx.worktree, ctx.repo, ctx.slug, ctx.base_commit, branch=ctx.branch, seed_from_worktree=ctx.seed_from_worktree)
+    if ctx.sandbox_mode != "docker":
+        return "none"
+    sandbox.watchdog.start()  # only place a real Watchdog thread is started
+    return {
+        "backend": "docker", "image": args.image, "image_digest": ctx.image_digest,
+        "image_pinned": ctx.image_pinned,
+        "network": cfg.network, "memory": cfg.memory, "cpus": cfg.cpus,
+        "pids_limit": cfg.pids_limit, "tmp_size": cfg.tmp_size,
+        "gitdir_size": cfg.gitdir_size, "home_size": cfg.home_size,
+        "max_worktree_mb": cfg.max_worktree_mb,
+        "max_worktree_files": cfg.max_worktree_files,
+        "user": f"{sandbox.uid}:{sandbox.gid}",
+    }
 
 
 def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
@@ -660,49 +652,13 @@ def _contract_fields(extra: dict, ctx: RunContext) -> dict:
     return fields
 
 
-def _final_status(result) -> str:
-    """Spec: an export failure must be visible in the final status even
-    though it is not one of Runner's own terminal states. `finalize_error`
-    (Runner.finish() catching an exception out of `finalize()`) and an
-    export_status the sandbox itself reported as failed both mean the
-    worker's changes never safely reached the host — either way the run did
-    not deliver what its own status claims. However, export_failed should
-    only replace 'completed'; other statuses (budget_exceeded, timeout, etc.)
-    are the actual cause of the run ending and should be preserved.
-
-    A `watchdog_violation` (Fix item 1: a disk-floor or fail-closed kill
-    that fired after the model's last tool call, with no bash call left to
-    surface it via BudgetExceeded) is checked before export_status and
-    takes precedence over it — the budget breach is the actual cause of the
-    run ending, same as a BudgetExceeded raised mid-run already is; an
-    export failure downstream of that kill is a secondary symptom. Same
-    only-replaces-'completed' rule applies.
-
-    D1: `watchdog_violation_kind` (RunArtifacts.watchdog_violation_kind,
-    threaded through by DockerSandbox.finalize()) picks which status the
-    violation maps to -- "sandbox_error" for a watchdog-thread sample()
-    failure (spec §6's second-failure case), "budget_exceeded" (the
-    default kind, "budget") for every other watchdog kill."""
-    extra = result.extra or {}
-    if extra.get("finalize_error"):
-        # Only replace completed with export_failed; keep other statuses as-is
-        if result.status == "completed":
-            return "export_failed"
-        # For non-completed statuses, keep the original status
-        return result.status
-    if extra.get("watchdog_violation"):
-        if result.status == "completed":
-            mapped = "sandbox_error" if extra.get("watchdog_violation_kind") == "sandbox_error" else "budget_exceeded"
-            return mapped
-        return result.status
-    export_status = extra.get("export_status", "")
-    if isinstance(export_status, str) and export_status.startswith("export_failed"):
-        # Only replace completed with export_failed; keep other statuses as-is
-        if result.status == "completed":
-            return "export_failed"
-        # For non-completed statuses, keep the original status
-        return result.status
-    return result.status
+@dataclass(frozen=True)
+class RunEnd:
+    """How a run ended: what run.json gets before the clean-up, the one JSON
+    object for stdout after it, and the `error:` line of a run that failed."""
+    fields: dict
+    payload: dict
+    error: str | None = None
 
 
 def _roll_back_worktree(ctx: RunContext) -> None:
@@ -714,7 +670,7 @@ def _roll_back_worktree(ctx: RunContext) -> None:
         remove_worktree(ctx.repo, ctx.slug)
 
 
-def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcript_path) -> int:
+def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcript_path) -> RunEnd:
     """A SandboxError/WorkspaceError raised while building the sandbox,
     before runner.run() ever started: nothing has run yet, so this is a
     preflight-shaped failure — roll the worktree back (binding adjustment
@@ -727,23 +683,20 @@ def _fail_setup(e: Exception, ctx: RunContext, *, run_dir, transcript, transcrip
         except Exception:
             pass
     _roll_back_worktree(ctx)
-    _update_run_json(run_dir, status="sandbox_error", **contract)
-    _err(message)
-    print(json.dumps(_emit_result(
+    return RunEnd(dict(contract, status="sandbox_error"), _emit_result(
         status="sandbox_error", worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
         run_dir=run_dir, turns=None, usage={}, final_message=message, base_commit=ctx.base_commit,
         resumed_from=ctx.resumed_from, provider=ctx.provider, **contract,
-    ), indent=2))
-    return 1
+    ), error=message)
 
 
 def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bool, transcript,
-              run_dir: Path, transcript_path: Path, runner=None) -> int:
+              run_dir: Path, transcript_path: Path, runner=None) -> RunEnd:
     """An exception the runner did not itself convert to a terminal status
     (e.g. an LLMError that escapes runner.run()'s own try/except). The
     sandbox has already started here, so — unlike _fail_setup — there may be
     real agent work sitting in the container; try to export it now. If that
-    does not finish, `finally`'s sandbox.stop() keeps the docker volume.
+    does not finish, sandbox.stop() at the end of the run keeps the docker volume.
 
     Spec #138 §2/§7: when `runner` is not None (it was constructed before
     the exception), the firewall counters it already recorded overwrite the
@@ -765,8 +718,9 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
         try:
             artifacts = sandbox.finalize()
             export_status = artifacts.export_status
-        except Exception:
+        except (Exception, KeyboardInterrupt):  # a Ctrl-C ends the export, not the run's record
             message += f" (docker volume kept for recovery: {sandbox.volume})"
+    cancel.hold_interrupts()
 
     contract = _contract_fields({}, ctx)
     if runner is not None:
@@ -784,15 +738,61 @@ def _fail_run(e: BaseException, ctx: RunContext, *, sandbox, sandbox_started: bo
     if export_status is not None:
         run_json_fields["export_status"] = export_status
         extra_fields["export_status"] = export_status
-    _update_run_json(run_dir, **run_json_fields)
-    _err(message)
-
-    print(json.dumps(_emit_result(
+    return RunEnd(run_json_fields, _emit_result(
         status=fail_status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
         run_dir=run_dir, turns=None, usage={}, final_message=message, provider=ctx.provider,
         **extra_fields,
-    ), indent=2))
-    return 1
+    ), error=message)
+
+
+def _end_with_result(result, ctx: RunContext, *, run_dir: Path, transcript_path: Path) -> RunEnd:
+    """The end of a run whose runner returned a result, `completed` or not."""
+    extra = result.extra or {}
+    status = final_status(result.status, extra)
+    shared = dict(
+        finalize_error=extra.get("finalize_error"),
+        watchdog_violation=extra.get("watchdog_violation"),
+        watchdog_violation_kind=extra.get("watchdog_violation_kind"),
+        stuck_on=extra.get("stuck_on"),
+        files_changed=extra.get("files_changed") or [],
+        files_changed_truncated=bool(extra.get("files_changed_truncated")),
+        last_tool_result=extra.get("last_tool_result"),
+        last_assistant_text=extra.get("last_assistant_text"),
+        verify=extra.get("verify"),
+        **_contract_fields(extra, ctx),
+    )
+    fields = dict(shared, status=status, turns=result.turns, diff_stat=extra.get("diff_stat"),
+                  export_status=extra.get("export_status", "n/a"), patch_path=extra.get("patch_path"))
+    return RunEnd(fields, _emit_result(
+        status=status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
+        run_dir=run_dir, turns=result.turns, usage=result.usage, final_message=result.final_message,
+        base_commit=ctx.base_commit, resumed_from=ctx.resumed_from, provider=ctx.provider, **shared))
+
+
+def _tear_down(sandbox, transcript) -> None:
+    """Best effort: no error here may replace the run's outcome."""
+    if sandbox is not None:
+        try:
+            sandbox.stop()
+        except Exception:
+            pass
+    if transcript is not None:
+        try:
+            transcript.close()
+        except Exception:
+            pass
+
+
+def _finish_run(end: RunEnd, *, run_dir: Path, sandbox, transcript) -> int:
+    """The one way every run ends: record it, clean up, print the result."""
+    cancel.hold_interrupts()
+    _update_run_json(run_dir, **end.fields)
+    if end.error is not None:
+        _err(end.error)
+    _tear_down(sandbox, transcript)
+    cancel.release_second_interrupt()   # a Docker sandbox did this at the start of its stop()
+    print(json.dumps(end.payload, indent=2))
+    return 0 if end.payload["status"] == "completed" else 1
 
 
 def _load_feedback(args):
@@ -974,6 +974,7 @@ def _execute(ctx: RunContext, args, client) -> int:
     sandbox_started = False
     runner = None
     result = None
+    end = None
     try:
         if args.run_info_file is not None:
             _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
@@ -995,7 +996,10 @@ def _execute(ctx: RunContext, args, client) -> int:
 
         def finalize():
             cancel.hold()   # the run is ending: a late signal must not cut the export or replace the status
-            artifacts = sandbox.finalize()
+            try:
+                artifacts = sandbox.finalize()
+            finally:
+                cancel.hold_interrupts()    # the export is over: a Ctrl-C must not lose what it gave
             return {
                 "diff_stat": artifacts.diff_stat,
                 "untracked": artifacts.untracked,  # host mode: git status ?? entries; docker mode: "" (git add -A folds new files into diff_stat)
@@ -1053,14 +1057,17 @@ def _execute(ctx: RunContext, args, client) -> int:
         cancel.hold()
         if result.extra.get("changed_reason"):
             print(f"dirtywork: change guard off: {result.extra['changed_reason']}", file=sys.stderr)
+        end = _end_with_result(result, ctx, run_dir=run_dir, transcript_path=transcript_path)
     except Exception as e:
         cancel.hold()   # the error is the outcome: a signal, held before it or arriving now, changes nothing
         if not sandbox_started and isinstance(e, (SandboxError, WorkspaceError)):
-            return _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
-                                transcript_path=transcript_path)
-        return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
-                          transcript=transcript, run_dir=run_dir,
-                          transcript_path=transcript_path, runner=runner)
+            cancel.hold_interrupts()    # nothing to export: record it and be done
+            end = _fail_setup(e, ctx=ctx, run_dir=run_dir, transcript=transcript,
+                              transcript_path=transcript_path)
+        else:
+            end = _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                            transcript=transcript, run_dir=run_dir,
+                            transcript_path=transcript_path, runner=runner)
     except KeyboardInterrupt as e:
         # A cancel signal or Ctrl-C outside the runner loop (the loop handles
         # its own). With no result yet, end `interrupted` through the one
@@ -1072,61 +1079,17 @@ def _execute(ctx: RunContext, args, client) -> int:
                 # the worktree is rolled back as on a setup failure. In Docker
                 # mode it holds no checkout yet, and a resume would mirror that.
                 # SIGTERM and SIGHUP never get here: they are held until the sandbox is whole.
+                cancel.hold_interrupts()
                 _roll_back_worktree(ctx)
-            return _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
-                              transcript=transcript, run_dir=run_dir,
-                              transcript_path=transcript_path, runner=runner)
+            end = _fail_run(e, ctx=ctx, sandbox=sandbox, sandbox_started=sandbox_started,
+                            transcript=transcript, run_dir=run_dir,
+                            transcript_path=transcript_path, runner=runner)
+        else:
+            end = _end_with_result(result, ctx, run_dir=run_dir, transcript_path=transcript_path)
     finally:
-        if sandbox is not None:
-            try:
-                sandbox.stop()
-            except Exception:
-                pass
-        if transcript is not None:
-            try:
-                transcript.close()
-            except Exception:
-                pass
-
-    extra = result.extra or {}
-    final_status = _final_status(result)
-    finalize_error = extra.get("finalize_error")
-
-    _update_run_json(
-        run_dir,
-        status=final_status,
-        diff_stat=extra.get("diff_stat"),
-        export_status=extra.get("export_status", "n/a"),
-        patch_path=extra.get("patch_path"),
-        finalize_error=finalize_error,
-        watchdog_violation=extra.get("watchdog_violation"),
-        watchdog_violation_kind=extra.get("watchdog_violation_kind"),
-        stuck_on=extra.get("stuck_on"),
-        files_changed=extra.get("files_changed") or [],
-        files_changed_truncated=bool(extra.get("files_changed_truncated")),
-        last_tool_result=extra.get("last_tool_result"),
-        last_assistant_text=extra.get("last_assistant_text"),
-        verify=extra.get("verify"),
-        turns=result.turns,
-        **_contract_fields(extra, ctx),
-    )
-
-    print(json.dumps(_emit_result(
-        status=final_status, worktree=ctx.worktree, branch=ctx.branch, transcript_path=transcript_path,
-        run_dir=run_dir, turns=result.turns, usage=result.usage, final_message=result.final_message,
-        base_commit=ctx.base_commit, finalize_error=finalize_error,
-        watchdog_violation=extra.get("watchdog_violation"),
-        watchdog_violation_kind=extra.get("watchdog_violation_kind"),
-        stuck_on=extra.get("stuck_on"),
-        files_changed=extra.get("files_changed") or [],
-        files_changed_truncated=bool(extra.get("files_changed_truncated")),
-        last_tool_result=extra.get("last_tool_result"),
-        last_assistant_text=extra.get("last_assistant_text"),
-        verify=extra.get("verify"),
-        resumed_from=ctx.resumed_from, provider=ctx.provider,
-        **_contract_fields(extra, ctx),
-    ), indent=2))
-    return 0 if final_status == "completed" else 1
+        if end is None:     # an exception on its way out: leave nothing running
+            _tear_down(sandbox, transcript)
+    return _finish_run(end, run_dir=run_dir, sandbox=sandbox, transcript=transcript)
 
 
 def _add_run_flags(p, *, resume: bool) -> None:
@@ -1238,6 +1201,12 @@ def _add_runs_parsers(sub) -> None:
     clean_p.add_argument("--all", action="store_true", default=False)
     clean_p.add_argument("--keep-transcript", action="store_true", default=False)
     clean_p.add_argument("--force", action="store_true", default=False)
+
+    end_p = runs_sub.add_parser(
+        "end", help="close a run that is recorded as running although its process is gone; deletes nothing")
+    end_p.add_argument("slug", nargs="?", default=None, help="the run to close")
+    end_p.add_argument("--all", action="store_true", default=False,
+                       help="close every such run; skips a run whose process is alive")
 
     review_p = runs_sub.add_parser("review-start", help="start timing review of a finished run")
     review_p.add_argument("slug")
@@ -1452,13 +1421,14 @@ def main(argv: list | None = None) -> int:
     # A run survives SIGHUP (issue #211), so on a terminal that is gone every
     # stderr write raises: for the whole of run and resume the stream is tolerant.
     with contextlib.redirect_stderr(_TolerantStream(sys.stderr)):
-        with cancel.signals_cancel_run():
-            try:
+        try:
+            with cancel.signals_cancel_run():
                 return _with_result_file(args)
-            except cancel.RunCancelled as e:
-                # Last resort: the signal landed in one of the few-instruction
-                # windows no phase owns. Never let it out of main() as a traceback.
-                return e.exit_code
+        except cancel.RunCancelled as e:
+            # Last resort: the signal landed in one of the few-instruction windows
+            # no phase owns, or the second Ctrl-C came while the gate was closing.
+            # Never let it out of main() as a traceback.
+            return e.exit_code
 
 
 def _run_or_resume(args) -> int:
