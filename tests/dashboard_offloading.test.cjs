@@ -211,7 +211,7 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
   assert.ok(end > start, 'task type controls must precede review controls');
   const nodes = Object.fromEntries(['task-type', 'task-type-source', 'task-type-feedback',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title', 'review-summary-note',
-    'start-review', 'accept-review', 'reject-review', 'review-note', 'review-note-details', 'review-controls-state',
+    'start-review', 'accept-review', 'reject-review', 'review-note', 'note-field', 'note-toggle', 'review-hint', 'review-timer', 'verdict-note', 'review-controls-state',
     'review-feedback', 'repository']
     .map(id => [id, new Element(id === 'task-type' ? 'select' : 'div')]));
   const run = {slug: 'run with spaces', verdict: 'accept', review_duration_s: 12,
@@ -270,8 +270,8 @@ test('a review in progress keeps its elapsed timer beside the available decision
   const run = {...ui.state.detail, verdict: null, review_eligible: true,
     review_in_progress: true, review_elapsed_s: 65};
   ui.renderReviewControls(run);
-  assert.match(ui.nodes['review-controls-state'].textContent, /1m 5s/);
-  assert.match(ui.nodes['review-controls-state'].textContent, /running|in progress/i);
+  assert.equal(ui.nodes['review-timer'].textContent, '1m 5s');
+  assert.equal(ui.nodes['review-timer'].hidden, false);
   assert.equal(ui.nodes['review-form'].hidden, false);
   assert.equal(ui.nodes['review-summary'].hidden, true);
   assert.equal(ui.nodes['start-review'].disabled, true);
@@ -293,8 +293,7 @@ test('saved verdicts replace the action form with a compact result and literal u
     assert.equal(ui.nodes['review-form'].hidden, true);
     assert.equal(ui.nodes['review-summary'].hidden, false);
     assert.doesNotMatch(ui.nodes['review-panel'].className, /\breview-actionable\b/);
-    assert.equal(ui.nodes['review-summary-title'].textContent, title);
-    assert.match(ui.nodes['review-summary-note'].textContent, /1m 12s/);
+    assert.equal(ui.nodes['review-summary-title'].textContent, `${title} · review time 1m 12s`);
     assert.ok(ui.nodes['review-summary-note'].textContent.includes(note));
     assert.equal(ui.nodes['review-note'].value, note);
     assert.equal(ui.nodes['review-note'].dataset.slug, run.slug);
@@ -304,10 +303,9 @@ test('saved verdicts replace the action form with a compact result and literal u
 test('saved review summaries distinguish unrecorded time from a recorded zero', () => {
   const ui = taskTypeHarness();
   ui.renderReviewControls({...ui.state.detail, review_seconds: null});
-  assert.match(ui.nodes['review-summary-note'].textContent, /time not recorded|not timed/i);
-  assert.doesNotMatch(ui.nodes['review-summary-note'].textContent, /0s/);
+  assert.match(ui.nodes['review-summary-title'].textContent, /review time not recorded$/);
   ui.renderReviewControls({...ui.state.detail, review_seconds: 0});
-  assert.match(ui.nodes['review-summary-note'].textContent, /0s/);
+  assert.match(ui.nodes['review-summary-title'].textContent, /review time 0s$/);
 });
 
 test('active and unknown workers show a waiting explanation without review inputs', () => {
@@ -642,9 +640,9 @@ test('a restored note opens its section, so it is not sent unseen', () => {
   const ui = taskTypeHarness(undefined, undefined, store);
   const run = reviewable(ui);
   ui.renderReviewControls({...run, slug: 'another-run'});
-  assert.ok(!ui.nodes['review-note-details'].open);
+  assert.equal(ui.nodes['note-field'].hidden, true);
   ui.renderReviewControls(run);
-  assert.equal(ui.nodes['review-note-details'].open, true);
+  assert.equal(ui.nodes['note-field'].hidden, false);
 });
 
 test('a failed save stops saying so once the run shows a verdict', async () => {

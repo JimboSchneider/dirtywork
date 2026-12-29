@@ -99,13 +99,14 @@
 .recent-panel{grid-column:2;grid-row:1}.run-detail{grid-column:1;grid-row:1}
 .run-filters{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 15px}.run-filters button{font-size:10px;padding:5px 8px}.run-filters button span{font:10px var(--mono);color:var(--muted);margin-left:4px}.run-filters button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .run-jump-control{display:none}.run-jump-control select{width:100%;min-width:0;padding:8px 10px;background:var(--inset);font-size:12px;text-overflow:ellipsis}
-.review-controls{padding:14px 0;margin:18px 0}.review-controls .section-head{margin-bottom:8px}.review-buttons{margin:8px 0}.review-hint{line-height:1.7;margin-top:9px}.review-feedback:empty{display:none}.review-feedback{min-height:0}.review-controls .review-note-details{margin:8px 0}.review-note-details summary{color:var(--muted);font-size:11px}.review-note-label{margin-top:10px}
-.review-actionable{position:sticky;top:10px;z-index:5;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px light-dark(#1b2c4a0c,#0005)}
-#review-summary{display:grid;gap:5px}#review-summary-title{font-size:13px;font-weight:500}#review-summary-note{line-height:1.8;overflow-wrap:anywhere}
-#files-details,#verify-details{scroll-margin-top:240px;margin:18px 0}#files-details>summary,#verify-details>summary{font-weight:500}#task-details{margin:22px 0}
+.review-controls{padding:14px 0;margin:18px 0}.review-controls .section-head{margin-bottom:8px}.review-buttons{margin:8px 0}.review-hint{line-height:1.7;margin-top:1.125rem}.review-feedback:empty{display:block;margin:0}.review-feedback{min-height:0}.review-note-label{margin-top:10px}
+.review-actionable,.review-following{padding:0.625rem 0.75rem;background:var(--surface);border:1px solid var(--line);border-radius:0.5rem}
+.review-following{position:sticky;top:0.625rem;z-index:5;box-shadow:0 0.375rem 1.125rem light-dark(#1b2c4a18,#0008)}
+#review-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.625rem}#review-summary-title{font-size:0.875rem;font-weight:500}#review-summary-note{line-height:1.8;overflow-wrap:anywhere}
+#files-details,#verify-details{scroll-margin-top:5rem;margin:18px 0}#files-details>summary,#verify-details>summary{font-weight:500}#task-details{margin:22px 0}
 .review-history{padding-top:14px;margin:6px 0 18px;border-top:1px solid var(--line)}.review-history h4{font-size:12px;font-weight:500;margin:0 0 5px}#review-events{display:grid;gap:8px;margin-top:10px}.review-event{display:grid;gap:4px;width:100%;text-align:left;padding:10px 12px}.review-event-label{font-size:11px}.review-event-time{font:10px/1.5 var(--mono);color:var(--muted)}.review-event[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}.review-event[data-outcome=failed] .review-event-label{color:var(--danger)}
 .fit-method{margin-top:16px}.fit-method p{margin-top:10px;max-width:850px}
-:root[data-theme=wopr] .scope-badge{border-radius:2px;color:var(--neon-cyan)}:root[data-theme=wopr] .review-event[aria-pressed=true]{border-color:var(--neon-magenta)}:root[data-theme=wopr] .review-actionable{border-radius:2px;border-top-color:var(--neon-cyan)}:root[data-theme=wopr] .review-history h4{font:22px VT323,var(--mono)}
+:root[data-theme=wopr] .scope-badge{border-radius:2px;color:var(--neon-cyan)}:root[data-theme=wopr] .review-event[aria-pressed=true]{border-color:var(--neon-magenta)}:root[data-theme=wopr] :is(.review-actionable,.review-following){border-radius:2px;border-top-color:var(--neon-cyan)}:root[data-theme=wopr] .review-history h4{font:22px VT323,var(--mono)}
 :root[data-theme=wopr] .repository-scope{border-radius:2px;border-left-color:var(--neon-cyan)}:root[data-theme=wopr] .repository-control select:focus-visible{outline-color:var(--neon-cyan)}
 /* The hidden theme, one colour per job: cyan titles, amber labels, green values, dim green help, orange warnings, pink failures. */
 :root[data-theme=wopr] :is(h3,.review-history h4,.empty-state h2){color:var(--neon-cyan);text-shadow:0 0 12px #33efff38}
@@ -117,7 +118,7 @@
 @media(max-width:1100px){.recent-panel,.run-detail{grid-column:1;grid-row:auto}.recent-panel .run-list,.recent-panel #more-runs{display:none}.run-jump-control{display:block}.recent-panel{padding:16px 20px}.recent-panel .section-head{margin-bottom:10px}.run-filters{margin-bottom:12px}}
 @media(max-width:650px){.repository-scope{grid-template-columns:minmax(0,1fr);gap:9px}.repository-control{grid-template-columns:auto 24px minmax(0,1fr)}.run-location{gap:10px}.run-location-row{grid-template-columns:minmax(0,1fr);gap:2px}}
 @media(max-width:500px){.repository-scope{padding:12px;margin-top:-6px}.repository-control{grid-template-columns:auto minmax(0,1fr);gap:7px}.repository-control>span{justify-self:start}.repository-control select{grid-column:1/-1;font-size:16px}}
-@media(max-width:500px){.offload-summary{padding:13px 16px}.offload-grid{grid-template-columns:1fr 1fr;gap:12px}.offload-main{grid-column:1/-1}.offload-grid strong,.offload-main strong{font-size:24px}.review-actionable{top:4px;padding:11px}.review-buttons button{padding:8px 10px}.run-filters button{font-size:11px}.run-jump-control select{font-size:16px}.scope-label{font-size:9px}}
+@media(max-width:500px){.offload-summary{padding:13px 16px}.offload-grid{grid-template-columns:1fr 1fr;gap:12px}.offload-main{grid-column:1/-1}.offload-grid strong,.offload-main strong{font-size:24px}.review-following{top:0.25rem}.review-actionable,.review-following{padding:0.5rem}.review-buttons button{padding:8px 10px}.run-filters button{font-size:11px}.run-jump-control select{font-size:16px}.scope-label{font-size:9px}}
 
 /* Status words: a colour per meaning, always with the words. */
 [data-tone=accent]{--tone:var(--accent)}
@@ -133,3 +134,13 @@
 .day-heading:first-child{margin-top:0}
 .next-line{display:flex;flex-wrap:wrap;align-items:center;gap:0.625rem 1rem;margin:-0.5rem 0 1.375rem;font-size:1rem}
 #review-newest{padding:0.4375rem 0.875rem;color:var(--accent);border-color:var(--accent);font-size:0.8125rem}
+
+/* The review row: it follows the page only while the timer runs, or right after a decision. */
+.review-controls{margin-top:0.625rem}
+.review-slim .review-head,.review-settled .review-head{display:none}
+.review-slim .review-buttons{margin:0;align-items:center;gap:0.375rem}
+.review-slim .review-buttons button{padding:0.375rem 0.625rem}
+#review-timer{min-width:3.5rem;font:600 0.875rem var(--mono);font-variant-numeric:tabular-nums;color:var(--accent)}
+:is(.review-slim,.review-settled) .review-feedback:not(.review-error){position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+@media(max-height:520px){.review-following{position:static}}
+@media(max-width:500px){.review-slim .review-buttons button{padding:0.375rem 0.5rem}}

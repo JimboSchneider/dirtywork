@@ -32,9 +32,20 @@ test('the verdict says so far while the timer runs, and nothing before it', asyn
   assert.equal(page.$('verdict-note').textContent, '');
   server.runs = [run('one', 0, {review_in_progress: true, review_elapsed_s: 61})];
   await page.refresh();
-  assert.deepEqual([page.$('verdict').textContent, page.$('verdict-note').textContent], ['Reviewing', '1m 1s so far']);
+  assert.deepEqual([page.$('verdict').textContent, page.$('verdict-note').textContent], ['In review', '1m 1s so far']);
   server.runs = [run('one', 0, {verdict: 'accept', needs_review: false, started: null})];
   await page.refresh();
   assert.deepEqual([page.$('verdict-note').textContent, page.$('run-started').textContent],
     ['Review time not recorded', 'Date not recorded']);
+});
+
+test('the verdict in the strip has the words of the review label, and None yet without a record', async () => {
+  const open = {needs_review: false, review_eligible: false};
+  for (const [more, words] of [
+    [{verdict: 'reject'}, 'Rejected'], [{verdict: 'cleanup'}, 'Cleanup'], [{resumed_by: 'two'}, 'Superseded'],
+    [{}, 'None yet'], [{needs_review: false}, 'None yet'],
+    [{...open, activity_state: 'running', status: 'running'}, 'None yet'], [{...open, activity_state: 'unknown'}, 'None yet']]) {
+    const page = await openPage({runs: [run('one', 0, more)], summary: {total: 1}});
+    assert.equal(page.$('verdict').textContent, words, JSON.stringify(more));
+  }
 });

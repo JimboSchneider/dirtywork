@@ -1,0 +1,75 @@
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {openPage, run} = require('./dashboard_page.cjs');
+
+// Start, Accept and Reject as the server applies them.
+function post(run, {action, note}) {
+  if (action === 'start') Object.assign(run, {review_in_progress: true, review_elapsed_s: 5});
+  else Object.assign(run, {verdict: action, review_in_progress: false, needs_review: false, review_seconds: 252, note});
+}
+const open = (runs, more) => {
+  const server = {runs, post, summary: {total: runs.length}, ...more};
+  return openPage(server).then(page => Object.assign(page, {server}));
+};
+const classes = page => ['following', 'slim', 'settled']
+  .filter(name => page.$('review-panel').classList.contains('review-' + name));
+const focused = page => page.document.activeElement?.id;
+const text = (page, id) => page.$(id).textContent;
+
+test('the box stays in place until the timer runs, then one row follows', async () => {
+  const page = await open([run('one')]);
+  assert.deepEqual(classes(page), []);
+  assert.equal(page.$('review-timer').hidden, true);
+  assert.equal(page.$('review-hint').hidden, false);
+  assert.equal(text(page, 'note-toggle'), 'Add a review note (optional)');
+  await page.press('start-review');
+  assert.deepEqual(classes(page), ['following', 'slim']);
+  assert.equal(page.$('review-timer').hidden, false);
+  assert.equal(text(page, 'review-timer'), '5s');
+  assert.equal(page.$('start-review').hidden, true);
+  assert.equal(text(page, 'note-toggle'), 'Add note');
+});
+
+test('after a decision the row keeps following, until another run is opened', async () => {
+  const page = await open([run('one'), run('two', 0, {verdict: 'reject', needs_review: false})]);
+  await page.press('start-review');
+  await page.press('accept-review');
+  assert.deepEqual(classes(page), ['following', 'settled']);
+  assert.equal(text(page, 'review-summary-title'), 'Accepted · review time 4m 12s');
+  assert.equal(text(page, 'review-feedback'), 'Accepted. Decision and review time saved.');
+  assert.equal(page.$('review-hint').hidden, true);
+  assert.equal(text(page, 'review-controls-state'), '');
+  await page.refresh();
+  assert.deepEqual(classes(page), ['following', 'settled']);
+  await page.choose('two');
+  assert.deepEqual(classes(page), ['settled']);
+  assert.equal(text(page, 'review-summary-title'), 'Rejected · review time not recorded');
+  await page.choose('one');
+  assert.deepEqual(classes(page), ['settled']);
+});
+
+test('the timer counts each second between refreshes, and stops while contact is lost', async () => {
+  const page = await open([run('one', 0, {review_in_progress: true, review_elapsed_s: 61})], {now: 1000});
+  assert.equal(text(page, 'review-timer'), '1m 1s');
+  page.server.now = 3000;
+  await page.tick(1000);
+  assert.deepEqual(['review-timer', 'verdict-note'].map(id => text(page, id)), ['1m 3s', '1m 3s so far']);
+  page.server.lost = true;
+  await page.refresh();
+  page.server.now = 60000;
+  await page.tick(1000);
+  assert.equal(text(page, 'review-timer'), '1m 3s');
+});
+
+test('the note opens and closes from the row, and a restored note is open', async () => {
+  const page = await open([run('one'), run('two')], {stored: {'dirtywork.note.two': 'Seen before'}});
+  assert.equal(page.$('note-field').hidden, true);
+  await page.press('note-toggle');
+  assert.deepEqual([page.$('note-field').hidden, text(page, 'note-toggle'), focused(page)], [false, 'Hide note', 'review-note']);
+  await page.refresh();
+  assert.equal(page.$('note-field').hidden, false);
+  await page.press('note-toggle');
+  assert.equal(page.$('note-field').hidden, true);
+  await page.choose('two');
+  assert.deepEqual([page.$('note-field').hidden, page.$('review-note').value], [false, 'Seen before']);
+});

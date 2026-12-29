@@ -361,17 +361,40 @@
       else sessionStorage.removeItem(noteKey(slug));
     } catch { /* Blocked or full storage leaves the copy in memory. */ }
   }
+  // The server's count, carried on by this browser's clock until the next read.
+  function renderElapsed(run) {
+    if (state.timer?.run !== run) state.timer = {run, at: Date.now()};
+    const time = duration(run.review_elapsed_s + (Date.now() - state.timer.at) / 1000);
+    set('review-timer', time);
+    set('verdict-note', `${time} so far`);
+  }
+  const noteShown = () => $('note-toggle').getAttribute('aria-expanded') === 'true';
+  function showNote(open) {
+    $('note-toggle').setAttribute('aria-expanded', String(open));
+    set('note-toggle', open ? 'Hide note' : $('review-panel').classList.contains('review-slim') ? 'Add note' : 'Add a review note (optional)');
+    $('note-field').hidden = !open || $('review-form').hidden;
+  }
+  const focusQuietly = node => node.focus({preventScroll: true});
   function renderReviewControls(run) {
     $('repository').disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const settled = Boolean(run.verdict);
     const eligible = Boolean(!settled && run.review_eligible && !run.resumed_by);
-    $('review-panel').classList.toggle('review-actionable', eligible);
+    const running = eligible && Boolean(run.review_in_progress);
+    const panel = $('review-panel');
+    // The row follows the page while the timer runs, and stays with it after the decision.
+    const following = running || (settled && panel.dataset.slug === run.slug && panel.classList.contains('review-following'));
+    panel.dataset.slug = run.slug;
+    for (const [state, on] of [['actionable', eligible], ['following', following], ['slim', running], ['settled', settled]]) {
+      panel.classList.toggle('review-' + state, on);
+    }
     $('review-form').hidden = !eligible;
+    $('review-hint').hidden = !eligible;
     $('review-summary').hidden = eligible;
     if (settled) {
-      set('review-summary-title', {accept: 'Accepted', reject: 'Rejected', cleanup: 'Cleanup'}[run.verdict] || 'Review saved');
-      const timing = run.review_seconds != null ? `${duration(run.review_seconds)} recorded review time` : 'Review time not recorded';
-      set('review-summary-note', timing + (run.note ? ` · ${run.note}` : ''));
+      const time = run.review_seconds != null ? `review time ${duration(run.review_seconds)}` : 'review time not recorded';
+      set('review-summary-title', `${presentation.verdictText(run.verdict)} · ${time}`);
+      // The following row stays small; the saved note is also under the activity.
+      set('review-summary-note', following ? '' : run.note);
     } else if (run.resumed_by) {
       set('review-summary-title', 'Superseded');
       set('review-summary-note', `Continued in ${run.resumed_by}. Review the latest run.`);
@@ -381,23 +404,27 @@
         ? 'The worker is still running. Review will be available when it finishes.'
         : 'Wait for the worker to finish before starting review.');
     }
-    $('start-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || run.review_in_progress;
-    $('start-review').textContent = run.review_in_progress ? 'Review started' : 'Start Review';
-    $('accept-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
-    $('reject-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
+    const locked = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible;
+    $('start-review').hidden = running;
+    $('start-review').disabled = locked || running;
+    $('accept-review').disabled = locked || !running;
+    $('reject-review').disabled = locked || !running;
+    $('review-timer').hidden = !running;
+    if (running) renderElapsed(run);
     $('review-note').disabled = state.reviewBusy || !eligible;
     if (settled) {
       // The saved note replaces the draft, also when the browser saw the save fail.
       keepNoteDraft(run.slug, '');
       $('review-note').value = run.note || '';
       $('review-note').dataset.slug = run.slug;
+      showNote(false);
     } else if ($('review-note').dataset.slug !== run.slug) {
       $('review-note').value = noteDraft(run.slug);
       $('review-note').dataset.slug = run.slug;
       // A restored note is sent with the decision, so it must be in sight.
-      if ($('review-note').value) $('review-note-details').open = true;
-    }
-    set('review-controls-state', settled ? 'Review saved' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : run.review_in_progress ? `${duration(run.review_elapsed_s)} · Timer running` : 'Start review to begin timing');
+      showNote(Boolean($('review-note').value));
+    } else showNote(noteShown());
+    set('review-controls-state', settled ? '' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : 'Start review to begin timing');
     let feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
     if (settled && feedback?.error) {
       // "Not confirmed" is out of date: either this decision was saved, or another one stands.
@@ -410,6 +437,10 @@
   }
   $('review-note').addEventListener('input', () => {
     if (state.selected) keepNoteDraft(state.selected, $('review-note').value);
+  });
+  $('note-toggle').addEventListener('click', () => {
+    showNote(!noteShown());
+    if (noteShown()) focusQuietly($('review-note'));
   });
   async function performReview(action) {
     if (state.reviewBusy || state.taskTypeBusy || !state.detail || state.detail.slug !== state.selected) return;
@@ -445,6 +476,9 @@
   $('start-review').addEventListener('click', () => performReview('start'));
   $('accept-review').addEventListener('click', () => performReview('accept'));
   $('reject-review').addEventListener('click', () => performReview('reject'));
+  setInterval(() => {
+    if (state.detail?.review_in_progress && !state.stale) renderElapsed(state.detail);
+  }, 1000);
   function renderRepositoryScope() {
     const select = $('repository');
     const value = state.repository === null ? '' : 'repo:' + state.repository;
@@ -552,7 +586,7 @@
     state.selected = slug;
     state.detail = null;
     state.detailRevision++;
-    for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
+    $('review-panel').classList.remove('review-following');
     remember('run', slug);
     renderList();
     $('run-panel').hidden = true;
@@ -877,9 +911,11 @@
     renderTimeline(run);
     set('worker-time', duration(run.duration_s));
     set('turns', `${number(run.turns)} / ${number(run.tool_calls)}`);
-    set('verdict', {accept: 'Accepted', reject: 'Rejected', cleanup: 'Cleanup'}[run.verdict] || (run.resumed_by ? 'Superseded' : run.review_in_progress ? 'Reviewing' : 'Pending'));
-    set('verdict-note', run.review_in_progress ? `${duration(run.review_elapsed_s)} so far`
-      : run.review_seconds != null ? `Review time ${duration(run.review_seconds)}` : run.verdict ? 'Review time not recorded' : '');
+    // A label that only says what is still to do is no verdict.
+    const review = run.verdict || run.resumed_by || run.review_in_progress ? presentation.reviewState(run) : null;
+    set('verdict', review?.text ?? 'None yet');
+    // While the timer runs, renderElapsed writes this line.
+    if (!run.review_in_progress) set('verdict-note', run.review_seconds != null ? `Review time ${duration(run.review_seconds)}` : run.verdict ? 'Review time not recorded' : '');
     set('run-slug', run.slug);
     const title = presentation.taskTitle(run.task, 'Task not recorded');
     set('run-task', title);

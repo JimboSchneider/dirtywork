@@ -246,7 +246,7 @@ test('the loaded document provides the selection and review nodes before their c
   for (const id of ['run-jump', 'filter-all', 'filter-active', 'filter-review',
     'filter-count-all', 'filter-count-active', 'filter-count-review',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title',
-    'review-summary-note', 'review-note-details', 'review-history', 'review-events']) {
+    'review-summary-note', 'note-field', 'review-history', 'review-events']) {
     assert.equal((html.match(new RegExp(`\\bid="${id}"`, 'g')) || []).length, 1,
       `the actual document needs exactly one ${id}`);
   }

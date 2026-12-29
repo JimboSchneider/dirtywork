@@ -63,6 +63,8 @@
 
   const VERDICTS = {accept: ['Accepted', 'accent'], reject: ['Rejected', 'danger'], cleanup: ['Cleanup', 'muted']};
 
+  const verdictText = verdict => VERDICTS[verdict][0];
+
   function reviewState(run) {
     const label = (text, tone, stored) => ({text, tone, stored});
     if (['running', 'unconfirmed'].includes(run.activity_state)) return null;
@@ -172,6 +174,6 @@
       .map(part => /[.!?…]$/.test(part) ? part : part + '.').join(' ');
   }
 
-  return {taskTitle, ending, reviewState, dayGroup, listWhen, startedLine, repositoryName, nextToReview, topLine,
+  return {taskTitle, ending, verdictText, reviewState, dayGroup, listWhen, startedLine, repositoryName, nextToReview, topLine,
     scopeSnapshot, filterRuns, runCounts, outcomeNote, sentences, counted, whole};
 });
