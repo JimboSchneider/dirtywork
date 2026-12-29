@@ -385,3 +385,15 @@ def test_a_second_ctrl_c_just_before_the_volume_line_does_not_lose_it(tmp_path, 
     monkeypatch.setattr(DockerSandbox, "_volume_note", note)
     assert m.main(argv) == 130
     assert left_line(run_json(tmp_path)) in capsys.readouterr().err
+
+
+@no_escape
+def test_two_ctrl_c_while_the_gate_closes_give_130(tmp_path, monkeypatch, capsys, sentinel, ctrl_c):
+    m, argv, _ = docker_run(tmp_path, monkeypatch)
+    _before(monkeypatch, cancel._Gate, "close", lambda: _press(2))
+    result = tmp_path / "result.json"
+    assert m.main(argv + ["--result-file", str(result)]) == 130
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    out = capsys.readouterr().out
+    assert json.loads(out)["status"] == "completed"
+    assert json.loads(result.read_text()) == {"exit_code": 0, "stdout": out}    # written before the gate closes

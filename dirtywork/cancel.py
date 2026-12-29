@@ -200,9 +200,11 @@ def signals_cancel_run():
             previous[signal.SIGINT] = signal.signal(signal.SIGINT, gate.on_interrupt)
         yield
     finally:
-        gate.close()
-        for signum, handler in previous.items():
-            if handler is not None:
-                signal.signal(signum, handler)
-        _active = previous_gate
-        _last_received = gate.first
+        try:
+            gate.close()
+        finally:        # a second Ctrl-C can still raise in close(): the handlers go back all the same
+            for signum, handler in previous.items():
+                if handler is not None:
+                    signal.signal(signum, handler)
+            _active = previous_gate
+            _last_received = gate.first

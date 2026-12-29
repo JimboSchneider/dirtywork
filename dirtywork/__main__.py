@@ -1415,13 +1415,14 @@ def main(argv: list | None = None) -> int:
     # A run survives SIGHUP (issue #211), so on a terminal that is gone every
     # stderr write raises: for the whole of run and resume the stream is tolerant.
     with contextlib.redirect_stderr(_TolerantStream(sys.stderr)):
-        with cancel.signals_cancel_run():
-            try:
+        try:
+            with cancel.signals_cancel_run():
                 return _with_result_file(args)
-            except cancel.RunCancelled as e:
-                # Last resort: the signal landed in one of the few-instruction
-                # windows no phase owns. Never let it out of main() as a traceback.
-                return e.exit_code
+        except cancel.RunCancelled as e:
+            # Last resort: the signal landed in one of the few-instruction windows
+            # no phase owns, or the second Ctrl-C came while the gate was closing.
+            # Never let it out of main() as a traceback.
+            return e.exit_code
 
 
 def _run_or_resume(args) -> int:
