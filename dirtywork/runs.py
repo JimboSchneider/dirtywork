@@ -1409,6 +1409,14 @@ def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
         later = later_run_in_worktree(rundir.RUNS_DIR, data, slug)
         whose = f", which {may_hold(later)}," if later else ""
         takes.append(f"removes the worktree {data['worktree']}{whose} with any uncommitted changes in it")
+    if _branch_fate(data, fate)[0] == "delete":
+        branch = data["branch"]
+        base = data.get("base_commit")
+        beyond = _commits_beyond_base(data.get("repo", ""), base, branch)
+        if beyond is None:
+            takes.append(f"deletes branch {branch}, whose commits beyond the base commit could not be counted")
+        elif beyond:
+            takes.append(f"deletes branch {branch}, which has {beyond} commit(s) beyond base {str(base)[:7]}")
     stashes = _stash_targets(data, slug, fate != "keeps")
     if stashes:
         takes.append(f"deletes {', '.join(str(p) for p in stashes)} beside the worktree")

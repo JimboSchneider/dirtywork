@@ -260,7 +260,15 @@ def test_every_line_that_asks_for_force_says_what_it_removes(tmp_path, repo, mon
     rc, out = _clean(capsys)
     line = next(text for text in out if "pass --force" in text)
     end = "" if why == "dead" else ")"
-    assert line.endswith(f"; it {_removes(wt)}, and {_deletes(own)}{LOOK}{end}") and SKIPS not in line
+    goes = {"commits": "deletes branch dirtywork/slug1, which has 1 commit(s) beyond base ",
+            "unknown": "deletes branch dirtywork/slug1, whose commits beyond the base commit could not be "
+                       "counted"}.get(why)
+    takes = f"{_removes(wt)}, and {_deletes(own)}"
+    if goes:
+        if why == "commits":
+            goes += _git(repo, "rev-parse", "HEAD").stdout.strip()[:7]
+        takes = f"{_removes(wt)}, {goes}, and {_deletes(own)}"
+    assert line.endswith(f"; it {takes}{LOOK}{end}") and SKIPS not in line
     assert rc == 1 and own.exists()
 
 

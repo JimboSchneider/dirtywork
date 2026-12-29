@@ -177,6 +177,18 @@ def test_clean_and_force_texts_name_the_later_run(tmp_path, repo, monkeypatch, c
     assert f"removes the worktree {wt}, which may hold the work of run later, with any" in out
 
 
+def test_the_force_text_names_the_branch_and_its_commits(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), status="running",
+                          host_pid=999999)
+    base = _git(wt, "rev-parse", "HEAD").stdout.strip()
+    (wt / "a.txt").write_text("a")
+    _git(wt, "add", "a.txt")
+    _git(wt, "commit", "-m", "snapshot")
+    said = f"deletes branch dirtywork/slug1, which has 1 commit(s) beyond base {base[:7]}"
+    rc, out = _clean(capsys)
+    assert said in out and LOOK in out
+
+
 @pytest.mark.parametrize("labels_match", [True, False])
 def test_clean_removes_only_its_own_leftover_export_container(
         tmp_path, repo, monkeypatch, capsys, labels_match):
