@@ -177,6 +177,37 @@ def start_review(data, now, *, run_dir=None, end=None):
     return {**data, "review_started_at": now.isoformat()}
 
 
+class NotRunning(ValueError):
+    """The record does not say running."""
+
+
+class StillRunning(ValueError):
+    """The run's process is alive."""
+
+
+def end_dead_run(data, *, run_dir):
+    """Close a run that is recorded as running although its process is gone. Changes the status, the
+    end time and a missing export status, nothing else."""
+    if data.get("status") != "running":
+        raise NotRunning(f"it is not recorded as running (status: {data.get('status') or 'none'})")
+    state = process_state(data)
+    if state == "running":
+        raise StillRunning(f"process {data['host_pid']} is alive. If that is not dirtywork, another program "
+                           f"may have taken over the number")
+    if state == "unconfirmed":
+        raise ValueError("no usable process id is recorded, so dirtywork cannot tell whether it still works")
+    try:
+        end, last = transcript_end(run_dir)
+    except OSError as e:
+        raise ValueError(f"its transcript cannot be read, so dirtywork cannot tell how it ended: {e}")
+    data = {**data, "status": closed_status(data, end)}
+    if last:
+        data["ended"] = last
+    if end and data.get("export_status") is None and isinstance(end.get("export_status"), str):
+        data["export_status"] = end["export_status"]
+    return data
+
+
 VERDICTS = ("accept", "reject", "cleanup")
 
 
