@@ -125,6 +125,16 @@ def test_a_started_run_stopped_without_finalize_keeps_the_volume(started, capsys
         + (f" Earlier content of the worktree is at {aside}." if stash else "") + "\n")
 
 
+def test_a_run_whose_worker_never_started_is_not_sent_to_runs_export(started, capsys):
+    sb, fake, _ = started
+    (sb.run_dir / "transcript.jsonl").write_text("")
+    sb.export_pending = True
+    sb.stop()
+    assert _volume_rms(fake) == []
+    assert capsys.readouterr().err == (
+        f"docker volume {sb.volume} kept: the export did not finish. The worker never started.\n")
+
+
 def test_successful_finalize_still_removes_volume(started, monkeypatch):
     sb, fake, _ = started
     _stub_export(monkeypatch)

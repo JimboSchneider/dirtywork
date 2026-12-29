@@ -285,6 +285,7 @@ def test_cmd_export_non_empty_worktree_rejected(tmp_path, repo, monkeypatch, cap
     wt = _empty_worktree(repo, "slug1")
     (wt / "already-exported.txt").write_text("x")
     _docker_run_json(tmp_path / "runs", "slug1", repo, wt)
+    monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: FakeCaptured(0))  # the volume is asked about
     rc = runs.cmd_export(_export_args("slug1"))
     assert rc == 2
     assert "not empty" in capsys.readouterr().err
@@ -473,6 +474,7 @@ def test_clean_removes_matching_container_and_volume(tmp_path, repo, monkeypatch
     _write_run(tmp_path / "runs", "slug1", {
         "status": "completed", "repo": str(repo), "worktree": None,
         "container": "dw-slug1", "volume": "dw-slug1-work", "branch": None,
+        "export_status": "ok",
     })
     monkeypatch.setattr(runs.docker_cli, "run", _fake_docker_run(
         container_label=f"slug1\t{label}", volume_label=f"slug1\t{label}"))
@@ -777,7 +779,8 @@ def test_clean_keeps_stash_when_worktree_removal_refused_removes_it_with_force(
     })
     rc = runs.cmd_clean(_clean_args("slug1", keep_transcript=True))
     out = capsys.readouterr().out
-    assert "kept-stash" in out
+    assert (f"kept-stash: {stash}: kept -- worktree was not removed. It can hold the only copy of a run's work: "
+            f"look at it or move it first, because --force deletes it too") in out.splitlines()
     assert stash.exists()
     assert rc == 1
 
@@ -1832,4 +1835,4 @@ def test_cmd_export_without_leftover_removes_nothing(tmp_path, repo, monkeypatch
     calls = _export_with_container_fake(monkeypatch, repo, leftover_present=False)
     assert runs.cmd_export(_export_args("slug1")) == 0
     assert not [c for c in calls if c[:1] == ["rm"]]
-    assert "leftover" not in capsys.readouterr().err
+    assert "leftover export container" not in capsys.readouterr().err

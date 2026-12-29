@@ -290,7 +290,7 @@ run-level fields that are known even when the agent loop never started).
 | `timeout` | ✓ | ✓ | `--timeout` wall clock reached |
 | `context_exhausted` | ✓ | ✓ | history could not be trimmed under the char budget |
 | `model_error` | ✓ | ✓ | repeated malformed replies/tool calls, an unreadable response body, or any exception the CLI caught |
-| `interrupted` | ✓ | ✓ | an interrupt (Ctrl-C, SIGTERM or SIGHUP) during the sandbox start or the loop, once `run.json` exists; a SIGTERM or SIGHUP that arrives while the run is ending does not change its status |
+| `interrupted` | ✓ | ✓ | an interrupt (Ctrl-C, SIGTERM or SIGHUP) during the sandbox start or the loop, once `run.json` exists; a SIGTERM or SIGHUP that arrives while the run is ending does not change its status. `runs export` also records it for a run that was left `running` and whose transcript records no end |
 | `stalled` | | ✓ | `--stall-turns` consecutive turns with no progress (no new tool call, no successful write, no new command output) |
 | `stuck` | | ✓ | 0.8: the same **failing** bash command ran `--stuck-repeats` times in a row (fingerprint as the stall detector's: timings/shas stripped); edits in between do not reset the streak, a passing run does |
 | `verify_failed` | | ✓ | 0.8: the worker declared itself done, but the `--verify` command exited non-zero on its last allowed round |
@@ -323,7 +323,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | Field | Written | Notes |
 |---|---|---|
 | `schema_version` | start | `2` |
-| `status` | start, end | `"running"` at start, then the terminal status |
+| `status` | start, end, export | `"running"` at start, then the terminal status; `dirtywork runs export` sets it for a run left `running` and changes a status that was about the export |
 | `slug` | start | run slug; the run directory's name |
 | `repo` | start | absolute path |
 | `worktree` | start | absolute path |

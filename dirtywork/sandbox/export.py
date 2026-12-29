@@ -348,7 +348,7 @@ def export_run(cfg, *, slug, base_commit, worktree: Path, run_dir: Path, objects
     if not worktree_is_pristine(worktree):
         return RunArtifacts(export_status="export_failed: worktree not empty")
 
-    name = f"{docker_args.container_name(slug)}-export"
+    name = docker_args.export_container_name(slug)
 
     create_argv = docker_args.export_create_argv(cfg, slug, image_ref, uid, gid, objects_dir,
                                                   repo_label=repo_label)

@@ -828,9 +828,11 @@ def _load_resume_target(args) -> dict:
     run_dir = resolve_run_dir(args.run, RUNS_DIR)
     try:
         prior = load_prior_run(run_dir)
-        check_resumable(prior)
+        notice = check_resumable(prior)
     except ResumeError as e:
         raise PreflightFailure(str(e))
+    if notice:
+        print(f"warning: {notice}", file=sys.stderr)
     args.sandbox = prior["sandbox"]
     prior_provider = prior.get("provider") or "openai"
     if args.provider is None:

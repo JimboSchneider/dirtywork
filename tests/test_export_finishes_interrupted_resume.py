@@ -32,8 +32,8 @@ def kept_notice(kept):
 
 def _later_refusal(later, wt, slug="slug1"):
     return (f"error: run '{later}' was started in worktree {wt}, or exported into it, after '{slug}' was "
-            f"started, so the files there may be the work of '{later}', and this command will not replace "
-            f"them. If '{later}' is still running, wait for it first. {move_out_text(slug)}\n")
+            f"started, so the worktree may hold the work of run {later}, and this command will not replace "
+            f"what is there. If '{later}' is still running, wait for it first. {move_out_text(slug)}\n")
 
 
 def _prior(wt):
@@ -104,7 +104,9 @@ def test_other_runs_with_content_in_the_worktree_are_refused_unchanged(tmp_path,
     calls.clear()
     assert runs.cmd_export(_export_args("slug1")) == 2
     assert f"error: worktree {wt} is not empty (it holds more than the .git file); " in capsys.readouterr().err
-    assert _prior_is_back(wt) and calls == []
+    assert _prior_is_back(wt)
+    # only a run with no finished export has a volume to ask about
+    assert calls == ([] if run_json else [["volume", "inspect", "dw-slug1-work"]])
 
 
 def test_existing_stash_is_refused_and_nothing_is_moved(tmp_path, repo, monkeypatch, capsys):
@@ -409,6 +411,16 @@ def test_unreachable_docker_is_not_reported_as_a_missing_volume(tmp_path, repo, 
     _env(tmp_path, repo, monkeypatch, volume_reply=FakeCaptured(1, b"[]\nCannot connect"))
     assert runs.cmd_export(_export_args("slug1")) == 2
     assert capsys.readouterr().err == "error: cannot query docker: Cannot connect\n"
+
+
+def test_a_missing_docker_program_is_reported_as_a_query_that_failed(tmp_path, repo, monkeypatch, capsys):
+    _env(tmp_path, repo, monkeypatch)
+
+    def nobin(argv, timeout=None):
+        raise FileNotFoundError("docker")
+    monkeypatch.setattr(runs.docker_cli, "run", nobin)
+    assert runs.cmd_export(_export_args("slug1")) == 2
+    assert capsys.readouterr().err == "error: cannot query docker: docker\n"
 
 
 @pytest.mark.parametrize("failures,left", [({2: OSError("disk on fire")}, False),

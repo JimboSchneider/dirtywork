@@ -81,6 +81,14 @@ def test_volume_exists_raises_the_last_line_that_says_something(monkeypatch, out
     assert str(raised.value) == message
 
 
+def test_volume_exists_lets_the_exception_of_run_through(monkeypatch):
+    def broken(argv, **kw):
+        raise FileNotFoundError("docker")
+    monkeypatch.setattr(docker_cli, "run", broken)
+    with pytest.raises(FileNotFoundError):
+        docker_cli.volume_exists("v")
+
+
 def test_docker_version_returns_string_on_success():
     def fake_run(argv, *, timeout, stdin=None):
         assert argv == ["version", "--format", "{{.Server.Version}}"]

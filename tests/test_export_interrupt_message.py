@@ -19,6 +19,8 @@ def finish_text(slug, wt, volume=None, kept=None):
             f"If git status there looks wrong, run: git -C {wt} read-tree HEAD.")
     if volume:
         text += f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}."
+        text += (f" If docker says that the volume is in use, first remove the leftover containers with "
+                 f"'docker rm -f dw-{slug} dw-{slug}-export'.")
     if kept:
         text += f" Earlier content of the worktree is at {kept}."
     return text

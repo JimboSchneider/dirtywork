@@ -24,9 +24,11 @@ from pathlib import Path
 
 from . import rundir, workspace
 from .review import effective_run_status, record_note, record_verdict, start_review
-from .resume import (ResumeError, earlier_content_note, export_worktree_state, find_stashes,
-                     finish_by_hand_note, later_run_in_worktree, load_prior_run, pid_alive,
-                     preflight_run_worktree, stash_dir_for, worktree_belongs_to_repo)
+from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_stashes, finish_by_hand_note,
+                     load_prior_run, no_finished_export, pid_alive, preflight_run_worktree, stash_dir_for,
+                     worktree_belongs_to_repo, worktree_state_and_later,
+                     occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
+                     never_started_refusal, never_started_way_on, worker_never_started)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
 from .workspace import WorkspaceError, host_worktree_dirty, snapshot_worktree
@@ -197,14 +199,22 @@ def _uid_gid():
     return (os.getuid(), os.getgid()) if os.name == "posix" else (1000, 1000)
 
 
-def _export_status_update(previous: str, export_status: str) -> str:
+def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
     """What `status` becomes after a re-export, mirroring `__main__._final_status`:
-    an export result only ever replaces a status that was ABOUT the export (or a
-    run left marked 'running' by a crash). A run that ended `budget_exceeded` or
-    `timeout` keeps that status — the export is not why it ended."""
+    an export result only ever replaces a status that was ABOUT the export. A run
+    that ended `budget_exceeded` or `timeout` keeps that status — the export is not
+    why it ended. A run left 'running' by a crash first gets the end its transcript
+    records, and the export result then applies to that end as to any other; with no
+    recorded end it is 'interrupted', whatever the export does."""
+    previous = data.get("status")
+    if previous == "running":
+        status, _ = effective_run_status(data, run_dir=run_dir)
+        if status == "running":
+            return "interrupted"
+        previous = status
     if export_status == "ok":
-        return "completed" if previous in (None, "", "running", "export_failed") else previous
-    return "export_failed" if previous in (None, "", "running", "completed") else previous
+        return "completed" if previous in (None, "", "export_failed") else previous
+    return "export_failed" if previous in (None, "", "completed") else previous
 
 
 def _summary_value(key: str, data: dict) -> str:
@@ -696,8 +706,7 @@ def cmd_export(args) -> int:
         try:
             stack.enter_context(rundir.export_lock(run_dir))
         except rundir.ExportInProgress:
-            print(f"error: another 'runs export' of '{args.slug}' is in progress; "
-                  f"wait for it to finish", file=sys.stderr)
+            print(f"error: {rundir.export_busy_text(args.slug)}", file=sys.stderr)
             return 2
         except OSError as e:
             print(f"error: cannot lock run '{args.slug}' for export: {e}", file=sys.stderr)
@@ -739,9 +748,10 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
     volume = data["volume"]
     if state == "missing":
         return f"worktree {worktree} is missing; nothing to export into"
-    if state == "occupied":
-        return (f"worktree {worktree} is not empty (it holds more than the .git file); "
+    occupied = (f"worktree {worktree} is not empty (it holds more than the .git file); "
                 f"the export refuses to overwrite work already on disk")
+    if state == "occupied" and not no_finished_export(data):
+        return occupied
     try:
         exists = docker_cli.volume_exists(volume)
     except Exception as e:
@@ -756,6 +766,8 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
             too = "" if state == "pristine" else " too"
             text += f". Keep {kept}{too}: it holds earlier content of the worktree"
         return text
+    if state == "occupied":
+        return f"{occupied}. {occupied_ways_on(slug, volume)}"
     move_out = (f"Docker volume {volume} still exists and may hold the work of '{slug}'. Move everything "
                 f"except the .git file out of the worktree to a place you keep (do not delete it), then "
                 f"run this command again")
@@ -764,8 +776,8 @@ def _export_refusal(data: dict, slug: str, state: str, later: str | None) -> str
                 f"this command will not merge or replace either. {move_out}")
     if state == "later-run":
         return (f"run '{later}' was started in worktree {worktree}, or exported into it, after '{slug}' was "
-                f"started, so the files there may be the work of '{later}', and this command will not "
-                f"replace them. If '{later}' is still running, wait for it first. {move_out}")
+                f"started, so the worktree {may_hold(later)}, and this command will not "
+                f"replace what is there. If '{later}' is still running, wait for it first. {move_out}")
     return None
 
 
@@ -778,8 +790,10 @@ def _export_locked(args, run_dir, data, progress) -> int:
         return 2
     worktree = Path(data.get("worktree", ""))
     try:
-        later = later_run_in_worktree(rundir.RUNS_DIR, data, args.slug)
-        state = export_worktree_state(data, args.slug, later)
+        if worker_never_started(run_dir, data):  # before docker is asked or anything is moved
+            print(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}", file=sys.stderr)
+            return 2
+        state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
         print(f"error: cannot check worktree {worktree}: {e}", file=sys.stderr)
         return 2
@@ -811,10 +825,8 @@ def _export_locked(args, run_dir, data, progress) -> int:
                                    keep_volume=args.keep_volume,
                                    max_worktree_mb=args.max_worktree_mb,
                                    max_worktree_files=args.max_worktree_files)
-    leftover = f"{docker_args.container_name(args.slug)}-export"
-    clean_log: list = []
-    _clean_docker_resource("container", leftover, data["repo"], args.slug, clean_log)
-    if ("removed-container", leftover) in clean_log:
+    leftover = _remove_leftover_export_container(data["repo"], args.slug)
+    if leftover:
         print(f"removed leftover export container {leftover} from an interrupted export",
               file=sys.stderr)
     uid, gid = _uid_gid()
@@ -850,7 +862,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
         progress["exported"] = (worktree, volume)
 
     def merge_export(data):
-        data["status"] = _export_status_update(data.get("status"), artifacts.export_status)
+        data["status"] = _export_status_update(data, run_dir, artifacts.export_status)
         data["export_status"] = artifacts.export_status
         data["diff_stat"] = artifacts.diff_stat
         data["patch_path"] = artifacts.patch_path
@@ -888,7 +900,8 @@ def _export_locked(args, run_dir, data, progress) -> int:
         _clean_docker_resource("volume", volume, data["repo"], args.slug, volume_log)
         if any(kind == "skip-volume" for kind, _ in volume_log):
             print(f"warning: the work is exported, but docker volume {volume} could not be "
-                  f"removed; remove it with: docker volume rm {volume}", file=sys.stderr)
+                  f"removed; remove it with: docker volume rm {volume}. {volume_in_use_note(args.slug)}",
+                  file=sys.stderr)
     kept = stash_dir_for(worktree, args.slug)
     if kept.exists():
         print(f"earlier content of the worktree is at {kept}. Compare it with the export, then move it to a "
@@ -1024,7 +1037,7 @@ def dispatch(args) -> int:
     return handlers[args.runs_cmd](args)
 
 
-def _staleness(data: dict, force: bool):
+def _staleness(slug: str, data: dict, force: bool):
     """(is_stale, why_not) per SP2 section 3: any status other than 'running' is
     stale; 'running' is stale only with a confirmed-dead host_pid AND --force."""
     if data.get("status") != "running":
@@ -1036,8 +1049,33 @@ def _staleness(data: dict, force: bool):
         return False, f"status is 'running' and its host process ({host_pid}) is alive"
     if force:
         return True, None
-    return False, ("status is 'running' with a dead host process -- pass --force to "
-                   "confirm cleanup")
+    dead = "status is 'running' with a dead host process"
+    if no_finished_export(data):
+        return False, f"{dead}{_dead_run_volume_why(slug, data)}"
+    return False, f"{dead} -- {_pass_force(data, slug, 'confirm cleanup')}"
+
+
+def _dead_run_volume_why(slug: str, data: dict) -> str:
+    """The rest of the text for a dead run with no finished export. Docker is asked first, so no
+    advice is about a volume that is not there."""
+    volume = data["volume"]
+    try:
+        exists = docker_cli.volume_exists(volume)
+    except Exception as e:
+        return (f", and docker cannot be asked whether volume {volume} still exists ({e}). Try again when "
+                f"docker answers; {_pass_force(data, slug, 'confirm cleanup')}")
+    if exists:
+        return (f"; docker volume {volume} still exists: {_keep_volume_why(slug, data)} (--force confirms "
+                f"the cleanup; it {_force_does(data, slug, guarded=True)})")
+    text = f"; docker volume {volume} does not exist, so there is nothing to export"
+    worktree = data.get("worktree")
+    try:
+        holds_files = bool(worktree) and not export.worktree_is_pristine(Path(worktree))
+    except OSError:  # gone, or it cannot be listed
+        holds_files = bool(worktree) and Path(worktree).is_dir()
+    if holds_files:
+        text += f". What is in worktree {worktree} may be the only full copy of a run's work"
+    return f"{text} -- {_pass_force(data, slug, 'confirm cleanup')}"
 
 
 def _run_json_owned_by_current_user(run_dir: Path) -> bool:
@@ -1051,10 +1089,12 @@ def _run_json_owned_by_current_user(run_dir: Path) -> bool:
         return False
 
 
-def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list) -> None:
+def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list,
+                           *, keep_why: str | None = None) -> None:
     """kind is 'container' or 'volume'. Removes ONLY a resource whose
     dirtywork.run/dirtywork.repo labels match this exact run; anything missing,
-    unlabeled, or belonging to another run/repo is reported and left alone."""
+    unlabeled, or belonging to another run/repo is reported and left alone.
+    With keep_why, a matching resource is kept for that reason."""
     if kind == "container":
         inspect_argv = ["inspect", "--format",
                         '{{index .Config.Labels "dirtywork.run"}}\t'
@@ -1087,12 +1127,32 @@ def _clean_docker_resource(kind: str, name: str, repo: str, slug: str, log: list
     if run_label != slug or repo_label_value != docker_args.repo_label(Path(repo)):
         log.append((f"skip-{kind}", f"'{name}': labels do not match this run -- never touching it"))
         return
+    if keep_why:
+        log.append((f"skip-{kind}", f"'{name}': {keep_why}"))
+        return
     try:
         rm = docker_cli.run(rm_argv, timeout=docker_cli.T_LIFECYCLE)
     except Exception as e:
         log.append((f"skip-{kind}", f"'{name}': removal failed: {e}"))
         return
-    log.append((f"removed-{kind}" if rm.returncode == 0 else f"skip-{kind}", name))
+    if rm.returncode == 0:
+        log.append((f"removed-{kind}", name))
+        return
+    said = rm.output.decode("utf-8", errors="replace").strip()
+    why = f"'{name}': docker did not remove it" + (f": {said}" if said else "")
+    if kind == "volume":
+        why += f". {volume_in_use_note(slug)}"
+    log.append((f"skip-{kind}", why))
+
+
+def _remove_leftover_export_container(repo: str, slug: str) -> str | None:
+    """Remove the run's `-export` container, with the label check; its name when it was removed. The
+    caller holds the run's export lock, so no live export owns it. It holds no data, and a container
+    that stays shows up again as "volume is in use"."""
+    name = docker_args.export_container_name(slug)
+    log: list = []
+    _clean_docker_resource("container", name, repo, slug, log)
+    return name if ("removed-container", name) in log else None
 
 
 def _worktree_is_dirty(worktree: str) -> bool:
@@ -1122,11 +1182,9 @@ def _commits_beyond_base(repo: str, base_commit, branch):
         return None
 
 
-def _worktree_checked_out_branch(repo: str, worktree):
-    """The short branch name `git worktree list --porcelain` records for
-    `worktree`, read BEFORE any removal so `git branch -D` only ever targets
-    the branch actually checked out there -- run.json is data, not authority.
-    None for a detached HEAD or a worktree git does not know about."""
+def _worktree_branches(repo: str) -> dict | None:
+    """{resolved worktree path: short branch name} from `git worktree list --porcelain`, without
+    detached worktrees; None when git cannot be asked."""
     try:
         cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
                             capture_output=True, text=True, timeout=10)
@@ -1134,20 +1192,76 @@ def _worktree_checked_out_branch(repo: str, worktree):
         return None
     if cp.returncode != 0:
         return None
-    try:
-        target = str(Path(worktree).resolve())
-    except OSError:
-        return None
-    current = None
+    branches, current = {}, None
     for line in cp.stdout.splitlines():
         if line.startswith("worktree "):
             try:
                 current = str(Path(line[len("worktree "):]).resolve())
             except OSError:
                 current = None
-        elif line.startswith("branch refs/heads/") and current == target:
-            return line[len("branch refs/heads/"):]
-    return None
+        elif line.startswith("branch refs/heads/") and current:
+            branches[current] = line[len("branch refs/heads/"):]
+    return branches
+
+
+def _worktree_checked_out_branch(repo: str, worktree):
+    """The short branch name `git worktree list --porcelain` records for
+    `worktree`, read BEFORE any removal so `git branch -D` only ever targets
+    the branch actually checked out there -- run.json is data, not authority.
+    None for a detached HEAD or a worktree git does not know about."""
+    try:
+        target = str(Path(worktree).resolve())
+    except OSError:
+        return None
+    return (_worktree_branches(repo) or {}).get(target)
+
+
+def _branch_fate(data: dict, fate: str) -> tuple[str, str | None]:
+    """What a clean does with the run's branch, given what it does with the worktree (_worktree_fate),
+    changing nothing: "delete", "absent", or "leave" with the reason, when there is one. Ask before the
+    worktree is removed: afterwards git can no longer say which branch it had checked out."""
+    branch, repo, worktree = data.get("branch"), data.get("repo", ""), data.get("worktree")
+    if not branch or fate == "keeps":
+        return "leave", None
+    try:
+        ref = subprocess.run(["git", "-C", str(repo), "show-ref", "--verify", "--quiet",
+                              f"refs/heads/{branch}"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "leave", str(e)
+    if ref.returncode == 1:
+        return "absent", None
+    if fate == "removes":
+        actual = _worktree_checked_out_branch(repo, worktree)
+        if actual != branch:
+            return "leave", f"not the branch checked out in {worktree} (was {actual or 'detached'})"
+        return "delete", None
+    # the worktree is already gone: only dirtywork's own branch, checked out nowhere else
+    if not str(branch).startswith("dirtywork/"):
+        return "leave", "not a dirtywork/* branch -- left alone"
+    branches = _worktree_branches(repo)
+    if branches is None:
+        return "leave", "cannot list worktrees"
+    own = str(Path(worktree).resolve())
+    if any(name == branch for path, name in branches.items() if path != own):
+        return "leave", "still checked out in a worktree"
+    return "delete", None
+
+
+def _apply_branch_fate(repo: str, branch, decided: tuple, log: list) -> None:
+    decision, why = decided
+    if decision == "delete":
+        try:
+            br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
+                                capture_output=True, text=True, timeout=10)
+            why = None if br.returncode == 0 else br.stderr.strip() or "git branch -D failed"
+        except (OSError, subprocess.SubprocessError) as e:
+            why = str(e)
+    if decision == "absent":
+        log.append(("absent-branch", f"'{branch}': already gone"))
+    elif why:
+        log.append(("skip-branch", f"'{branch}': {why}"))
+    elif decision == "delete":
+        log.append(("removed-branch", str(branch)))
 
 
 def _is_dirtywork_worktree(worktree: str, repo: str) -> bool:
@@ -1161,71 +1275,64 @@ def _is_dirtywork_worktree(worktree: str, repo: str) -> bool:
     return wt.parent == managed and wt.name.startswith("dw-")
 
 
-def _delete_orphaned_branch(repo: str, branch, log: list) -> None:
-    """After an already-gone worktree: delete the run's branch only when it is
-    dirtywork's own (`dirtywork/<slug>`) and no worktree has it checked out."""
-    if not branch:
-        return
-    if not str(branch).startswith("dirtywork/"):
-        log.append(("skip-branch", f"'{branch}': not a dirtywork/* branch -- left alone"))
-        return
-    try:
-        cp = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
-                            capture_output=True, text=True, timeout=10)
-        if cp.returncode != 0:      # fail closed: cannot tell where the branch is checked out
-            log.append(("skip-branch", f"'{branch}': cannot list worktrees ({cp.stderr.strip() or 'git error'})"))
-            return
-        if f"branch refs/heads/{branch}\n" in cp.stdout + "\n":
-            log.append(("skip-branch", f"'{branch}': still checked out in a worktree"))
-            return
-        br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
-                            capture_output=True, text=True, timeout=10)
-        log.append(("removed-branch" if br.returncode == 0 else "skip-branch", str(branch)))
-    except (OSError, subprocess.SubprocessError) as e:
-        log.append(("skip-branch", f"'{branch}': {e}"))
+def _foreign_worktree(worktree: str, repo: str) -> str | None:
+    """Why an existing worktree is not one `runs clean` may remove, with or without --force; else None.
+    Same trust boundary as resume, tightened: run.json is data, not authority.
+    `git worktree remove --force` may only ever target the worktree dirtywork
+    itself created for a run: <repo>/.worktrees/dw-<slug> (create_worktree's
+    naming) that is a linked worktree of the recorded repo (a `.git` FILE whose
+    gitdir resolves under <repo>/.git). Any other linked worktree of the repo
+    (the operator's own, or another tool's) is refused."""
+    if not _is_dirtywork_worktree(worktree, repo):
+        return f"not a dirtywork-managed worktree ({repo}/.worktrees/dw-*) -- refusing to remove"
+    if not worktree_belongs_to_repo(Path(worktree), Path(repo)):
+        return f"not a linked worktree of {repo} (refusing to remove)"
+    return None
 
 
-def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
+def _worktree_fate(data: dict) -> tuple[str, tuple | None]:
+    """What a clean does to the run's worktree, changing nothing: it "removes" it, finds it "gone" or
+    "keeps" it, with the line that says why when there is one. `--force` does not change this answer."""
+    worktree = data.get("worktree")
+    repo = data.get("repo", "")
+    if not worktree or not repo:
+        return "keeps", None
+    resumed_by = data.get("resumed_by")
+    if resumed_by:
+        return "keeps", ("kept-worktree",
+                         f"'{worktree}': shared with the later resume run '{resumed_by}' -- "
+                         f"the worktree and branch belong to the newest run in the chain; "
+                         f"run `dirtywork runs clean {resumed_by}` to remove them")
+    if not Path(worktree).exists():
+        return "gone", ("absent-worktree", f"'{worktree}': already gone")
+    foreign = _foreign_worktree(worktree, repo)
+    if foreign:
+        return "keeps", ("skip-worktree", f"'{worktree}': {foreign}")
+    return "removes", None
+
+
+def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) -> bool:
     """Returns True when the worktree was actually removed. A run whose worktree
     was taken over by a later resume (resumed_by set) keeps both the worktree and
     the branch -- they belong to the newest run in the chain."""
     worktree = data.get("worktree")
     repo = data.get("repo", "")
-    if not worktree or not repo:
-        return False
-    resumed_by = data.get("resumed_by")
-    if resumed_by:
-        log.append(("kept-worktree",
-                    f"'{worktree}': shared with the later resume run '{resumed_by}' -- "
-                    f"the worktree and branch belong to the newest run in the chain; "
-                    f"run `dirtywork runs clean {resumed_by}` to remove them"))
-        return False
-    if not Path(worktree).exists():
+    fate, line = _worktree_fate(data)
+    if fate == "gone":
         # Already gone (removed by hand, or by an earlier partial clean): not a
         # refusal. Prune git's bookkeeping and let the run finish cleaning up.
         subprocess.run(["git", "-C", str(repo), "worktree", "prune"],
                        capture_output=True, text=True, timeout=30)
-        log.append(("absent-worktree", f"'{worktree}': already gone"))
-        _delete_orphaned_branch(repo, data.get("branch"), log)
+        log.append(line)
+        _apply_branch_fate(repo, data.get("branch"), _branch_fate(data, fate), log)
         return True
-    # Same trust boundary as resume, tightened: run.json is data, not authority.
-    # `git worktree remove --force` may only ever target the worktree dirtywork
-    # itself created for a run: <repo>/.worktrees/dw-<slug> (create_worktree's
-    # naming) that is a linked worktree of the recorded repo (a `.git` FILE whose
-    # gitdir resolves under <repo>/.git). Any other linked worktree of the repo
-    # (the operator's own, or another tool's) is refused.
-    if not _is_dirtywork_worktree(worktree, repo):
-        log.append(("skip-worktree",
-                    f"'{worktree}': not a dirtywork-managed worktree "
-                    f"({repo}/.worktrees/dw-*) -- refusing to remove"))
-        return False
-    if not worktree_belongs_to_repo(Path(worktree), Path(repo)):
-        log.append(("skip-worktree",
-                    f"'{worktree}': not a linked worktree of {repo} (refusing to remove)"))
+    if fate == "keeps":
+        if line:
+            log.append(line)
         return False
     if _worktree_is_dirty(worktree) and not force:
         log.append(("skip-worktree",
-                    f"'{worktree}': has uncommitted changes (pass --force to remove anyway)"))
+                    f"'{worktree}': has uncommitted changes ({_pass_force(data, slug)})"))
         return False
     branch = data.get("branch")
     # A dirty-worktree check alone misses an --allow-commit run: the worker
@@ -1236,18 +1343,15 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
         if beyond is None:
             log.append(("skip-worktree",
                         f"'{branch}': cannot determine commits beyond base "
-                        f"{data.get('base_commit') or '?'} (unknown -- pass --force to "
-                        f"remove anyway)"))
+                        f"{data.get('base_commit') or '?'} (unknown -- {_pass_force(data, slug)})"))
             return False
         if beyond > 0:
             short_base = str(data.get("base_commit"))[:7]
             log.append(("skip-worktree",
                         f"'{branch}': has {beyond} commit(s) beyond base {short_base} "
-                        f"(pass --force to remove anyway)"))
+                        f"({_pass_force(data, slug)})"))
             return False
-    # Read BEFORE removal: once the worktree is gone, git can no longer say
-    # which branch it had checked out.
-    actual_branch = _worktree_checked_out_branch(repo, worktree)
+    decided = _branch_fate(data, fate)
     try:
         rm = subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
                             capture_output=True, text=True, timeout=30)
@@ -1258,46 +1362,48 @@ def _clean_worktree_and_branch(data: dict, force: bool, log: list) -> bool:
         log.append(("skip-worktree", f"'{worktree}': {rm.stderr.strip() or 'git worktree remove failed'}"))
         return False
     log.append(("removed-worktree", str(worktree)))
-    if branch:
-        if actual_branch != branch:
-            log.append(("skip-branch",
-                        f"'{branch}': not the branch checked out in {worktree} "
-                        f"(was {actual_branch or 'detached'})"))
-        else:
-            try:
-                br = subprocess.run(["git", "-C", str(repo), "branch", "-D", str(branch)],
-                                    capture_output=True, text=True, timeout=10)
-                log.append(("removed-branch" if br.returncode == 0 else "skip-branch", str(branch)))
-            except (OSError, subprocess.SubprocessError) as e:
-                log.append(("skip-branch", f"'{branch}': {e}"))
+    _apply_branch_fate(repo, branch, decided, log)
     return True
+
+
+def _stash_targets(data: dict, slug: str, worktree_cleared: bool) -> list:
+    """The stash folders a clean of run `slug` takes when it takes any: the one that run made and,
+    only when the worktree itself is cleared (removed, or already gone), every other one beside it."""
+    if not data.get("worktree"):
+        return []
+    worktree = Path(data["worktree"])
+    targets = [stash_dir_for(worktree, slug)]
+    if worktree_cleared:
+        targets += [p for p in find_stashes(worktree) if p not in targets]
+    return [p for p in targets if p.is_dir()]
+
+
+def _log_kept_stashes(data: dict, slug: str, log: list) -> None:
+    """A `kept-stash` line for every stash folder left beside a worktree that stays."""
+    if not data.get("worktree"):
+        return
+    at_risk = _stash_targets(data, slug, _worktree_fate(data)[0] != "keeps")
+    for stash in find_stashes(Path(data["worktree"])):
+        if not stash.is_dir():
+            continue
+        then = "first, because --force deletes it too" if stash in at_risk else "before you delete it"
+        log.append(("kept-stash",
+                    f"{stash}: kept -- worktree was not removed. It can hold the only copy of "
+                    f"a run's work: look at it or move it {then}"))
 
 
 def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, log: list) -> None:
     """A docker resume parks the pre-resume worktree content in
-    `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). Cleaning a run removes
-    the stash that run created; once the worktree itself is gone, every remaining
-    stash beside it is orphaned and goes too. A stash is only ever removed when
-    the worktree it belongs beside was actually removed in this invocation, or
-    --force was given -- otherwise it is left in place (it may still be needed
-    to recover the worktree's pre-resume content)."""
-    worktree = data.get("worktree")
-    if not worktree:
-        return
-    worktree = Path(worktree)
-    targets = [stash_dir_for(worktree, slug)]
+    `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). A stash is only ever
+    removed when the worktree it belongs beside was removed (or was already gone),
+    or, for the one this run made, when --force was given. Every other one is left
+    in place and named: it may be the only copy of a run's work."""
     if worktree_removed or force:
-        targets += [p for p in find_stashes(worktree) if p not in targets]
-    for stash in targets:
-        if not stash.is_dir():
-            continue
-        if worktree_removed or force:
+        for stash in _stash_targets(data, slug, worktree_removed):
             shutil.rmtree(stash, ignore_errors=True)
             log.append(("removed-stash", str(stash)))
-        else:
-            log.append(("kept-stash",
-                        f"{stash}: kept -- worktree was not removed (pass --force to "
-                        f"remove it too)"))
+    if not worktree_removed:
+        _log_kept_stashes(data, slug, log)
 
 
 def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
@@ -1318,6 +1424,88 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
         log.append(("removed-rundir", str(run_dir)))
 
 
+def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
+    """What --force does beyond a plain clean, said about this run; "" when nothing. `guarded` says that
+    the check that keeps a volume with no finished export applies."""
+    fate = _worktree_fate(data)[0]
+    does = ["skips the check that keeps a volume with no finished export"] if guarded else []
+    takes = []
+    if fate == "removes":
+        later = later_run_in_worktree(rundir.RUNS_DIR, data, slug)
+        never_started = worker_never_started(Path(rundir.RUNS_DIR) / slug, data)
+        earlier = data.get("resumed_from") if never_started else None
+        whose = f", which {may_hold(later, earlier)}," if later or earlier else ""
+        takes.append(f"removes the worktree {data['worktree']}{whose} with any uncommitted changes in it")
+    if _branch_fate(data, fate)[0] == "delete":
+        branch = data["branch"]
+        base = data.get("base_commit")
+        beyond = _commits_beyond_base(data.get("repo", ""), base, branch)
+        if beyond is None:
+            takes.append(f"deletes branch {branch}, whose commits beyond the base commit could not be counted")
+        elif beyond:
+            takes.append(f"deletes branch {branch}, which has {beyond} commit(s) beyond base {str(base)[:7]}")
+    stashes = _stash_targets(data, slug, fate != "keeps")
+    if stashes:
+        takes.append(f"deletes {', '.join(str(p) for p in stashes)} beside the worktree")
+    does += takes
+    text = f"{', '.join(does[:-1])}, and {does[-1]}" if len(does) > 1 else "".join(does)
+    if takes:
+        text += " (look at it or move it first: it can hold the only copy of a run's work)"
+    return text
+
+
+def _pass_force(data: dict, slug: str, to: str = "remove anyway") -> str:
+    """The advice to use --force in a line that is not about the volume check."""
+    does = _force_does(data, slug, guarded=False)
+    return f"pass --force to {to}" + (f"; it {does}" if does else "")
+
+
+def _kept_run_dir(run_dir: Path, force_does: str | None) -> tuple:
+    """`force_does` is given when the check that keeps an unexported volume applied. Otherwise what
+    stopped the clean is named in its own line, with --force there if that is what helps."""
+    why = f"{run_dir}: kept because a resource it describes was not removed"
+    if force_does:
+        return ("kept-run-dir", f"{why} (--force {force_does})")
+    return ("kept-run-dir", f"{why} -- fix that first, then re-run")
+
+
+def _keep_volume_why(slug: str, data: dict) -> str:
+    """Why `runs clean` keeps the volume of a run with no finished export. It sends the user
+    to `runs export` only when that command would accept the worktree, and never for a run whose
+    worker never started, which that command refuses."""
+    status = data.get("export_status") or "not recorded"
+    head = (f"run.json records no finished export (export status: {status}), "
+            f"so this volume may hold the only copy of the work")
+    state = None
+    if data.get("worktree"):  # a run.json without one is not the current directory
+        try:
+            state, later = worktree_state_and_later(rundir.RUNS_DIR, data, slug)
+        except OSError:
+            pass
+    if worker_never_started(Path(rundir.RUNS_DIR) / slug, data):
+        earlier = data.get("resumed_from")
+        holds = (f"a copy, maybe a part, of what was in the worktree after run {earlier}" if earlier
+                 else "only a copy of the repository")
+        head = f"the worker of this run never started, so this volume can hold {holds}"
+        if state not in (None, "missing"):  # the worktree is there
+            way_on = never_started_way_on(rundir.RUNS_DIR, data, slug)
+            return f"{head}; {way_on or 'this run may be removed with --force'}"
+    if state in EXPORT_ACCEPTS:
+        return f"{head} -- run 'dirtywork runs export {slug}' first"
+    if state == "occupied":
+        return (f"{head}, but 'dirtywork runs export {slug}' would refuse because the worktree is "
+                f"not empty. {occupied_ways_on(slug, data['volume'])}")
+    if state == "missing":
+        return (f"{head}. The worktree is gone, so 'dirtywork runs export {slug}' has nothing to export "
+                f"into; the volume can be looked into with 'docker run --rm -v {data['volume']}:/work:ro "
+                f"{data.get('image') or docker_args.DEFAULT_IMAGE} ls -la /work'")
+    if state == "later-run":
+        return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is: it "
+                f"{may_hold(later)} -- run it to see what to move")
+    return (f"{head}, and 'dirtywork runs export {slug}' would refuse the worktree as it is "
+            f"-- run it to see why")
+
+
 def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     """(action, detail) pairs describing what happened. Any action starting with
     'skip' means something was deliberately left alone -- never a silent no-op."""
@@ -1330,16 +1518,40 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
     if not _run_json_owned_by_current_user(run_dir):
         log.append(("skip", f"'{slug}': run.json is not owned by the current user"))
         return log
-    is_stale, why_not = _staleness(data, force)
+    try:
+        with rundir.export_lock(run_dir):  # a live export owns its container and reads the volume
+            log, done = _clean_locked(slug, force=force)
+    except rundir.ExportInProgress:
+        return [("skip", rundir.export_busy_text(slug))]
+    except OSError as e:
+        return [("skip", f"'{slug}': cannot clean: {e}")]
+    if done:  # after the lock: Windows cannot delete the lock file while it is open
+        _clean_run_dir(run_dir, keep_transcript, log)
+    return log
+
+
+def _clean_locked(slug: str, *, force: bool) -> tuple:
+    """The part of _clean_one that runs while the export lock is held: (log, whether the run dir may go)."""
+    log: list = []
+    try:
+        run_dir, data = _open_run(slug)  # an export may have changed it before the lock was taken
+    except RunsError as e:
+        return [("skip", str(e))], False
+    is_stale, why_not = _staleness(slug, data, force)
     if not is_stale:
         log.append(("skip", f"'{slug}': {why_not}"))
-        return log
+        return log, False
 
     repo = data.get("repo", "")
     if data.get("container"):
         _clean_docker_resource("container", data["container"], repo, slug, log)
+    guarded = no_finished_export(data) and not force
     if data.get("volume"):
-        _clean_docker_resource("volume", data["volume"], repo, slug, log)
+        leftover = _remove_leftover_export_container(repo, slug)
+        if leftover:
+            log.append(("removed-container", leftover))
+        _clean_docker_resource("volume", data["volume"], repo, slug, log,
+                               keep_why=_keep_volume_why(slug, data) if guarded else None)
     if any(action.startswith("skip") for action, _ in log):
         # A container/volume we could not verify or remove: stop here. Removing
         # the worktree now would leave a run dir that can never be cleaned (its
@@ -1348,20 +1560,16 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(("kept-worktree",
                     f"'{data.get('worktree')}': kept because a docker resource of this "
                     f"run was not removed -- fix that first, then re-run"))
-        log.append(("kept-run-dir",
-                    f"{run_dir}: kept because a resource it describes was not removed "
-                    f"-- re-run with --force"))
-        return log
+        _log_kept_stashes(data, slug, log)
+        log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
+        return log, False
 
-    worktree_removed = _clean_worktree_and_branch(data, force, log)
+    worktree_removed = _clean_worktree_and_branch(data, slug, force, log)
     _clean_stashes(data, slug, worktree_removed, force, log)
     if any(action.startswith("skip") for action, _ in log):
-        log.append(("kept-run-dir",
-                    f"{run_dir}: kept because a resource it describes was not removed "
-                    f"-- re-run with --force"))
-    else:
-        _clean_run_dir(run_dir, keep_transcript, log)
-    return log
+        log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
+        return log, False
+    return log, True
 
 
 def cmd_clean(args) -> int:

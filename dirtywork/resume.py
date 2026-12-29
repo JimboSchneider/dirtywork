@@ -3,6 +3,7 @@ whether it can be resumed, and build the resumed task text from the prior
 transcript. No sandbox or LLM access here — the CLI wires these in."""
 from __future__ import annotations
 
+import glob
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import iter_run_dirs, read_run_json
-from .sandbox import export
+from .sandbox import docker_args, docker_cli, export
 from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
@@ -40,13 +41,32 @@ def earlier_content_note(worktree: Path, slug: str) -> str:
     return f" Earlier content of the worktree is at {kept}." if kept.exists() else ""
 
 
+def volume_in_use_note(slug: str) -> str:
+    """Follows every advice to remove a run's volume by hand (no final period): a run or an export that
+    was killed leaves its container behind, and docker does not remove a volume that a container uses."""
+    containers = f"{docker_args.container_name(slug)} {docker_args.export_container_name(slug)}"
+    return (f"If docker says that the volume is in use, first remove the leftover containers with "
+            f"'docker rm -f {containers}'")
+
+
+def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
+    """The two ways on for a first run with no finished export whose worktree holds files (no final
+    period). `then` is what follows either way, for a caller that has a further step."""
+    joined = "," if then else " and"  # with a further step the two moves are a list of three
+    return (f"Either move everything except the .git file out of the worktree to a place you keep (do not "
+            f"delete it){joined} run 'dirtywork runs export {slug}'{then}; or, if you have checked that all of the "
+            f"work is in the worktree, remove the volume with 'docker volume rm {volume}'{then}. "
+            f"{volume_in_use_note(slug)}")
+
+
 def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
     """What is left to do when the work is in the worktree but the last steps did not finish.
     `volume` is None when the volume is meant to stay."""
     note = (f"the work of '{slug}' is exported into {worktree}, but the last steps did not finish. "
             f"If git status there looks wrong, run: git -C {worktree} read-tree HEAD.")
     if volume:
-        note += f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}."
+        note += (f" If docker volume {volume} still exists, remove it with: docker volume rm {volume}. "
+                 f"{volume_in_use_note(slug)}.")
     return note + earlier_content_note(worktree, slug)
 
 
@@ -63,22 +83,60 @@ def _run_json_or_none(run_dir: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def no_finished_export(run: dict) -> bool:
+    """A Docker run whose export never finished: its volume may hold the only copy of its work."""
+    return bool(run.get("volume")) and run.get("export_status") != "ok"
+
+
+def worker_never_started(run_dir: Path, run: dict) -> bool:
+    """A Docker run with no finished export whose transcript proves that the worker never started: it
+    can be read, every line of it that is not empty is an event, and none is run_start, assistant or
+    tool_result. Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
+    if not no_finished_export(run):
+        return False
+    try:
+        with open(Path(run_dir) / "transcript.jsonl", "r", encoding="utf-8") as fh:
+            return all(json.loads(line).get("event") not in ("run_start", "assistant", "tool_result")
+                       for line in fh if line.strip())
+    except (OSError, ValueError, AttributeError):  # AttributeError: a line that is not an object
+        return False
+
+
+def _brought_no_work(run_dir: Path, run: dict) -> bool:
+    """True for a run that never started and is not running now: a live one is still in its setup."""
+    if run.get("status") == "running" and pid_alive(run.get("host_pid")):
+        return False
+    return worker_never_started(run_dir, run)
+
+
 def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     """The slug of the run whose work came into this run's worktree last, when that was after this run
     started; else `resumed_by`, which counts when that run's record is gone; else None. A run's work comes
     in from its start and, with a finished export, as late as that export: `runs export` of an earlier run
-    can be after this one started. Times are UTC ISO text, so text order is time order."""
+    can be after this one started. Times are UTC ISO text, so text order is time order. A run that never
+    started brought no work in, so it does not count."""
     worktree = run.get("worktree")
     last_time, last = str(run.get("started") or ""), None
     for run_dir in iter_run_dirs(runs_dir) if worktree else ():
         other = None if run_dir.name == slug else _run_json_or_none(run_dir)
-        if other is None or other.get("worktree") != worktree:
+        if other is None or other.get("worktree") != worktree or _brought_no_work(run_dir, other):
             continue
         keys = ("started", "ended", "exported_at") if other.get("export_status") == "ok" else ("started",)
         came_in = max(str(other.get(key) or "") for key in keys)
         if came_in > last_time:
             last_time, last = came_in, run_dir.name
-    return last or run.get("resumed_by")
+    if last or not run.get("resumed_by"):
+        return last
+    resumed_by = Path(runs_dir) / run["resumed_by"]
+    record = _run_json_or_none(resumed_by)
+    return None if record is not None and _brought_no_work(resumed_by, record) else run["resumed_by"]
+
+
+def may_hold(later: str | None, earlier: str | None = None) -> str:
+    """What is said about a worktree that another run came into: the records do not prove more. With no
+    `later` run it is about `earlier`, the run that a never-started one was resumed from: other resumes
+    of that run can have come in between the two."""
+    return f"may hold the work of run {later or f'{earlier} or of a later run'}"
 
 
 def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str:
@@ -92,7 +150,7 @@ def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str
         return "missing"
     if export.worktree_is_pristine(worktree):
         return "pristine"
-    if run.get("export_status") != "ok":
+    if no_finished_export(run):
         if later:
             return "later-run"
         if run.get("resumed_from"):
@@ -100,9 +158,16 @@ def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str
     return "occupied"
 
 
+def worktree_state_and_later(runs_dir: Path, run: dict, slug: str) -> tuple[str, str | None]:
+    """(export_worktree_state, later_run_in_worktree) of run `slug`: the state is only right when it is
+    told about the later run, so both are asked here. Raises OSError as export_worktree_state does."""
+    later = later_run_in_worktree(runs_dir, run, slug)
+    return export_worktree_state(run, slug, later), later
+
+
 def find_stashes(worktree: Path) -> list:
     """Every pre-resume stash left beside `worktree` (any slug), sorted."""
-    return sorted(worktree.parent.glob(f"{worktree.name}{PRE_RESUME_SUFFIX}-*"))
+    return sorted(worktree.parent.glob(f"{glob.escape(worktree.name)}{PRE_RESUME_SUFFIX}-*"))
 
 
 class ResumeError(Exception):
@@ -247,17 +312,25 @@ def _stash_refusal(prior: dict, stashes: list, gerund: str) -> str:
     worktree = Path(prior["worktree"])
     listing = ", ".join(str(p) for p in stashes)
     text = f"pre-resume stash with earlier content of {worktree}: {listing}. "
+    stash_wins, exports = [], ""
     for stash in stashes:
         slug = stash.name.removeprefix(stash_dir_for(worktree, "").name)
-        run = _run_json_or_none(Path(prior["run_dir"]).parent / slug) if prior.get("run_dir") else None
-        if run is not None and run.get("export_status") != "ok":
-            text += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
-                     f"it may have the complete work. ")
-    return text + (f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
-                   f"content (a move that was cut off), move what is in the stash back into it, never over a "
-                   f"file that is already there, and remove the empty stash folder; otherwise move the stash "
-                   f"to a place you keep, outside {worktree.parent}, before {gerund} again (do not delete it: "
-                   f"it can be the only full copy of a run's work)")
+        run_dir = Path(prior["run_dir"]).parent / slug if prior.get("run_dir") else None
+        run = _run_json_or_none(run_dir) if run_dir else None
+        never_started = run is not None and worker_never_started(run_dir, run)
+        stash_wins.append(never_started and not later_run_in_worktree(run_dir.parent, run, slug))
+        if run is not None and no_finished_export(run) and not never_started:
+            exports += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
+                        f"it may have the complete work. ")
+    if all(stash_wins):  # it holds the files as they were; the worktree may hold cut-off copies of them
+        return text + ("Move everything in the stash back into the worktree; where a file is in both places "
+                       "and differs, keep the one from the stash. Then remove the empty stash folder")
+    return text + exports + (
+        f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
+        f"content (a move that was cut off), move what is in the stash back into it, never over a "
+        f"file that is already there, and remove the empty stash folder; otherwise move the stash "
+        f"to a place you keep, outside {worktree.parent}, before {gerund} again (do not delete it: "
+        f"it can be the only full copy of a run's work)")
 
 
 def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resume") -> None:
@@ -285,8 +358,105 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
         raise ResumeError(_stash_refusal(prior, stashes, gerund))
 
 
-def check_resumable(prior: dict, *, alive=pid_alive) -> None:
+def never_started_way_on(runs_dir: Path, run: dict, slug: str) -> str | None:
+    """How to go on from a run that never started and whose worktree is there; None for a first run
+    with nothing in the way."""
+    worktree = Path(run["worktree"])
+    stashes = find_stashes(worktree)
+    if stashes:  # an export after the failed setup was cut off
+        prior = dict(run, run_dir=str(Path(runs_dir) / slug))
+        return _stash_refusal(prior, stashes, _gerund("resume"))
+    later = later_run_in_worktree(runs_dir, run, slug)
+    earlier = run.get("resumed_from")
+    on = later or earlier
+    if not on:
+        return None
+    holds = (f"the worktree {may_hold(later, earlier)}; "
+             if later or not export.worktree_is_pristine(worktree) else "")
+    if (Path(runs_dir) / on).is_dir():
+        return f"{holds}resume run {on} instead"
+    return f"{holds}the record of run {on} is missing, so start a new run with --branch-from @{slug}"
+
+
+def never_started_refusal(runs_dir: Path, run: dict, slug: str) -> str:
+    """Why a run that never started is neither resumed nor exported, and the way on."""
+    head = f"the worker of run {slug} never started"
+    worktree = run.get("worktree")
+    if not worktree or not Path(worktree).is_dir():
+        return f"{head}, and worktree {worktree} is missing"
+    way_on = never_started_way_on(runs_dir, run, slug)
+    if way_on is None:
+        return f"{head}, so there is nothing to resume or export; start a new run"
+    return f"{head}; {way_on}"
+
+
+def _volume_refusal(prior: dict, state: str, later: str | None) -> str:
+    """Why a run with no finished export is not resumed while its volume exists, and how to go on."""
+    slug, volume = prior["slug"], prior["volume"]
+    head = f"run {slug} has no finished export: its work may still be in docker volume {volume}"
+    export_it = f"'dirtywork runs export {slug}'"
+    if state == "pristine":
+        return f"{head}, not in the worktree. Run {export_it} first, then resume"
+    if state == "later-run":
+        return (f"{head}, and the worktree {may_hold(later)}. Run {export_it} "
+                f"first: it says what to move out of the worktree")
+    if state == "occupied":  # a first run: `runs export` does not accept a worktree with files in it
+        return (f"{head}, and the worktree may hold only a part of it. "
+                f"{occupied_ways_on(slug, volume, ' and then resume')}")
+    # prior: the export parks the present content in this folder, and the preflight refuses on it
+    stash = stash_dir_for(Path(prior["worktree"]), slug)
+    return (f"{head}. Run {export_it} first: it moves what is in the worktree now to {stash}. Then run "
+            f"resume again: it says what to do with that folder")
+
+
+def _lost_volume_head(prior: dict) -> str:
+    """How the refusal and the notice for a run with no finished export and no volume begin."""
+    return (f"run {prior['slug']} has no finished export and its docker volume {prior['volume']} "
+            f"does not exist, so ")
+
+
+def _lost_volume_refusal(prior: dict, state: str) -> str:
+    """Why a run with no finished export and no volume is not resumed (no later run came into it)."""
+    slug = prior["slug"]
+    gone = _lost_volume_head(prior)
+    if state == "pristine":
+        return (f"{gone}there is nothing to resume from: the worktree holds only its .git file. "
+                f"Start a new run instead")
+    return (f"{gone}it cannot be exported. Do not delete what is in worktree {prior['worktree']}: "
+            f"it may be the only full copy of a run's work. To go on from it, resume run "
+            f"{prior['resumed_from']}, which {slug} was resumed from, if that run still exists, or "
+            f"start a new run with --branch-from @{slug}")
+
+
+def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> str | None:
+    """Raises ResumeError when the run cannot be resumed. A Docker run with no finished export is not
+    resumed while its volume exists; without the volume it is resumed only from files that a first run
+    or a later run left in the worktree. Returns a line to show the user when those files may be another
+    run's work, else None. `volume_exists` is for tests."""
     preflight_run_worktree(prior, alive=alive)
+    if not no_finished_export(prior):
+        return None
+    slug, volume = prior["slug"], prior["volume"]
+    run_dir = Path(prior["run_dir"])
+    try:
+        if worker_never_started(run_dir, prior):  # before docker is asked: the volume does not matter
+            raise ResumeError(never_started_refusal(run_dir.parent, prior, slug))
+        state, later = worktree_state_and_later(run_dir.parent, prior, slug)
+    except OSError as e:
+        raise ResumeError(f"cannot check worktree {prior['worktree']}: {e}")
+    try:
+        exists = (volume_exists or docker_cli.volume_exists)(volume)
+    except Exception as e:
+        raise ResumeError(f"run {slug} has no finished export, and docker cannot be asked whether its "
+                          f"volume {volume} still exists ({e}). Try again when docker answers")
+    if exists:
+        raise ResumeError(_volume_refusal(prior, state, later))
+    if state == "later-run":  # nothing to export: go on from the files, as after a finished export
+        return (f"{_lost_volume_head(prior)}its work cannot be exported; going on from the files in the "
+                f"worktree, which {may_hold(later)}")
+    if state == "occupied":
+        return None
+    raise ResumeError(_lost_volume_refusal(prior, state))
 
 
 def _render_event(event: dict) -> str | None:

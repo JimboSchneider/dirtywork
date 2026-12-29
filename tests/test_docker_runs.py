@@ -111,7 +111,7 @@ def test_docker_runs_clean_label_match_removes_pair_and_spares_decoy(tmp_path, m
         run_dir.mkdir(parents=True)
         (run_dir / "run.json").write_text(
             '{"slug": "%s", "status": "completed", "repo": "%s", "worktree": null, '
-            '"branch": null, "container": "%s", "volume": "%s"}'
+            '"branch": null, "container": "%s", "volume": "%s", "export_status": "ok"}'
             % (slug, str(repo), container, volume)
         )
 

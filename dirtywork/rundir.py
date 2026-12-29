@@ -121,7 +121,7 @@ def run_json_signature(data: dict) -> str:
 
 
 class ExportInProgress(OSError):
-    """Another `runs export` of this run holds the export lock."""
+    """A `runs export` or `runs clean` of this run holds the export lock."""
 
 
 @contextmanager
@@ -169,10 +169,15 @@ def _run_json_lock(run_dir: Path):
 
 
 def export_lock(run_dir: Path):
-    """Exclusive, non-waiting lock for one `runs export` of a run at a time.
+    """Exclusive, non-waiting lock for one `runs export` or `runs clean` of a run at a time.
     A different file from the run.json lock, which update_run_json takes while
     this one is held."""
     return _file_lock(run_dir / ".export.lock", 0, ExportInProgress, "export is in progress")
+
+
+def export_busy_text(slug: str) -> str:
+    """What a command that finds the export lock held says."""
+    return f"another 'runs export' or a 'runs clean' of '{slug}' is in progress; wait for it to finish"
 
 
 def write_json_atomic(path: Path, data) -> None:

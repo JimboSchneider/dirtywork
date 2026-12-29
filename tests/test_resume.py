@@ -313,7 +313,7 @@ def _stash_from(prior, slug, run_json):
 
 EXPORT_FIRST_A = ("Run `dirtywork runs export a` first: if its docker volume still exists, it may have the "
                   "complete work. ")
-FAILED = '{"export_status": "export_failed: x"}'
+FAILED = '{"volume": "dw-a-work", "export_status": "export_failed: x"}'
 
 
 @pytest.mark.parametrize("stashes,known_run_dir,first", [
