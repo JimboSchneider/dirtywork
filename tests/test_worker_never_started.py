@@ -188,7 +188,7 @@ def test_with_a_stash_of_a_run_that_never_started_every_text_says_to_move_it_bac
 
 def test_a_stash_of_a_run_that_started_still_gets_the_compare_text(tmp_path, repo, monkeypatch, capsys):
     wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
-    _sibling(tmp_path, "other", wt, started="2026-01-03")
+    _sibling(tmp_path, "other", wt, started="2026-01-01T12")  # before slug1: only its stash decides
     stash_dir_for(wt, "slug1").mkdir()
     stash_dir_for(wt, "other").mkdir()
     text = _export("slug1", capsys)
@@ -424,6 +424,17 @@ def test_a_dead_run_gets_no_volume_advice_without_a_volume(tmp_path, repo, monke
     rc, out = _clean(capsys)
     assert rc == 1 and said in out
     assert "docker run" not in out and "runs export" not in out
+
+
+def test_a_run_whose_files_cannot_be_read_is_skipped_and_kept(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _run(tmp_path, repo, monkeypatch)
+
+    def unreadable(run_dir):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(runs.rundir, "export_lock", unreadable)
+    rc, out = _clean(capsys, force=True)
+    assert rc == 1 and "skip: 'slug1': cannot clean: [Errno 13] Permission denied" in out
+    assert _volume_rms(fake) == [] and run_dir.exists() and wt.exists()
 
 
 @pytest.mark.parametrize("then, sentence", [
