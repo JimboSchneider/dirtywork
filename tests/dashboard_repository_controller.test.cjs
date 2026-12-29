@@ -82,17 +82,17 @@ class Element {
 function fixture() {
   const runs = [
     {slug: 'second-ended', repo: secondRepo, task: 'Second repo saved task',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'first-unconfirmed', repo: firstRepo, task: 'Unconfirmed worker',
       status: 'running', activity_state: 'unconfirmed', review_eligible: false, verdict: null},
     {slug: 'first-live', repo: firstRepo, task: 'Confirmed worker',
       status: 'running', activity_state: 'running', review_eligible: false, verdict: null},
     {slug: 'first-ended', repo: firstRepo, task: 'First repo saved task',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'unknown', task: 'Legacy metadata',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
     {slug: 'literal', repo: literalRepo, task: '<img src=x onerror=alert(1)>',
-      status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null},
+      status: 'completed', activity_state: 'ended', review_eligible: true, needs_review: true, verdict: null},
   ];
   const first = {repo: firstRepo,
     summary: {total: 3, active: 1, reviewing: 1, median_duration_s: 40,
@@ -118,11 +118,11 @@ function fixture() {
 
 function harness(overrides = {}) {
   const start = source.indexOf('  function renderRepositoryScope()');
-  const end = source.indexOf('  function selectRun(slug)', start);
+  const end = source.indexOf('  function selectRun(', start);
   assert.ok(start !== -1 && end > start, 'the actual repository controller region must exist');
   const nodes = Object.fromEntries(['repository', 'repository-context', ...scopeLabels,
     'connection', 'run-panel', 'run-loading', 'empty', 'run-task', ...writeControls,
-    'worker-time', 'turns', 'verdict', 'worker-time-note', 'verdict-note']
+    'next-line', 'next-text', 'review-newest']
     .map(id => [id, new Element(id === 'repository' ? 'select' : 'div')]));
   const allSnapshot = fixture();
   const remembered = [], detailLoads = [], lists = [], outcomes = [], woprRuns = [];
@@ -136,7 +136,6 @@ function harness(overrides = {}) {
     number: value => value == null ? '—' : String(value),
     remember: (key, value) => remembered.push([key, value]),
     renderWoprRun: run => woprRuns.push(run),
-    setTone: (id, bad) => { if (bad) context.$(id).dataset.tone = 'bad'; else delete context.$(id).dataset.tone; },
     renderList: () => lists.push(state.snapshot.runs),
     renderOutcomes: () => outcomes.push({summary: state.snapshot.summary,
       models: state.snapshot.models, offloading: state.snapshot.offloading}),
@@ -242,16 +241,6 @@ test('a matching slug cannot show detail recorded for another repository', () =>
   assert.equal(ui.nodes['run-panel'].hidden, true);
   assert.equal(ui.nodes['run-loading'].hidden, false);
   for (const id of writeControls) assert.equal(ui.nodes[id].disabled, true, id);
-  assert.equal(ui.nodes['worker-time'].textContent, '—');
-  assert.equal(ui.nodes.verdict.textContent, '—');
-});
-
-test('clearing the selected run also clears the failure mark on the verdict card', () => {
-  const ui = harness({repository: firstRepo, selected: 'first-live', detail: null});
-  ui.nodes.verdict.dataset.tone = 'bad';
-  ui.apply();
-  assert.equal(ui.nodes.verdict.textContent, '—');
-  assert.equal(ui.nodes.verdict.dataset.tone, undefined);
 });
 
 test('All and an unknown recorded repository have distinct choices and selected data', async () => {
@@ -478,12 +467,12 @@ async function refreshAgainst(fetch) {
   const refreshStart = source.indexOf('  async function refresh()');
   const refreshEnd = source.indexOf('  refresh();\n  setInterval', refreshStart);
   assert.ok(start !== -1 && apiEnd > start && refreshEnd > refreshStart, 'the actual refresh must exist');
-  const nodes = Object.fromEntries(['error', 'connection', 'connection-dot']
+  const nodes = Object.fromEntries(['error', 'connection', 'connection-dot', 'next-line', 'live-line']
     .map(id => [id, new Element('div')]));
   nodes['connection-dot'].classList = {add: () => {}, remove: () => {}};
   nodes.error.title = 'An older browser error';
   const context = {state: {busy: false}, presentation, fetch, AbortSignal, clearTimeout,
-    document: {hidden: false}, syncIndicatorTimer: undefined,
+    document: {hidden: false}, attention: {due: () => true, lost: () => {}}, syncIndicatorTimer: undefined,
     $: id => { assert.ok(nodes[id], `unexpected refresh element: ${id}`); return nodes[id]; }};
   context.set = (id, value) => { context.$(id).textContent = value; };
   vm.createContext(context);

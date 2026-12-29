@@ -12,7 +12,7 @@ class Element {
     this.tag = tag; this.className = className; this.children = []; this.attributes = {};
     this.dataset = {}; this.style = {setProperty(name, value) { this[name] = value; }};
     this.listeners = {}; this.hidden = false; this.mutations = 0; this._text = content ?? '';
-    this.classList = {toggle: (name, active) => {
+    this.classList = {contains: name => this.className.split(/\s+/).includes(name), toggle: (name, active) => {
       const classes = new Set(this.className.split(/\s+/).filter(Boolean));
       if (active) classes.add(name); else classes.delete(name);
       this.className = [...classes].join(' ');
@@ -24,6 +24,8 @@ class Element {
   appendChild(node) { this.append(node); return node; }
   replaceChildren(...nodes) { this._text = ''; this.children = [...nodes]; this.mutations++; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  focus() {}
   addEventListener(name, listener) { this.listeners[name] = listener; }
   set innerHTML(_) { throw new Error('Offloading evidence must never be interpreted as HTML'); }
 }
@@ -37,7 +39,7 @@ function harness(offloading) {
   const nodes = Object.fromEntries(['offload-fit-summary', 'offload-fit-empty', 'offload-fit-chart',
     'offload-fit-types', 'offload-fit-selection'].map(id => [id, new Element('div')]));
   const context = {
-    state: {snapshot: {offloading}}, $: id => {
+    presentation, state: {snapshot: {offloading}}, $: id => {
       assert.ok(nodes[id], `unexpected dashboard element: ${id}`); return nodes[id];
     },
     element: (tag, className, content) => new Element(tag, className, content),
@@ -209,21 +211,21 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
   assert.ok(end > start, 'task type controls must precede review controls');
   const nodes = Object.fromEntries(['task-type', 'task-type-source', 'task-type-feedback',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title', 'review-summary-note',
-    'start-review', 'accept-review', 'reject-review', 'review-note', 'review-note-details', 'review-controls-state',
+    'start-review', 'accept-review', 'reject-review', 'review-note', 'next-review', 'next-none', 'note-field', 'note-toggle', 'review-hint', 'review-timer', 'verdict-note', 'review-controls-state',
     'review-feedback', 'repository']
     .map(id => [id, new Element(id === 'task-type' ? 'select' : 'div')]));
   const run = {slug: 'run with spaces', verdict: 'accept', review_duration_s: 12,
     task_type: {id: 'code', label: 'Code changes', source: 'suggested'}};
   const calls = [], detailCalls = [], rendered = [];
   const context = {
-    state: {snapshot: {csrf_token: 'request-token', task_type_options: [
+    state: {snapshot: {csrf_token: 'request-token', runs: [], task_type_options: [
       {id: 'code', label: 'Code changes'}, {id: 'tests', label: '<b>Test changes</b>'},
     ]}, selected: run.slug, detail: run, detailRevision: 0, taskTypeBusy: null, taskTypeFeedback: null,
     reviewBusy: false, reviewFeedback: null, reviewNotes: new Map()},
     $: id => { assert.ok(nodes[id], `unexpected task type element: ${id}`); return nodes[id]; },
     element: (tag, className, content) => new Element(tag, className, content),
     presentation,
-    AbortSignal, sessionStorage,
+    AbortSignal, sessionStorage, document: {activeElement: null, body: null},
     fetch: async (url, options) => { calls.push({url, options}); return fetchResult(url, options); },
     api: async url => { detailCalls.push(url); return detailResult ? detailResult() : run; },
     renderDetail: detail => { rendered.push(detail); }, refresh: () => {},
@@ -241,7 +243,10 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
   const durationStart = source.indexOf('  const duration = value =>');
   const durationEnd = source.indexOf('  const words =', durationStart);
   assert.ok(durationStart !== -1 && durationEnd > durationStart, 'the real duration formatter must exist');
-  vm.runInContext(source.slice(durationStart, durationEnd)
+  const keyStart = source.indexOf('  const storageKey =');
+  const keyEnd = source.indexOf('  function stored(key)', keyStart);
+  assert.ok(keyStart !== -1 && keyEnd > keyStart, 'the real storage key helper must exist');
+  vm.runInContext(source.slice(keyStart, keyEnd) + source.slice(durationStart, durationEnd)
     + source.slice(start, end) + source.slice(end, reviewStart)
     + source.slice(reviewStart, reviewEnd) + source.slice(detailStart, detailEnd)
     + '\nthis.controls = {renderTaskType, performTaskType, renderReviewControls, performReview, loadDetail};', context);
@@ -268,8 +273,8 @@ test('a review in progress keeps its elapsed timer beside the available decision
   const run = {...ui.state.detail, verdict: null, review_eligible: true,
     review_in_progress: true, review_elapsed_s: 65};
   ui.renderReviewControls(run);
-  assert.match(ui.nodes['review-controls-state'].textContent, /1m 5s/);
-  assert.match(ui.nodes['review-controls-state'].textContent, /running|in progress/i);
+  assert.equal(ui.nodes['review-timer'].textContent, '1m 5s');
+  assert.equal(ui.nodes['review-timer'].hidden, false);
   assert.equal(ui.nodes['review-form'].hidden, false);
   assert.equal(ui.nodes['review-summary'].hidden, true);
   assert.equal(ui.nodes['start-review'].disabled, true);
@@ -291,8 +296,7 @@ test('saved verdicts replace the action form with a compact result and literal u
     assert.equal(ui.nodes['review-form'].hidden, true);
     assert.equal(ui.nodes['review-summary'].hidden, false);
     assert.doesNotMatch(ui.nodes['review-panel'].className, /\breview-actionable\b/);
-    assert.equal(ui.nodes['review-summary-title'].textContent, title);
-    assert.match(ui.nodes['review-summary-note'].textContent, /1m 12s/);
+    assert.equal(ui.nodes['review-summary-title'].textContent, `${title} · review time 1m 12s`);
     assert.ok(ui.nodes['review-summary-note'].textContent.includes(note));
     assert.equal(ui.nodes['review-note'].value, note);
     assert.equal(ui.nodes['review-note'].dataset.slug, run.slug);
@@ -302,23 +306,26 @@ test('saved verdicts replace the action form with a compact result and literal u
 test('saved review summaries distinguish unrecorded time from a recorded zero', () => {
   const ui = taskTypeHarness();
   ui.renderReviewControls({...ui.state.detail, review_seconds: null});
-  assert.match(ui.nodes['review-summary-note'].textContent, /time not recorded|not timed/i);
-  assert.doesNotMatch(ui.nodes['review-summary-note'].textContent, /0s/);
+  assert.match(ui.nodes['review-summary-title'].textContent, /review time not recorded$/);
   ui.renderReviewControls({...ui.state.detail, review_seconds: 0});
-  assert.match(ui.nodes['review-summary-note'].textContent, /0s/);
+  assert.match(ui.nodes['review-summary-title'].textContent, /review time 0s$/);
 });
 
 test('active and unknown workers show a waiting explanation without review inputs', () => {
   const ui = taskTypeHarness();
-  for (const [activity_state, title] of [['running', 'Not ready to review yet'],
-    ['unconfirmed', 'Waiting for review'], [null, 'Waiting for review']]) {
+  const wait = 'Wait for the worker to finish';
+  for (const [activity_state, title, note, state] of [
+    ['running', 'Not ready to review yet', 'The worker is still running. Review will be available when it finishes.', wait],
+    ['unconfirmed', 'Not ready to review yet', 'Wait for the worker to finish before starting review.', wait],
+    ['unknown', 'Not open for review', 'No ending is recorded for this run.', '']]) {
     const run = {...ui.state.detail, verdict: null, review_eligible: false, status: 'running', activity_state};
     ui.renderReviewControls(run);
     assert.equal(ui.nodes['review-form'].hidden, true);
     assert.equal(ui.nodes['review-summary'].hidden, false);
     assert.doesNotMatch(ui.nodes['review-panel'].className, /\breview-actionable\b/);
     assert.equal(ui.nodes['review-summary-title'].textContent, title);
-    assert.match(ui.nodes['review-summary-note'].textContent, /worker|finish|end/i);
+    assert.equal(ui.nodes['review-summary-note'].textContent, note);
+    assert.equal(ui.nodes['review-controls-state'].textContent, state);
     assert.equal(ui.nodes['start-review'].disabled, true);
     assert.equal(ui.nodes['accept-review'].disabled, true);
     assert.equal(ui.nodes['reject-review'].disabled, true);
@@ -358,8 +365,8 @@ test('polling and run switches preserve review drafts while saved notes replace 
   ui.renderReviewControls(first);
   assert.equal(ui.nodes['review-note'].value, 'First run draft');
   ui.renderReviewControls({...first, verdict: 'accept', review_seconds: 12, note: 'Saved note'});
-  assert.equal(ui.nodes['review-note'].value, 'Saved note');
-  assert.match(ui.nodes['review-summary-note'].textContent, /Saved note/);
+  assert.equal(ui.nodes['review-note'].value, 'First run draft');
+  assert.equal(ui.nodes['review-note'].readOnly, true);
   assert.equal(ui.state.reviewNotes.get(second.slug), 'Second run draft');
 });
 
@@ -584,7 +591,8 @@ test('a note restored after a reload is sent with the decision', async () => {
 test('a saved decision drops the draft, while starting a review keeps it', async () => {
   for (const [action, kept] of [['start', true], ['accept', false], ['reject', false]]) {
     const store = sessionStore();
-    const ui = taskTypeHarness(async () => ({ok: true, json: async () => ({run: ui.state.detail})}), undefined, store);
+    const saved = action === 'start' ? {} : {verdict: action, note: 'My findings'};
+    const ui = taskTypeHarness(async () => ({ok: true, json: async () => ({run: {...ui.state.detail, ...saved}})}), undefined, store);
     ui.renderReviewControls(reviewable(ui));
     typeNote(ui, 'My findings');
     await ui.performReview(action);
@@ -592,14 +600,16 @@ test('a saved decision drops the draft, while starting a review keeps it', async
   }
 });
 
-test('a decision that was saved despite a failed request replaces and drops the draft', () => {
+test('a verdict with the typed note drops the draft, and one without it keeps the draft', () => {
   const store = sessionStore();
   const ui = taskTypeHarness(undefined, undefined, store);
   ui.renderReviewControls(reviewable(ui));
   typeNote(ui, 'My findings');
   assert.equal(store.entries.get(draftKey), 'My findings');
   ui.renderReviewControls({...ui.state.detail, verdict: 'accept', note: 'Saved findings'});
-  assert.equal(ui.nodes['review-note'].value, 'Saved findings');
+  assert.equal(ui.nodes['review-note'].value, 'My findings');
+  assert.equal(store.entries.has(draftKey), true);
+  ui.renderReviewControls({...ui.state.detail, verdict: 'accept', note: 'My findings'});
   assert.equal(store.entries.has(draftKey), false);
 });
 
@@ -640,13 +650,13 @@ test('a restored note opens its section, so it is not sent unseen', () => {
   const ui = taskTypeHarness(undefined, undefined, store);
   const run = reviewable(ui);
   ui.renderReviewControls({...run, slug: 'another-run'});
-  assert.ok(!ui.nodes['review-note-details'].open);
+  assert.equal(ui.nodes['note-field'].hidden, true);
   ui.renderReviewControls(run);
-  assert.equal(ui.nodes['review-note-details'].open, true);
+  assert.equal(ui.nodes['note-field'].hidden, false);
 });
 
 test('a failed save stops saying so once the run shows a verdict', async () => {
-  const elsewhere = 'This run already has a verdict.';
+  const elsewhere = 'This run already has a verdict. Your note was not saved.';
   for (const [action, typed, saved, expected] of [
     ['accept', 'My findings', {verdict: 'accept', note: 'My findings'}, ''],
     ['reject', '', {verdict: 'reject', note: 'Recorded earlier'}, ''],
@@ -673,7 +683,7 @@ test('the outcome lists are rebuilt only when their data changes', () => {
     assert.ok(start !== -1 && end > start, `the real region from ${from.trim()} must exist`);
     return source.slice(start, end);
   };
-  const context = {$, element: (tag, className, content) => new Element(tag, className, content),
+  const context = {$, element: (tag, className, content) => new Element(tag, className, content), presentation,
     set: (id, value) => { $(id).textContent = value; }, number: String, compactNumber: String, duration: String,
     renderOffloading: () => {}, state: {snapshot: {summary: {total: 2, completed: 1, reviewed: 1, accepted: 1},
       models: [{model: 'Local', total: 2}]}}};

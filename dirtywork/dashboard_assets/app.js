@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
   const state = {allSnapshot: null, snapshot: null, repository: null, selected: null, detail: null, view: 'activity', limit: 8, query: '', busy: false,
-    reviewBusy: false, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
+    reviewBusy: false, stale: true, opening: null, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
     taskTypeBusy: null, taskTypeFeedback: null};
   const knownThemes = ['ion', 'orchid', 'terminal'];
   const appearances = ['system', 'light', 'dark'];
@@ -39,8 +39,9 @@
     $('run-panel').classList.remove('wopr-activity-pulse');
     renderWoprRun(state.detail);
   }
-  function stored(key) { try { return localStorage.getItem('dirtywork.' + key); } catch { return null; } }
-  function remember(key, value) { try { localStorage.setItem('dirtywork.' + key, value); } catch { /* Private browsing can disable storage. */ } }
+  const storageKey = key => 'dirtywork.' + key;
+  function stored(key) { try { return localStorage.getItem(storageKey(key)); } catch { return null; } }
+  function remember(key, value) { try { localStorage.setItem(storageKey(key), value); } catch { /* Private browsing can disable storage. */ } }
   for (const [key, options, fallback] of [['theme', knownThemes, 'ion'], ['appearance', appearances, 'system']]) {
     const saved = stored(key);
     const value = options.includes(saved) ? saved : fallback;
@@ -99,7 +100,7 @@
   const savedRepository = stored('repository');
   state.repository = savedRepository?.startsWith('repo:') ? savedRepository.slice(5) : null;
   state.runScope = ['all', 'active', 'review'].includes(stored('runScope')) ? stored('runScope') : 'all';
-  const number = value => value == null ? '—' : new Intl.NumberFormat(undefined, {maximumFractionDigits: 0}).format(value);
+  const number = value => value == null ? '—' : presentation.whole.format(value);
   const compactNumber = value => value == null ? '—' : new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1}).format(value);
   const duration = value => {
     if (value == null) return '—';
@@ -109,25 +110,16 @@
     return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   };
   const words = value => String(value || 'Unknown').replaceAll('_', ' ');
-  function label(run) {
-    if (run.verdict === 'accept') return 'Accepted';
-    if (run.verdict === 'reject') return 'Rejected';
-    if (run.verdict === 'cleanup') return 'Cleanup';
-    if (run.resumed_by) return `Superseded by ${run.resumed_by}`;
-    if (run.review_in_progress) return 'In review';
-    if (run.activity_state === 'inactive') return 'Inactive · process stopped';
-    if (run.activity_state === 'unconfirmed') return 'Running · unconfirmed';
-    return words(run.status);
-  }
   function element(tag, className, content) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (content != null) node.textContent = content;
     return node;
   }
+  function set(id, value) { put($(id), value); }
   // Writing unchanged text would drop the reader's text selection on every refresh.
-  function set(id, value) {
-    const node = $(id), text = String(value ?? '');
+  function put(node, value) {
+    const text = String(value ?? '');
     if (node.textContent !== text) node.textContent = text;
   }
   // Rebuilt rows drop the selection too, so a list is rebuilt only when its data changes.
@@ -140,6 +132,33 @@
   function replaceRows(id, items, row) {
     const list = $(id);
     if (changed(list, items)) list.replaceChildren(...items.map(row));
+  }
+  // Children that stay are not moved or made again, for the same reason.
+  function keyedChildren(parent, keys, make) {
+    const key = node => node.dataset.key || '';
+    const wanted = new Set(keys);
+    for (const child of [...parent.children]) if (!wanted.has(key(child))) child.remove();
+    const kept = new Map([...parent.children].map(child => [key(child), child]));
+    return keys.map((name, index) => {
+      let node = kept.get(name);
+      if (!node) { node = make(index); node.dataset.key = name; }
+      if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
+      return node;
+    });
+  }
+  // The status words of a run: for its row, its header and its menu entry.
+  const statusStates = run => [presentation.reviewState(run), presentation.ending(run)];
+  const statusWords = run => statusStates(run).filter(Boolean).map(status => status.text).join(' · ');
+  function chips(container, run) {
+    const states = statusStates(run);
+    if (!changed(container, states)) return;
+    container.replaceChildren(...states.map((status, index) => {
+      if (!status) return null;
+      const node = element('span', index ? 'chip' : 'chip review-chip', status.text);
+      node.dataset.tone = status.tone;
+      node.title = status.stored;
+      return node;
+    }).filter(Boolean));
   }
   // Failures are marked from run data, never from the words shown.
   function setTone(id, bad) {
@@ -154,7 +173,6 @@
     'worker-time': ['Worker time', 'Time spent on the selected run, still counting while its worker is active.'],
     turns: ['Turns and tool results', 'The number of model replies and tool results recorded for this run.'],
     verdict: ['Review verdict', 'The recorded review decision, which is separate from the worker finishing.'],
-    'review-time': ['Review time', 'Time from starting review to recording a decision, including any checks and waiting.'],
     'review-actions': ['Review actions', 'Accept and Reject save the review outcome, elapsed review time and optional note. Merging, retrying and cleanup are separate steps for you or your AI agent.'],
     'selected-run': ['Selected run', 'The task, model, and results for the run you selected.'],
     verification: ['Verification', 'Whether the run’s configured check passed, if a result was recorded.'],
@@ -332,7 +350,7 @@
   }
   $('task-type').addEventListener('change', performTaskType);
   // Unsaved review notes: memory first, copied to session storage so a reload keeps them.
-  const noteKey = slug => 'dirtywork.note.' + slug;
+  const noteKey = slug => storageKey('note.' + slug);
   function noteDraft(slug) {
     if (state.reviewNotes.has(slug)) return state.reviewNotes.get(slug);
     try { return sessionStorage.getItem(noteKey(slug)) || ''; } catch { return ''; }
@@ -344,55 +362,127 @@
       else sessionStorage.removeItem(noteKey(slug));
     } catch { /* Blocked or full storage leaves the copy in memory. */ }
   }
+  // The server's count, carried on by this browser's clock until the next read.
+  function renderElapsed(run) {
+    if (state.timer?.run !== run) state.timer = {run, at: Date.now()};
+    const time = duration(run.review_elapsed_s + (Date.now() - state.timer.at) / 1000);
+    set('review-timer', time);
+    set('verdict-note', `${time} so far`);
+  }
+  const noteShown = () => $('note-toggle').getAttribute('aria-expanded') === 'true';
+  function showNote(open) {
+    $('note-toggle').setAttribute('aria-expanded', String(open));
+    set('note-toggle', open ? 'Hide note' : $('review-panel').classList.contains('review-slim') ? 'Add note' : 'Add a review note (optional)');
+    $('note-field').hidden = !open || $('review-form').hidden;
+  }
+  const focusQuietly = node => node.focus({preventScroll: true});
+  // How the server holds a note does not decide whether it was saved: outer space aside.
+  const sameNote = (one, other) => String(one ?? '').trim() === String(other ?? '').trim();
+  const nextRun = run => presentation.nextToReview(state.snapshot.runs, run.slug, {scope: state.runScope, query: state.query});
+  // Where the keyboard goes once a review control is gone: never to Accept.
+  function focusAfterReview() {
+    focusQuietly($(!$('review-timer').hidden ? 'review-timer' : !$('next-review').hidden ? 'next-review' : 'review-summary-title'));
+  }
+  // A control that goes away must not take the keyboard with it. `held` had the focus before the
+  // page changed: a browser drops the focus of a hidden control at once. A save under way moves it itself.
+  function keepKeyboard(held) {
+    if (!state.reviewBusy && !state.taskTypeBusy && (held?.hidden || held?.disabled) &&
+        ['start-review', 'accept-review', 'reject-review', 'review-timer', 'next-review'].includes(held.id)) focusAfterReview();
+  }
+  function renderNextButton(run = state.detail) {
+    const held = document.activeElement;
+    const settled = Boolean(run?.verdict);
+    const next = settled ? nextRun(run) : null;
+    $('next-review').hidden = !next;
+    $('next-none').hidden = !settled || Boolean(next);
+    set('next-review', next?.outside ? 'Next run outside this filter' : 'Next run to review');
+    set('next-none', `Nothing left to review${state.repository === null ? '' : ' in this repository'}.`);
+    // Without a rendered run the next one is on its way.
+    if (run) keepKeyboard(held);
+  }
   function renderReviewControls(run) {
+    const held = document.activeElement;
     $('repository').disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const settled = Boolean(run.verdict);
     const eligible = Boolean(!settled && run.review_eligible && !run.resumed_by);
-    $('review-panel').classList.toggle('review-actionable', eligible);
+    const running = eligible && Boolean(run.review_in_progress);
+    const panel = $('review-panel');
+    // A typed note is dropped only once the server holds it.
+    const draft = noteDraft(run.slug);
+    const unsaved = settled && !sameNote(draft, '') && !sameNote(draft, run.note);
+    // The row follows the page while the timer runs, and stays with it after the decision.
+    const following = running || (settled && panel.dataset.slug === run.slug && panel.classList.contains('review-following'));
+    panel.dataset.slug = run.slug;
+    for (const [state, on] of [['actionable', eligible], ['following', following], ['slim', running], ['settled', settled]]) {
+      panel.classList.toggle('review-' + state, on);
+    }
     $('review-form').hidden = !eligible;
+    $('review-hint').hidden = !eligible;
     $('review-summary').hidden = eligible;
+    let hint = eligible ? 'Start review to begin timing' : '';
     if (settled) {
-      set('review-summary-title', {accept: 'Accepted', reject: 'Rejected', cleanup: 'Cleanup'}[run.verdict] || 'Review saved');
-      const timing = run.review_seconds != null ? `${duration(run.review_seconds)} recorded review time` : 'Review time not recorded';
-      set('review-summary-note', timing + (run.note ? ` · ${run.note}` : ''));
+      const time = run.review_seconds != null ? `review time ${duration(run.review_seconds)}` : 'review time not recorded';
+      set('review-summary-title', `${presentation.verdictText(run.verdict)} · ${time}`);
+      // The following row stays small; the saved note is also under the activity.
+      set('review-summary-note', following ? '' : run.note);
     } else if (run.resumed_by) {
       set('review-summary-title', 'Superseded');
       set('review-summary-note', `Continued in ${run.resumed_by}. Review the latest run.`);
+      hint = `Superseded by ${run.resumed_by}`;
     } else if (!eligible) {
-      set('review-summary-title', run.activity_state === 'running' ? 'Not ready to review yet' : 'Waiting for review');
-      set('review-summary-note', run.activity_state === 'running'
-        ? 'The worker is still running. Review will be available when it finishes.'
-        : 'Wait for the worker to finish before starting review.');
+      // Only a worker that may still be working is waited for.
+      const notReady = note => ['Not ready to review yet', note, 'Wait for the worker to finish'];
+      const [title, note, waiting] = {
+        running: notReady('The worker is still running. Review will be available when it finishes.'),
+        unconfirmed: notReady('Wait for the worker to finish before starting review.'),
+      }[run.activity_state] || ['Not open for review', 'No ending is recorded for this run.', ''];
+      set('review-summary-title', title);
+      set('review-summary-note', note);
+      hint = waiting;
     }
-    $('start-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || run.review_in_progress;
-    $('start-review').textContent = run.review_in_progress ? 'Review started' : 'Start Review';
-    $('accept-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
-    $('reject-review').disabled = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible || !run.review_in_progress;
-    $('review-note').disabled = state.reviewBusy || !eligible;
+    const locked = state.reviewBusy || Boolean(state.taskTypeBusy) || !eligible;
+    $('start-review').hidden = running;
+    $('start-review').disabled = locked || running;
+    $('accept-review').disabled = locked || !running;
+    $('reject-review').disabled = locked || !running;
+    $('review-timer').hidden = !running;
+    if (running) renderElapsed(run);
+    renderNextButton(run);
+    keepKeyboard(held);
+    // A note that was not saved stays in sight under the result, to read and copy.
+    $('review-note').readOnly = settled;
+    $('review-note').disabled = !settled && (state.reviewBusy || !eligible);
     if (settled) {
-      // The saved note replaces the draft, also when the browser saw the save fail.
-      keepNoteDraft(run.slug, '');
-      $('review-note').value = run.note || '';
+      if (!unsaved) keepNoteDraft(run.slug, '');
+      const note = unsaved ? draft : run.note || '';
+      if ($('review-note').value !== note) $('review-note').value = note;
       $('review-note').dataset.slug = run.slug;
+      showNote(false);
+      $('note-field').hidden = !unsaved;
     } else if ($('review-note').dataset.slug !== run.slug) {
-      $('review-note').value = noteDraft(run.slug);
+      $('review-note').value = draft;
       $('review-note').dataset.slug = run.slug;
       // A restored note is sent with the decision, so it must be in sight.
-      if ($('review-note').value) $('review-note-details').open = true;
-    }
-    set('review-controls-state', settled ? 'Review saved' : run.resumed_by ? `Superseded by ${run.resumed_by}` : !eligible ? 'Wait for the worker to finish' : run.review_in_progress ? `${duration(run.review_elapsed_s)} · Timer running` : 'Start review to begin timing');
+      showNote(Boolean($('review-note').value));
+    } else showNote(noteShown());
+    set('review-controls-state', hint);
     let feedback = state.reviewFeedback?.slug === run.slug ? state.reviewFeedback : null;
     if (settled && feedback?.error) {
       // "Not confirmed" is out of date: either this decision was saved, or another one stands.
       // An empty note leaves a note recorded earlier in place.
-      const saved = run.verdict === feedback.action && (!feedback.note || run.note === feedback.note);
+      const saved = run.verdict === feedback.action && (!feedback.note || sameNote(run.note, feedback.note));
       feedback = saved ? null : {message: 'This run already has a verdict.', error: true};
-    }
+    } else if (feedback?.error && feedback.action === 'start' && run.review_in_progress) feedback = null;
+    if (unsaved) feedback = {message: 'This run already has a verdict. Your note was not saved.', error: true};
     set('review-feedback', feedback?.message);
     $('review-feedback').classList.toggle('review-error', Boolean(feedback?.error));
   }
   $('review-note').addEventListener('input', () => {
     if (state.selected) keepNoteDraft(state.selected, $('review-note').value);
+  });
+  $('note-toggle').addEventListener('click', () => {
+    showNote(!noteShown());
+    if (noteShown()) focusQuietly($('review-note'));
   });
   async function performReview(action) {
     if (state.reviewBusy || state.taskTypeBusy || !state.detail || state.detail.slug !== state.selected) return;
@@ -400,6 +490,9 @@
     const token = state.snapshot?.csrf_token;
     if (!token) return;
     const note = noteDraft(slug);
+    const pressed = $(action + '-review');
+    const held = document.activeElement === pressed; // disabling it drops the focus
+    let saved = false;
     state.reviewBusy = true;
     const revision = ++state.detailRevision;
     state.reviewFeedback = {slug, message: 'Saving…', error: false};
@@ -413,7 +506,7 @@
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not save the review.');
-      if (action !== 'start') keepNoteDraft(slug, '');
+      saved = true;
       state.reviewFeedback = {slug, message: action === 'start' ? 'Review started. The timer is running.' : `${action === 'accept' ? 'Accepted' : 'Rejected'}. Decision and review time saved.`, error: false};
       if (state.selected === slug && state.detailRevision === revision) { state.detail = payload.run; renderDetail(payload.run); }
     } catch (error) {
@@ -422,12 +515,63 @@
     } finally {
       state.reviewBusy = false;
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }
+      // Never to Accept: after Start Review a second Enter must decide nothing.
+      if (held && state.selected === slug && [document.body, pressed].includes(document.activeElement)) {
+        if (saved) focusAfterReview();
+        else focusQuietly(pressed);
+      }
       refresh();
     }
   }
   $('start-review').addEventListener('click', () => performReview('start'));
   $('accept-review').addEventListener('click', () => performReview('accept'));
   $('reject-review').addEventListener('click', () => performReview('reject'));
+  // An opened run starts at its title once it is rendered. Opened for review, it also gets the
+  // keyboard on Start Review or on a running timer. Never on Accept, where Enter would decide.
+  function showOpened() {
+    const run = state.detail;
+    if (!run || state.opening?.slug !== run.slug) return;
+    const {focus} = state.opening;
+    state.opening = null;
+    $('run-task').scrollIntoView({block: 'start'});
+    if (focus) focusQuietly($(run.review_in_progress ? 'review-timer' : 'start-review'));
+  }
+  // It never starts the timer.
+  function openRun(slug, focus) {
+    tab('activity');
+    selectRun(slug, {slug, focus});
+    showOpened();
+  }
+  $('next-review').addEventListener('click', () => {
+    const next = nextRun(state.detail);
+    if (next) openRun(next.run.slug, true);
+  });
+  setInterval(() => {
+    if (state.detail?.review_in_progress && !state.stale) renderElapsed(state.detail);
+  }, 1000);
+  // The following row must not cover the control that has the focus.
+  document.addEventListener('focusin', event => {
+    const box = $('review-panel');
+    if (!event.target.matches(':focus-visible') || box.contains(event.target) || !box.classList.contains('review-following')) return;
+    requestAnimationFrame(() => {
+      if (getComputedStyle(box).position !== 'sticky') return;
+      const target = event.target.getBoundingClientRect(), cover = box.getBoundingClientRect();
+      if (target.top < cover.bottom && target.bottom > cover.top && target.left < cover.right && target.right > cover.left) {
+        scrollBy(0, target.top - cover.bottom - 12);
+      }
+    });
+  });
+  // Notifications cover all repositories, so a clicked run can be outside the chosen one.
+  function openNotified(slug) {
+    const listed = snapshot => snapshot.runs.some(run => run.slug === slug);
+    if (!listed(state.snapshot) && listed(state.allSnapshot)) {
+      $('repository').value = '';
+      repositoryChosen();
+    }
+    // Still unlisted: the run was removed, or a save under way refused the change of repository.
+    if (listed(state.snapshot)) openRun(slug, false);
+  }
+  const attention = window.DirtyworkAttention.connect({document, window, stored, remember, storageKey, open: openNotified, check: () => refresh()});
   function renderRepositoryScope() {
     const select = $('repository');
     const value = state.repository === null ? '' : 'repo:' + state.repository;
@@ -444,7 +588,7 @@
       const key = 'repo:' + group.repo;
       let option = [...select.children].find(option => option.value === key);
       if (!option) { option = element('option'); option.value = key; }
-      const text = `${group.repo || 'Repository not recorded'} · ${number(group.summary.total)} ${group.summary.total === 1 ? 'run' : 'runs'}`;
+      const text = `${group.repo || presentation.repositoryName()} · ${presentation.counted(group.summary.total, 'run', 'runs')}`;
       if (option.textContent !== text) option.textContent = text;
       if (previous.nextSibling !== option) select.insertBefore(option, previous.nextSibling);
       previous = option;
@@ -457,13 +601,31 @@
     const scope = all ? 'All repositories' : 'This repository';
     const context = all ? 'All repositories' : `Repository: ${state.repository || 'Not recorded'}`;
     const total = state.snapshot.summary.total;
-    const description = `${state.repositoryNotice || ''}${context} · ${number(total)} recorded ${total === 1 ? 'run' : 'runs'}`;
+    const description = `${state.repositoryNotice || ''}${context} · ${presentation.counted(total, 'recorded run', 'recorded runs')}`;
     set('repository-context', description);
     set('token-scope', `Lifetime · ${scope.toLowerCase()} · including demos`);
     set('outcomes-scope', `${scope} · all runs, including demos`);
     set('funnel-scope', `${scope} · including demos`);
     set('models-scope', `${scope} · including demos`);
     set('fit-scope', `Real work only · ${scope.toLowerCase()}`);
+  }
+  // Only after a refresh that succeeded does the page know what is running.
+  function renderTopLine() {
+    const {runs, summary} = state.snapshot;
+    $('next-line').hidden = state.stale || !runs.length;
+    const unconfirmed = runs.filter(run => run.activity_state === 'unconfirmed').length;
+    set('next-text', presentation.topLine(summary, unconfirmed, state.repository));
+    $('review-newest').hidden = !summary.awaiting_review;
+  }
+  // The run's panel, or what stands in for it while the run is on the way.
+  function showPanel(ready) {
+    $('run-panel').hidden = !ready;
+    $('run-loading').hidden = ready || !state.selected;
+    if (ready) return;
+    state.detail = null;
+    for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
+    renderWoprRun(null);
+    set('run-task', 'Loading selected run…');
   }
   function applyRepositoryScope() {
     if (!state.allSnapshot) return;
@@ -479,30 +641,23 @@
     if (!snapshot.runs.some(run => run.slug === state.selected)) {
       state.selected = snapshot.runs.find(run => run.activity_state === 'running')?.slug || snapshot.runs[0]?.slug || null;
       state.detail = null;
+      state.opening = null;
       state.detailRevision++;
       remember('run', state.selected || '');
     }
     const hasDetail = state.detail?.slug === state.selected && Boolean(state.selected) &&
       (state.repository === null || (state.detail.repo || '') === state.repository);
-    $('run-panel').hidden = !hasDetail;
-    $('run-loading').hidden = !state.selected || hasDetail;
+    showPanel(hasDetail);
     $('empty').hidden = snapshot.runs.length > 0;
-    if (!hasDetail) {
-      state.detail = null;
-      for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
-      renderWoprRun(null);
-      for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', state.selected ? 'Loading selected run' : 'No run selected'], ['verdict-note', 'No verdict recorded']]) set(id, text);
-      setTone('verdict', false);
-      set('run-task', 'Loading selected run…');
-    }
     renderRepositoryScope();
     renderList();
     renderOutcomes();
+    renderTopLine();
     const summary = snapshot.summary;
     const connection = `Live · ${number(summary.active)} active · ${summary.reviewing ? number(summary.reviewing) + ' in review · ' : ''}${number(summary.total)} recorded`;
-    set('connection', connection);
+    if (!state.stale) set('connection', connection);
   }
-  $('repository').addEventListener('change', () => {
+  function repositoryChosen() {
     if (state.reviewBusy || state.taskTypeBusy) {
       $('repository').value = state.repository === null ? '' : 'repo:' + state.repository;
       return;
@@ -515,21 +670,24 @@
     remember('repository', value);
     applyRepositoryScope();
     loadDetail();
+  }
+  $('repository').addEventListener('change', repositoryChosen);
+  // The repository decides which runs; the filter and the search do not.
+  $('review-newest').addEventListener('click', () => {
+    const [newest] = presentation.filterRuns(state.snapshot.runs, {scope: 'review'});
+    if (newest) openRun(newest.slug, true);
   });
-  function selectRun(slug) {
+  // A pending open belongs to one selection, so each call replaces it.
+  function selectRun(slug, opening = null) {
+    state.opening = opening;
     if (state.selected === slug) return;
     state.selected = slug;
     state.detail = null;
     state.detailRevision++;
-    for (const id of ['start-review', 'accept-review', 'reject-review', 'review-note', 'task-type']) $(id).disabled = true;
+    $('review-panel').classList.remove('review-following');
     remember('run', slug);
     renderList();
-    $('run-panel').hidden = true;
-    $('run-loading').hidden = false;
-    renderWoprRun(null);
-    for (const [id, text] of [['worker-time', '—'], ['turns', '— / —'], ['verdict', '—'], ['worker-time-note', 'Loading selected run'], ['verdict-note', 'No verdict recorded']]) set(id, text);
-    setTone('verdict', false);
-    set('run-task', 'Loading selected run…');
+    showPanel(false);
     loadDetail();
   }
   function renderList() {
@@ -540,29 +698,26 @@
       set('filter-count-' + scope, number(counts[scope]));
       $('filter-' + scope).setAttribute('aria-pressed', String(scope === state.runScope));
     }
-    set('run-count', `${number(runs.length)}${state.query ? ' matches' : ' runs'}`);
+    set('run-count', presentation.counted(runs.length, ...(state.query ? ['match', 'matches'] : ['run', 'runs'])));
+    renderNextButton();
     const jump = $('run-jump');
     const jumpScope = JSON.stringify([state.repository, state.runScope, state.query]);
     const choiceBeforePoll = jump.value;
     const jumpKeys = new Set(['', ...runs.map(run => run.slug)]);
-    for (const option of [...jump.children]) if (!jumpKeys.has(option.value)) option.remove();
-    let previousOption = [...jump.children].find(option => option.value === '');
-    if (!previousOption) {
-      previousOption = element('option'); previousOption.value = '';
-      jump.insertBefore(previousOption, jump.firstChild);
-    }
+    const days = byDay(runs);
+    const option = value => { const node = element('option'); node.value = value; return node; };
+    const [prompt, ...groups] = keyedChildren(jump, ['', ...days.map(([day]) => 'day:' + day)],
+      index => index ? element('optgroup') : option(''));
     // The page ships this entry as "Loading runs…".
-    const prompt = 'Select a run…';
-    if (previousOption.textContent !== prompt) previousOption.textContent = prompt;
-    for (const run of runs) {
-      let option = [...jump.children].find(option => option.value === run.slug);
-      if (!option) { option = element('option'); option.value = run.slug; }
-      const title = `${presentation.taskTitle(run.task, run.slug)} · ${label(run)} · ${run.slug}`;
-      if (option.textContent !== title) option.textContent = title;
-      const next = previousOption.nextSibling;
-      if (next !== option) jump.insertBefore(option, next);
-      previousOption = option;
-    }
+    put(prompt, 'Select a run…');
+    days.forEach(([day, dayRuns], group) => {
+      groups[group].label = day;
+      keyedChildren(groups[group], dayRuns.map(run => run.slug), index => option(dayRuns[index].slug))
+        .forEach((node, index) => {
+          const run = dayRuns[index];
+          put(node, `${presentation.listWhen(run.started)} · ${presentation.taskTitle(run.task, run.slug)} · ${statusWords(run)} · ${run.slug}`);
+        });
+    });
     const selectedInScope = runs.some(run => run.slug === state.selected);
     if (jump.dataset.scope !== jumpScope || jump.dataset.selected !== state.selected || !jumpKeys.has(choiceBeforePoll)) {
       jump.value = selectedInScope ? state.selected : '';
@@ -570,40 +725,52 @@
     jump.dataset.scope = jumpScope;
     jump.dataset.selected = state.selected;
     jump.disabled = !runs.length;
-    const list = $('run-list');
-    const desired = runs.slice(0, state.limit);
-    if (state.selected && !desired.some(run => run.slug === state.selected)) {
-      const selected = runs.find(run => run.slug === state.selected);
-      if (selected) desired.unshift(selected);
-    }
-    const keep = new Set(desired.map(run => run.slug));
-    for (const child of [...list.children]) if (!keep.has(child.dataset.slug)) child.remove();
-    let previous = null;
-    for (const run of desired) {
-      let button = [...list.children].find(child => child.dataset.slug === run.slug);
-      if (!button) {
-        button = element('button', 'run-choice');
-        button.type = 'button';
-        button.dataset.slug = run.slug;
-        button.append(element('span', 'run-choice-title'), element('span', 'run-choice-meta'), element('span', 'run-choice-model'), element('span', 'run-choice-slug'), element('span', 'run-choice-context'));
-        button.addEventListener('click', () => selectRun(run.slug));
-      }
-      button.setAttribute('aria-pressed', String(run.slug === state.selected));
-      button.children[0].textContent = presentation.taskTitle(run.task, run.slug);
-      button.children[1].textContent = `${label(run)} · ${duration(run.duration_s)}`;
-      button.children[2].textContent = run.model || 'Unknown model';
-      button.children[3].textContent = run.slug;
-      button.children[4].textContent = `${run.repo ? run.repo.split(/[\\/]/).filter(Boolean).pop() : 'Repository not recorded'} · ${run.branch || 'Branch not recorded'}`;
-      button.children[4].title = [run.repo, run.worktree, run.branch].filter(Boolean).join('\n');
-      const next = previous ? previous.nextSibling : list.firstChild;
-      if (next !== button) list.insertBefore(button, next);
-      previous = button;
-    }
-    $('more-runs').hidden = runs.length <= state.limit;
+    // All of today and yesterday is listed, and a selected run further down in its place.
+    const recent = new Set(days.filter(([day]) => day === 'Today' || day === 'Yesterday').flatMap(([, dayRuns]) => dayRuns));
+    const listed = new Set(runs.filter((run, index) => index < state.limit || recent.has(run)));
+    const shown = byDay(runs.filter(run => listed.has(run) || run.slug === state.selected));
+    const rows = shown.flatMap(([day, dayRuns]) => [day, ...dayRuns]);
+    keyedChildren($('run-list'), rows.map(row => typeof row === 'string' ? 'day:' + row : row.slug),
+      index => typeof rows[index] === 'string' ? dayHeading(rows[index]) : runRow(rows[index].slug))
+      .forEach((node, index) => { if (typeof rows[index] !== 'string') fillRow(node, rows[index]); });
+    $('more-runs').dataset.listed = listed.size;
+    $('more-runs').hidden = rows.length - shown.length >= runs.length;
     $('no-matches').hidden = runs.length > 0 && selectedInScope;
     set('no-matches', runs.length ? 'Choose a run from this filter. Your current selection is unchanged.'
       : state.query ? 'No runs match this search in the selected filter.' : state.runScope === 'active'
       ? 'No active workers right now.' : state.runScope === 'review' ? 'No runs are waiting for review.' : 'No saved runs yet.');
+  }
+  // Days in the order of the runs: [[heading, runs], …].
+  function byDay(runs) {
+    const now = new Date(), days = new Map();
+    for (const run of runs) {
+      const day = presentation.dayGroup(run.started, now);
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(run);
+    }
+    return [...days];
+  }
+  function dayHeading(day) {
+    const heading = element('h4', 'day-heading', day);
+    heading.setAttribute('aria-level', '3');
+    return heading;
+  }
+  function runRow(slug) {
+    const button = element('button', 'run-choice');
+    button.type = 'button';
+    button.dataset.slug = slug;
+    button.append(...['title', 'meta', 'state', 'model'].map(part => element('span', 'run-choice-' + part)));
+    button.addEventListener('click', () => selectRun(slug));
+    return button;
+  }
+  function fillRow(button, run) {
+    button.setAttribute('aria-pressed', String(run.slug === state.selected));
+    const [title, meta, status, model] = button.children;
+    put(title, presentation.taskTitle(run.task, run.slug));
+    put(meta, `${presentation.listWhen(run.started)} · ${duration(run.duration_s)}`);
+    chips(status, run);
+    put(model, `${run.model || 'Unknown model'} · ${presentation.repositoryName(run.repo)}`);
+    button.title = [run.slug, run.repo, run.worktree, run.branch].filter(Boolean).join('\n');
   }
   for (const scope of ['all', 'active', 'review']) $('filter-' + scope).addEventListener('click', () => {
     state.runScope = scope; state.limit = 8;
@@ -616,7 +783,7 @@
     state.limit = 8;
     if (state.snapshot) renderList();
   });
-  $('more-runs').addEventListener('click', () => { state.limit += 20; renderList(); });
+  $('more-runs').addEventListener('click', () => { state.limit = Number($('more-runs').dataset.listed) + 20; renderList(); });
   const timelineLanes = [['lifecycle', 'Run'], ['model', 'Model'], ['tools', 'Tools'], ['harness', 'Harness'], ['verify', 'Verify']];
   const timelineNodes = new Map();
   let timelineSlug = null;
@@ -817,48 +984,57 @@
         const row = element('details', 'file-diff');
         row.dataset.path = file.path;
         row.open = data.files.length === 1 || expanded.has(file.path);
+        row.addEventListener('toggle', renderOpenAll);
         const heading = element('summary');
         heading.append(element('span', 'diff-filename', file.path), element('span', 'diff-type', file.change_type),
           element('span', 'diff-count-add', `+${file.additions}`), element('span', 'diff-count-remove', `−${file.deletions}`));
         row.append(heading, diffCode(file)); return row;
       }));
       output.dataset.signature = signature;
+      renderOpenAll();
     } catch (_) {
       if (state.selected === slug && state.detailRevision === revision) set('files-status', 'Could not load changes. Retrying on the next refresh.');
     }
   }
+  function renderOpenAll() {
+    const rows = [...$('files-output').children];
+    $('open-all').hidden = rows.length < 2;
+    $('open-all').disabled = rows.every(row => row.open);
+  }
+  $('open-all').addEventListener('click', () => {
+    const rows = [...$('files-output').children];
+    for (const row of rows) row.open = true;
+    renderOpenAll();
+    focusQuietly(rows[0].querySelector('summary'));
+  });
   $('files-details').addEventListener('toggle', () => {
     if ($('files-details').open && state.selected) loadChanges(state.selected);
   });
 
   function renderDetail(run) {
-    $('run-panel').hidden = false;
-    $('run-loading').hidden = true;
+    showPanel(true);
     renderWoprRun(run);
     renderTaskType(run);
     renderReviewControls(run);
     renderTimeline(run);
     set('worker-time', duration(run.duration_s));
-    set('worker-time-note', run.activity_state === 'running' ? 'Elapsed · live process detected' : run.duration_s == null ? 'Duration unavailable' : 'Recorded worker duration');
     set('turns', `${number(run.turns)} / ${number(run.tool_calls)}`);
-    set('verdict', {accept: 'Accepted', reject: 'Rejected', cleanup: 'Cleanup'}[run.verdict] || (run.resumed_by ? 'Superseded' : run.review_in_progress ? 'Reviewing' : 'Pending'));
-    set('verdict-note', run.review_in_progress ? `${duration(run.review_elapsed_s)} review in progress` : run.review_seconds != null ? `${duration(run.review_seconds)} recorded review time` : run.verdict ? 'Review time not recorded' : run.activity_state === 'running' ? 'Worker is still running' : 'No verdict recorded');
-    set('review-time', duration(run.review_in_progress ? run.review_elapsed_s : run.review_seconds));
-    set('review-time-state', run.review_in_progress ? 'Timer running' : run.review_seconds != null ? 'Recorded duration' : 'Not tracked');
+    // A label that only says what is still to do is no verdict.
+    const review = run.verdict || run.resumed_by || run.review_in_progress ? presentation.reviewState(run) : null;
+    set('verdict', review?.text ?? 'None yet');
+    // While the timer runs, renderElapsed writes this line.
+    if (!run.review_in_progress) set('verdict-note', run.review_seconds != null ? `Review time ${duration(run.review_seconds)}` : run.verdict ? 'Review time not recorded' : '');
     set('run-slug', run.slug);
     const title = presentation.taskTitle(run.task, 'Task not recorded');
     set('run-task', title);
+    set('run-started', presentation.startedLine(run.started));
     set('run-model', [run.model || 'Unknown model', run.provider, run.sandbox && `${run.sandbox} sandbox`].filter(Boolean).join(' · '));
     set('run-repository', run.repo || 'Not recorded');
     set('run-worktree', run.worktree || 'Not recorded');
     set('run-branch', run.branch || 'Not recorded');
-    set('run-status', label(run));
+    chips($('run-status'), run);
     setTone('verdict', run.verdict === 'reject');
     setTone('verification', run.verify?.passed === false);
-    // While the run is going, a failed check round is not yet its final check.
-    setTone('run-status', run.verdict === 'reject' ||
-      (!run.verdict && run.status !== 'running' && run.verify?.passed === false));
-    $('run-status').classList.toggle('warning', run.verdict === 'reject' || ['inactive', 'unconfirmed', 'unknown'].includes(run.activity_state) || !['running', 'completed'].includes(run.status));
     const verification = run.verify?.passed === true ? 'Passed' : run.verify?.passed === false ? 'Failed' : 'Not recorded';
     set('verification', verification);
     set('tokens', `${number(run.usage?.prompt_tokens)} / ${number(run.usage?.completion_tokens)}`);
@@ -875,6 +1051,7 @@
       $('files-output').replaceChildren();
       $('files-output').dataset.slug = run.slug;
       $('files-output').dataset.signature = '';
+      renderOpenAll();
       $('files-details').open = Boolean(run.review_eligible || run.activity_state === 'running' || run.files_changed?.length);
       $('verify-details').open = Boolean(run.verify && run.review_eligible);
       set('files-status', 'Expand to load file changes.');
@@ -907,6 +1084,7 @@
       $('activity-log').dataset.signature = signature;
       if (focusedKey) [...$('activity-log').querySelectorAll('details')].find(node => node.dataset.key === focusedKey)?.querySelector('summary').focus({preventScroll: true});
     }
+    showOpened();
   }
   function renderOffloading() {
     const data = state.snapshot.offloading || {groups: [], reviewed: 0, review_samples: 0, excluded_demos: 0, unclassified: 0};
@@ -962,7 +1140,8 @@
         name.addEventListener('click', () => selectGroup(group));
         type.append(element('span', 'fit-key', index + 1), name);
       } else type.append(element('span', '', group.label));
-      type.append(element('small', '', `${number(group.total)} ${group.total === 1 ? 'run' : 'runs'} · ${number(group.distinct_tasks)} unique task ${group.distinct_tasks === 1 ? 'description' : 'descriptions'}`));
+      type.append(element('small', '', [presentation.counted(group.total, 'run', 'runs'),
+        presentation.counted(group.distinct_tasks, 'unique task description', 'unique task descriptions')].join(' · ')));
       const rate = element('td');
       const knownRate = Number.isFinite(group.acceptance_rate) && group.acceptance_rate >= 0 && group.acceptance_rate <= 1;
       rate.append(element('span', 'fit-value', knownRate ? `${Math.round(group.acceptance_rate * 100)}%` : 'No verdicts'),
@@ -988,7 +1167,7 @@
         coverage.title = 'No timed reviews recorded';
       }
       evidence.append(coverage,
-        element('small', '', `${number(group.distinct_reviewed_tasks)} unique reviewed task ${group.distinct_reviewed_tasks === 1 ? 'description' : 'descriptions'} · ${number(group.distinct_timed_tasks)} timed`));
+        element('small', '', `${presentation.counted(group.distinct_reviewed_tasks, 'unique reviewed task description', 'unique reviewed task descriptions')} · ${number(group.distinct_timed_tasks)} timed`));
       row.append(type, rate, review, evidence); return row;
     }));
     if (!groups.length) {
@@ -1023,7 +1202,7 @@
       row.append(element('span', '', name), track, element('strong', '', number(value)));
       return row;
     });
-    set('outcome-note', `${number(summary.awaiting_review)} ended runs without a verdict · ${number(summary.cleanup)} cleanup verdicts · ${number(summary.rejected)} rejected. Reviewed runs can include failed worker runs.`);
+    set('outcome-note', presentation.outcomeNote(summary));
     replaceRows('models', state.snapshot.models, model => {
       const row = element('tr');
       row.append(element('td', '', model.model));
@@ -1053,11 +1232,13 @@
     }
   }
   async function refresh() {
-    if (state.busy || document.hidden) return;
+    if (state.busy || !attention.due()) return;
     state.busy = true;
     try {
       const snapshot = await api('/api/runs');
       state.allSnapshot = snapshot;
+      state.stale = false;
+      $('live-line').hidden = false;
       $('error').hidden = true;
       const indicator = $('connection-dot');
       indicator.classList.remove('offline');
@@ -1067,16 +1248,23 @@
       $('connection').title = `Refreshes every 3 seconds · Last synced ${new Date(snapshot.updated_at).toLocaleTimeString()}`;
       set('source', snapshot.runs_dir);
       applyRepositoryScope();
+      attention.observe(snapshot.runs);
       $('data-warnings').hidden = !snapshot.warnings.length;
       set('warning-summary', `All repositories · ${number(snapshot.warnings.length)} run data notices`);
       replaceRows('warnings-list', snapshot.warnings, warning => element('li', '', warning));
-      await loadDetail();
+      // A hidden page needs the list only; the selected run is read when it is seen again.
+      if (!document.hidden) await loadDetail();
     } catch (error) {
       clearTimeout(syncIndicatorTimer);
+      state.stale = true;
+      $('next-line').hidden = true;
+      attention.lost();
+      // Without contact only the notice shows; after an error answer the page was reached.
+      $('live-line').hidden = Boolean(error.lost);
       $('connection-dot').classList.remove('syncing');
       $('connection-dot').classList.add('offline');
-      set('connection', 'Disconnected · last available data shown');
-      $('connection').title = 'Connection unavailable · retrying automatically every 3 seconds';
+      set('connection', 'The dashboard answered with an error · last available data shown');
+      $('connection').title = 'Retrying automatically every 3 seconds';
       showError(error, 'Retrying automatically.');
     } finally { state.busy = false; }
   }

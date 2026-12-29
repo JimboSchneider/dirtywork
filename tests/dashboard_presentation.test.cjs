@@ -45,10 +45,10 @@ const runs = [
     status: 'running', activity_state: 'unconfirmed', review_eligible: false, verdict: null},
   {slug: 'pending', task: 'Update docs', model: 'Qwen', repo: '/repo/one',
     status: 'completed', activity_state: 'ended', review_eligible: true, verdict: null,
-    task_type: {label: 'Documentation'}},
+    needs_review: true, task_type: {label: 'Documentation'}},
   {slug: 'reviewing', task: 'Exercise browser', model: 'Other', repo: '/repo/two',
     status: 'verify_failed', activity_state: 'ended', review_eligible: true,
-    review_in_progress: true, verdict: null},
+    review_in_progress: true, verdict: null, needs_review: true},
   {slug: 'accepted', task: 'Accepted task', model: 'Qwen', repo: '/repo/one',
     status: 'completed', activity_state: 'ended', review_eligible: true, verdict: 'accept'},
   {slug: 'superseded', task: 'An older task', model: 'Other', repo: '/repo/two',
@@ -105,6 +105,21 @@ test('the same helpers are available in the browser namespace', () => {
   assert.equal(context.window.DirtyworkPresentation.taskTitle('Task: Browser title'), 'Browser title');
   assert.equal(context.window.DirtyworkPresentation.filterRuns(runs, {scope: 'active'})[0], runs[0]);
   assert.deepEqual({...context.window.DirtyworkPresentation.runCounts(runs)}, {all: 7, active: 1, review: 2});
+});
+
+test('what waits for review is what the server says, not what the page could guess', () => {
+  const {filterRuns, runCounts} = presentation();
+  const demo = {slug: 'demo', status: 'completed', review_eligible: true, verdict: null, needs_review: false};
+  assert.deepEqual(filterRuns([demo], {scope: 'review'}), []);
+  assert.equal(runCounts([demo]).review, 0);
+});
+
+test('the Outcomes line keeps waiting runs, demos and verdicts apart', () => {
+  const {outcomeNote} = presentation();
+  const note = (awaiting_review, demos_without_verdict, cleanup, rejected) =>
+    outcomeNote({awaiting_review, demos_without_verdict, cleanup, rejected});
+  assert.equal(note(1, 1, 1, 1), '1 run waiting for review · 1 benchmark or demo without a verdict (not counted as waiting) · 1 cleanup verdict · 1 rejected. Reviewed runs can include failed worker runs.');
+  assert.equal(note(0, 1200, 2, 0), `0 runs waiting for review · ${(1200).toLocaleString()} benchmarks and demos without a verdict (not counted as waiting) · 2 cleanup verdicts · 0 rejected. Reviewed runs can include failed worker runs.`);
 });
 
 test('sentences joins messages with one full stop each and leaves no gap', () => {

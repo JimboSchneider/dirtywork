@@ -61,11 +61,42 @@ choices. Runs without a recorded repository have their own selectable group.
 The selected run shows its recorded repository, worktree and branch explicitly;
 missing values show **Not recorded**.
 
-**Run activity** lets you find and select runs by task, slug, model, repository,
-worktree or branch.
-The Active, Needs review and All filters and search narrow only the run list
-within the repository scope; they do not change Outcomes or token totals.
-It shows worker duration, observed turns and tool results, the latest 60 transcript
+**Run activity** opens with one line: how many runs are working, how many may
+still be working, and how many wait for review in the chosen repository.
+**Review the newest** opens the newest run that waits. The line is hidden while
+the dashboard cannot be reached.
+
+The run list is grouped by day, in your computer's time zone. It lists every run
+of today and yesterday, and at least eight; **Show more runs** adds twenty. Each
+run shows when it started, its worker time, its review label and how it ended.
+Search finds a run by task, slug, model, repository, worktree, branch, task type,
+date or any of those status words. The Active, Needs review and All filters and
+search narrow only the run list within the repository scope; they do not change
+Outcomes or token totals.
+
+A finished worker is not an accepted result, so the two are said apart:
+
+| Label | Meaning |
+|---|---|
+| Needs review | ended, no verdict, and nothing else below applies |
+| In review | the review timer was started, no verdict yet |
+| Accepted, Rejected, Cleanup | the recorded verdict |
+| Superseded | a later run continued this one |
+| Benchmark or demo | no verdict, and not counted as waiting |
+
+The ending beside it is the recorded status in words, such as **Worker finished**,
+**Check failed**, **Stopped at the turn limit** or **Changes could not be
+exported**. A run that stored no reason reads **Ending not recorded**. Hover over
+the words to see the stored value.
+
+Benchmarks and demos do not wait for review: a run whose task type is **Demos &
+benchmarks** is left out of the top line, the Needs review filter and the
+next-run button, and Outcomes counts it by itself. You can still give it a
+verdict. Choosing another **Task type** puts it on the list, and choosing Demos &
+benchmarks takes a run off it. A trial run in a temporary folder is not
+recognised by itself; set its type, or give it a verdict.
+
+The selected run shows its start, worker duration, observed turns and tool results, the latest 60 transcript
 events, recorded verification, final token totals, changed files and the review
 verdict. New records and appended events appear on the next three-second refresh
 while the page is visible. Events are flushed at turn boundaries, so this is not
@@ -138,8 +169,8 @@ held to the same rule. A run that already has a verdict is refused, whatever the
 new verdict is. A malformed or future timer must be corrected with an explicit
 duration.
 
-The selected run's **Review time** field counts upward while review is in progress;
-the review timeline includes its start marker and the header counts reviewing runs.
+The time under the selected run's **Review verdict** counts upward while review is
+in progress; the review timeline includes its start marker and the header counts reviewing runs.
 Once an accept/reject verdict is saved, its duration contributes to the review-time
 median. Old untimed reviews remain unknown: worker completion to verdict includes
 queueing time and is a separate measurement.
@@ -147,19 +178,27 @@ queueing time and is a separate measurement.
 You can also review entirely in the dashboard. Select a finished, unreviewed run,
 click **Start Review**, inspect its evidence, optionally write a review note, then
 choose **Accept** or **Reject**. The timer stops and the verdict, note and duration
-are saved to that run's `run.json`. Decision buttons stay disabled until review
+are saved to that run's `run.json`. While the timer runs, a small row with the time,
+the two buttons and the note stays at the top of the window, so you can decide from
+anywhere in the diff; in a very low window it stays in its place. **Open all files**
+opens every changed file at once. After a decision, **Next run to review** opens the
+next older run that waits within the current filter and search, then the newest. When
+only runs outside the filter are left, the button says so. It never starts a timer by
+itself. Decision buttons stay disabled until review
 starts (the dashboard always needs its timer); running and
 already-reviewed runs cannot be changed through these controls.
 Repeated requests for the same decision preserve the saved result. A different
 decision cannot overwrite it through the dashboard. Neither button merges changes,
-executes tests, cleans up worktrees or deletes files. Draft notes survive polling
-and run switches during the current page visit; they are saved only with a decision.
+executes tests, cleans up worktrees or deletes files. Draft notes survive polling,
+run switches and a reload of the page in the same tab; they are saved only with a
+decision. If the run got its verdict elsewhere, the page says that your note was not
+saved and keeps it in sight, so that you can copy it.
 The shipped orchestrator skill includes the timer workflow; refresh installed
 copies with `dirtywork init` after installing this version. Older tools can still
 use measured elapsed seconds with the existing `--review-seconds` flag; with the
 timer not started, a verdict needs that flag.
 
-**Tokens offloaded** is the sum of recorded worker input and output tokens across
+**Tokens offloaded**, at the top of Outcomes, is the sum of recorded worker input and output tokens across
 runs in the repository scope with both usage values available, including rejected
 runs. The accepted-work subtotal uses only `accept` verdicts, and coverage shows
 how many records contribute.
@@ -181,8 +220,36 @@ tools. It listens only on IPv4 loopback, rejects foreign browser origins, and
 requires a per-server request token for review actions. Keep it local; it is not an authenticated remote
 service.
 
-A record still marked `running` whose host process has stopped is shown as
-inactive. Without PID evidence it is unconfirmed. A live PID is a best-effort
+#### Knowing that a run has ended
+
+While a run is working, the browser tab reads "1 running · dirtywork". When a run
+ends while you are in another tab or program, the tab reads "Ended:" and the task
+until you come back.
+
+Switch on **Notify me when a run finishes** to get a browser notification as well.
+The switch is off at first and is kept in your browser. The browser asks for
+permission when you switch it on. Each run is announced once, with its task title and
+**Ready for review** or how it ended, and only while the dashboard is not in front of
+you. A click opens the run. The tab title and the notifications cover all repositories.
+
+Use **Send a test notification** to see whether they arrive. If nothing appears, check
+your computer's notification settings for the browser and any Focus mode: the page
+cannot see either.
+
+Known limits:
+
+- Nothing is announced while the page is closed or `dirtywork dashboard` is not
+  running.
+- While the page is hidden it looks for news about every 30 seconds, and only if a run
+  was working when it was hidden. A browser can slow this to once a minute.
+- A run that starts and ends between two looks is not announced.
+- An ending is announced only after it has stayed the same for about five seconds,
+  because the last clean-up can still change it.
+- A run that may still be working (see below) is never announced.
+- Two open dashboard tabs both announce; the browser shows one notification per run.
+
+A record still marked `running` whose host process has stopped reads **Interrupted**.
+Without PID evidence it reads **Running, not confirmed**. A live PID is a best-effort
 signal (operating systems can reuse process IDs). Missing or corrupt evidence is
 reported under data notices; other runs remain available. Terminal transcript
 evidence takes precedence over a stale `running` label in metadata.
@@ -1039,4 +1106,4 @@ Live patches are limited to 1 MiB, with bounded capture time and explicit unavai
 
 Once a Docker run ends, its saved `diff.patch` is authoritative. If no saved patch exists, the viewer can show the last successful live snapshot, clearly labeled as such. Host-mode runs (`--sandbox none`) publish live snapshots too, but do not export a final saved patch. Missing artifacts show an explicit unavailable message.
 
-Review history appears separately from the worker timeline so delayed reviews do not compress worker events; selecting a review shows its recorded time. Superseded runs no longer count as open or awaiting review.
+Review history appears separately from the worker timeline so delayed reviews do not compress worker events; selecting a review shows its recorded time. Superseded runs, benchmarks and demos do not count as waiting for review.

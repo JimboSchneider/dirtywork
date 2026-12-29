@@ -15,7 +15,7 @@ from statistics import median
 from . import rundir
 from .osfs import open_nofollow
 from .review import VERDICTS, start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
-from .task_types import TASK_TYPE_OPTIONS, classify_task, offloading_summary
+from .task_types import TASK_TYPE_OPTIONS, classify_task, is_demo, offloading_summary
 
 MAX_LINE = 1024 * 1024
 MAX_LIVE_RECORD = 4 * 1024 * 1024
@@ -295,6 +295,16 @@ def _timeline(transcript, metadata, started, ended, now, activity_state):
             "origin": "run start" if started else "first recorded event" if origin else None}
 
 
+def _unjudged(run):
+    """Open to a verdict and without one; a continued run is not eligible."""
+    return run["review_eligible"] and run["verdict"] is None
+
+
+def needs_review(run):
+    """The one rule for what waits for review: the list, the counts and the page use its answer."""
+    return _unjudged(run) and not is_demo(run["task_type"])
+
+
 class RunStore:
     def __init__(self, runs_dir):
         self.root = Path(runs_dir).expanduser().resolve()
@@ -545,6 +555,7 @@ class RunStore:
                     "activity": transcript["activity"],
                     "timeline": _timeline(transcript, metadata, started, ended, now, activity_state),
                     "warnings": warnings + transcript["warnings"]})
+        run["needs_review"] = needs_review(run)
         return run
 
     def snapshot(self, *, now=None):
@@ -572,8 +583,8 @@ class RunStore:
                     warnings.append(directory.name + ": " + "; ".join(run["warnings"]))
                 runs.append({**{k: v for k, v in run.items() if k in (
                     "slug", "status", "activity_state", "model", "repo", "worktree", "branch", "started", "ended",
-                    "duration_s", "verdict", "review_seconds", "review_in_progress", "review_eligible", "resumed_by", "usage",
-                    "task_type")}, "task": run["task"]})
+                    "duration_s", "verdict", "review_seconds", "review_in_progress", "review_eligible", "needs_review",
+                    "resumed_by", "usage", "task_type")}, "task": run["task"]})
             runs.sort(key=lambda r: (r["started"] or "", r["slug"]), reverse=True)
             present = {r["slug"] for r in runs}
             self._transcripts = {k: v for k, v in self._transcripts.items() if k in present}
@@ -632,7 +643,8 @@ def aggregate(runs):
             "reviewed": len(reviewed), "accepted": accepted,
             "rejected": len(reviewed) - accepted,
             "cleanup": sum(r["verdict"] == "cleanup" for r in runs),
-            "awaiting_review": sum(review_eligible(r["status"], r["activity_state"]) and r["verdict"] is None and not r.get("resumed_by") for r in runs),
+            "awaiting_review": sum(map(needs_review, runs)),
+            "demos_without_verdict": sum(_unjudged(r) and is_demo(r["task_type"]) for r in runs),
             "acceptance_rate": accepted / len(reviewed) if reviewed else None,
             "median_duration_s": median(durations) if durations else None,
             "duration_samples": len(durations),

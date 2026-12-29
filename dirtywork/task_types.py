@@ -96,6 +96,11 @@ def classify_task(task, *, stored_type=None, repo="", slug=""):
     return {"id": category, "label": _LABELS[category], "source": "suggested"}
 
 
+def is_demo(task_type):
+    """"Demos & benchmarks": left out of comparisons, and never waiting for review."""
+    return task_type["id"] == "demo"
+
+
 def _review_time(value):
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
         return None
@@ -131,10 +136,10 @@ def offloading_summary(runs):
         if (not isinstance(task_type, dict) or not isinstance(task_type.get("id"), str)
                 or task_type["id"] not in _LABELS):
             task_type = classify_task(run.get("task"), repo=run.get("repo", ""))
-        category = task_type["id"]
-        if category == "demo":
+        if is_demo(task_type):
             excluded_demos += 1
             continue
+        category = task_type["id"]
         if category not in groups:
             groups[category] = {
                 "id": category, "label": _LABELS[category], "total": 0, "reviewed": 0,

@@ -158,7 +158,8 @@ def test_http_assets_and_api_show_new_runs_without_restart(dashboard_http):
     assert headers["Cache-Control"] == "no-store"
     assert "script-src 'self'" in headers["Content-Security-Policy"]
     for path, mime in (("/app.js", "javascript"), ("/wopr.js", "javascript"),
-                       ("/presentation.js", "javascript"), ("/style.css", "text/css")):
+                       ("/presentation.js", "javascript"), ("/attention.js", "javascript"),
+                       ("/style.css", "text/css")):
         status, headers, body = request(server, path)
         assert status == 200 and mime in headers["Content-Type"] and body
     assert json.loads(request(server, "/api/runs")[2])["runs"] == []
@@ -567,11 +568,13 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute() {}
+  addEventListener() {}
   querySelectorAll() { return this.children.filter(node => node.tag === 'details' && node.open); }
 }
 function browser() {
   const state = {selected: 'alpha', detailRevision: 0};
-  const nodes = {'files-output': new Element('div'), 'files-status': new Element('p'), 'files-details': new Element('details')};
+  const nodes = {'files-output': new Element('div'), 'files-status': new Element('p'), 'files-details': new Element('details'),
+    'open-all': new Element('button')};
   nodes['files-details'].open = true;
   const requests = [];
   const fetch = path => new Promise(resolve => requests.push({path, finish: data => resolve({ok: true, json: async () => data})}));

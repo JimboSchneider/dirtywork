@@ -94,16 +94,16 @@ function detailRenderer() {
     querySelectorAll: () => [], replaceChildren: () => {}};
   const nothing = () => {};
   const context = {$, set: (id, value) => { $(id).textContent = value; },
-    renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing,
+    renderWoprRun: nothing, renderTaskType: nothing, renderReviewControls: nothing, renderOpenAll: nothing, showOpened: nothing, showPanel: nothing,
     renderTimeline: nothing, loadChanges: nothing, duration: String, number: String, words: String,
-    label: () => '', element: (tag, className, content) => new Element(tag, className, content),
-    presentation: {taskTitle: () => 'Task'}, document: {activeElement: null}};
+    chips: () => {}, element: (tag, className, content) => new Element(tag, className, content),
+    presentation: {taskTitle: () => 'Task', startedLine: () => '', reviewState: () => null}, document: {activeElement: null}};
   vm.createContext(context);
   vm.runInContext(source.slice(toneStart, toneEnd) + source.slice(start, end)
     + '\nthis.render = renderDetail;', context);
   const render = overrides => context.render({slug: 'run', status: 'completed', activity_state: 'ended',
     warnings: [], activity: [], ...overrides});
-  const bad = () => ['verdict', 'verification', 'run-status'].filter(id => $(id).dataset.tone === 'bad');
+  const bad = () => ['verdict', 'verification'].filter(id => $(id).dataset.tone === 'bad');
   return {render, bad};
 }
 
@@ -111,8 +111,8 @@ test('only a rejection or a failed check marks a result as bad', () => {
   const ui = detailRenderer();
   const failed = {status: 'verify_failed', verify: {passed: false}};
   for (const [run, expected] of [
-    [{verdict: 'reject', verify: {passed: true}}, ['verdict', 'run-status']],
-    [failed, ['verification', 'run-status']],
+    [{verdict: 'reject', verify: {passed: true}}, ['verdict']],
+    [failed, ['verification']],
     [{...failed, verdict: 'accept'}, ['verification']],
     [{...failed, verdict: 'cleanup'}, ['verification']],
     [{verdict: 'accept', verify: {passed: true}}, []],
