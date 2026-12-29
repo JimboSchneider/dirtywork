@@ -345,8 +345,39 @@ def test_resume_names_a_later_run_on_one_line(tmp_path, monkeypatch, capsys):
     _assert_lines(capsys.readouterr().err, "error: run s1 has no finished export: ")
 
 
+@pytest.mark.parametrize("never_started", [False, True])
+def test_the_stash_refusal_of_a_recorded_run_is_one_line(never_started, tmp_path, monkeypatch, capsys):
+    worktree = _resumable(tmp_path, monkeypatch)
+    runs.stash_dir_for(worktree, WITH_NEWLINE).mkdir()
+    record = {"worktree": str(worktree), "started": "1", "volume": "v"}
+    monkeypatch.setattr("dirtywork.resume._run_json_or_none", lambda run_dir: record)
+    monkeypatch.setattr("dirtywork.resume.worker_never_started", lambda *a: never_started)
+    assert COMMANDS["resume"]("s1") == 2
+    err = capsys.readouterr().err
+    _assert_lines(err, "error: pre-resume stash with earlier content of ")
+    assert ("keep the one from the stash" if never_started else "Run `dirtywork runs export x\\n") in err
+
+
+@pytest.mark.parametrize("command", ["export", "resume"])
+def test_the_refusal_of_a_run_that_never_started_is_one_line(command, tmp_path, monkeypatch, capsys):
+    record = {"volume": WITH_NEWLINE, "resumed_from": WITH_NEWLINE}
+    if command == "export":
+        args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), pristine=False,
+                             worktree=WITH_NEWLINE, export_status=None, **record)
+    else:
+        (_resumable(tmp_path, monkeypatch, **record) / "file.txt").write_text("work")
+    (tmp_path / "runs" / "s1" / "transcript.jsonl").touch()
+    assert (runs.cmd_export(args) if command == "export" else COMMANDS["resume"]("s1")) == 2
+    err = capsys.readouterr().err
+    _assert_lines(err, "error: the worker of run s1 never started; the worktree may hold ")
+    assert "the record of run x\\n" in err
+
+
+@pytest.mark.parametrize("never_started", [False, True])
 @pytest.mark.parametrize("exported", [False, True])
-def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, tmp_path, capsys):
+def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, never_started, tmp_path, capsys):
+    if never_started:
+        (tmp_path / "transcript.jsonl").touch()
     sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
     sandbox.volume, sandbox._slug, sandbox._worktree = "v", "s1", tmp_path / WITH_NEWLINE
     runs.stash_dir_for(sandbox._worktree, "s1").mkdir()
@@ -367,10 +398,36 @@ def _own_volume(tmp_path, monkeypatch):
     monkeypatch.setattr(runs.docker_cli, "run", lambda *a, **k: Captured(0, label, False, False))
 
 
-def _clean_dead_run(tmp_path, monkeypatch):
-    _docker_record(tmp_path, monkeypatch, status="running", host_pid=999999, volume=WITH_NEWLINE)
+def _clean_dead_run(tmp_path, monkeypatch, exists=lambda name: True, **record):
+    _docker_record(tmp_path, monkeypatch, status="running", host_pid=999999, volume=WITH_NEWLINE, **record)
     monkeypatch.setattr(review, "pid_alive", lambda pid: False)
-    monkeypatch.setattr(runs.docker_cli, "volume_exists", lambda name: True)
+    monkeypatch.setattr(runs.docker_cli, "volume_exists", exists)
+    return _clean()
+
+
+def _clean_dead_run_without_volume(tmp_path, monkeypatch):
+    """Files in the worktree, and a branch that --force would delete."""
+    (tmp_path / WITH_NEWLINE).mkdir()
+    (tmp_path / WITH_NEWLINE / "file.txt").write_text("work")
+    monkeypatch.setattr(runs, "_branch_fate", lambda data, fate: ("delete", None))
+    monkeypatch.setattr(runs, "_commits_beyond_base", lambda *a: 2)
+    return _clean_dead_run(tmp_path, monkeypatch, lambda name: False, worktree=WITH_NEWLINE,
+                           branch=WITH_NEWLINE)
+
+
+def _clean_never_started(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs, "worker_never_started", lambda *a: True)
+    return _clean_kept_volume(tmp_path, monkeypatch, resumed_from=WITH_NEWLINE)
+
+
+def _clean_later_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs, "worktree_state_and_later", lambda *a: ("later-run", WITH_NEWLINE))
+    return _clean_kept_volume(tmp_path, monkeypatch)
+
+
+def _clean_lock_error(tmp_path, monkeypatch):
+    _docker_record(tmp_path, monkeypatch)
+    monkeypatch.setattr(rundir, "export_lock", _raises(OSError(WITH_NEWLINE)))
     return _clean()
 
 
@@ -439,6 +496,18 @@ CLEAN_LINES = {
         ["removed-container: ", "skip-volume: 'x\\n", "kept-worktree: ", "kept-run-dir: "], "docker run --rm -v x\\n"),
     "stash that --force deletes": (
         _clean_dead_run_with_stash, 1, ["skip: 's1': status is 'running' "], "beside the worktree"),
+    "dead run, docker does not answer": (
+        functools.partial(_clean_dead_run, exists=_raises(RuntimeError(WITH_NEWLINE))), 1,
+        ["skip: 's1': status is 'running' "], "docker cannot be asked"),
+    "dead run, no volume": (
+        _clean_dead_run_without_volume, 1, ["skip: 's1': status is 'running' "], "which has 2 commit(s)"),
+    "worker never started": (
+        _clean_never_started, 1,
+        ["removed-container: ", "skip-volume: 'v': ", "kept-worktree: ", "kept-run-dir: "], "never started"),
+    "later run in the worktree of a kept volume": (
+        _clean_later_run, 1,
+        ["removed-container: ", "skip-volume: 'v': ", "kept-worktree: ", "kept-run-dir: "], "run it to see what"),
+    "the lock cannot be taken": (_clean_lock_error, 1, ["skip: 's1': cannot clean: x\\n"], "cannot clean"),
     "kept stash": (_clean_kept_stash, 0, ["kept-stash: ", "kept-transcript: "], "look at it or move it first"),
 }
 

@@ -790,7 +790,7 @@ def _export_locked(args, run_dir, data, progress) -> int:
     worktree = Path(data.get("worktree", ""))
     try:
         if worker_never_started(run_dir, data):  # before docker is asked or anything is moved
-            print(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}", file=sys.stderr)
+            _tell(f"error: {never_started_refusal(rundir.RUNS_DIR, data, args.slug)}")
             return 2
         state, later = worktree_state_and_later(rundir.RUNS_DIR, data, args.slug)
     except OSError as e:
