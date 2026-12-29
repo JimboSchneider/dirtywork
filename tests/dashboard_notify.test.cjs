@@ -118,3 +118,15 @@ test('the switch follows what another tab stored, and permission taken away', ()
   page.attention.observe([]);
   assert.deepEqual(shows(), [false, false]);
 });
+
+test('the advice about the test notification goes with its button', () => {
+  const page = browser({permission: 'granted', stored: {notify: 'on'}});
+  const advice = () => page.nodes['notify-note'].textContent;
+  page.heard['notify-test click']();
+  assert.match(advice(), /check your computer's notification settings/);
+  page.attention.observe([]);
+  assert.match(advice(), /check your computer's notification settings/);
+  page.stored.set('notify', 'off');
+  page.heard.storage({key: 'dirtywork.notify'});
+  assert.equal(advice(), '');
+});

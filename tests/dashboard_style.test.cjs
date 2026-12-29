@@ -37,6 +37,10 @@ test('at narrow widths the stages wrap, a line count stays whole and the strip v
   assert.match(css, /\.evidence-strip>div\{[^}]*grid-template-rows:subgrid/);
 });
 
+test('a long repository name in the top line breaks instead of widening the page', () => {
+  assert.match(css, /^#next-text\{min-width:0;overflow-wrap:anywhere\}$/m);
+});
+
 test('the open tab looks like the selected filter button, on the surface colour', () => {
   const selected = '.run-filters button[aria-pressed=true],.tabs button[aria-selected=true]';
   assert.ok(css.includes(`${selected}{background:var(--surface);border-color:var(--accent);color:var(--accent)}`));

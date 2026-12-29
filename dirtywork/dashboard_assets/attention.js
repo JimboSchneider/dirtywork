@@ -75,6 +75,8 @@
     const whyNot = () => !supported ? UNSUPPORTED : window.Notification.permission === 'denied' ? BLOCKED : NOT_ALLOWED;
     function showSwitch() {
       const on = wanted && granted();
+      // The advice about the test notification goes with its button.
+      if (!on && !$('notify-test').hidden) explain('');
       $('notify').checked = on;
       $('notify-test').hidden = !on;
     }
