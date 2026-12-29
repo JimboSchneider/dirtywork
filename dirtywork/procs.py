@@ -189,8 +189,8 @@ def run_capped(argv: list[str], *, timeout: float, cwd=None, env=None,
     # Issue #211: from the fork inside Popen until the try below owns the
     # child, a cancel must not raise -- the child would have no owner and,
     # in its own session or job, would outlive the run. Hold it across the
-    # handoff; it is raised inside the try, where the tree is killed. A
-    # Ctrl-C does not go through the gate, so it is not held here.
+    # handoff; it is raised inside the try, where the tree is killed.
+    # hold() does not hold a Ctrl-C.
     reopen = cancel.hold()
     try:
         spawned = _spawn(argv, cwd=cwd, env=env, stdin=stdin, kill_group=kill_group)

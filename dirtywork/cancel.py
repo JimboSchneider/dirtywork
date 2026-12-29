@@ -13,6 +13,13 @@ and only from the main thread (signal.signal refuses any other); the previous
 handlers are put back afterwards, because `dirtywork bench` calls main()
 in-process. A signal that arrives ignored (as under nohup) stays ignored.
 
+Ctrl-C (SIGINT) goes through the gate too, by a rule of its own. While the run
+works it raises KeyboardInterrupt, as without a gate. From hold_interrupts() on,
+when the export has finished and the run's end is being recorded, it is only
+counted. Once the end is recorded the first one stops the clean-up
+(first_interrupt_raises) and the second one ends the command
+(release_second_interrupt), as RunCancelled with exit code 130.
+
 The run consumes the signal. A caller that runs main() in-process and has its
 own reason to react to it (run_once, for `dirtywork bench`) calls
 redeliver_received() afterwards.
@@ -41,6 +48,10 @@ class _Gate:
         self.held = True
         self.pending = None     # remembered while held; release() raises it
         self.first = None       # the first signal this gate received at all
+        self.interrupts = None  # Ctrl-C's counted since hold_interrupts(); None before it
+        self.first_raises = False
+        self.first_raised = False   # the first is raised once, however often the block is entered
+        self.second_raises = False
 
     def on_signal(self, signum, frame):
         if self.first is None:
@@ -51,6 +62,29 @@ class _Gate:
             return
         self.held = True
         raise RunCancelled(signum)
+
+    def on_interrupt(self, signum, frame):
+        if self.interrupts is None:
+            signal.default_int_handler(signum, frame)   # raises KeyboardInterrupt
+        self.interrupts += 1
+        self.raise_due_interrupt()
+
+    def raise_due_interrupt(self):
+        """Raise what the counted Ctrl-C's are due, each at most once."""
+        if self.interrupts >= 2 and self.second_raises:
+            self.first_raised, self.second_raises = True, False
+            if self.first is None:
+                self.first = signal.SIGINT      # for redeliver_received(): bench must stop too
+            raise RunCancelled(signal.SIGINT)
+        if self.interrupts >= 1 and self.first_raises and not self.first_raised:
+            self.first_raised = True
+            raise KeyboardInterrupt
+
+    def close(self):
+        """Nothing raises any more: the handlers are about to be put back."""
+        self.held = True
+        self.interrupts = self.interrupts or 0
+        self.first_raises = self.second_raises = False
 
     def take(self):
         """Return the signal remembered while held, and forget it."""
@@ -98,6 +132,41 @@ def release() -> None:
         raise RunCancelled(signum)
 
 
+def hold_interrupts() -> None:
+    """From now on a Ctrl-C is counted, not raised; inside first_interrupt_raises() too."""
+    gate = _gate()
+    if gate is not None:
+        if gate.interrupts is None:
+            gate.interrupts = 0
+        gate.first_raises = False
+
+
+def release_second_interrupt() -> None:
+    """From now on the second Ctrl-C since hold_interrupts() raises
+    RunCancelled, here if it has already come. For after the record of the
+    run's end, and where a volume that may be left still gets named."""
+    gate = _gate()
+    if gate is not None and gate.interrupts is not None:
+        gate.second_raises = True
+        gate.raise_due_interrupt()
+
+
+@contextmanager
+def first_interrupt_raises():
+    """Inside this block the first Ctrl-C since hold_interrupts() raises
+    KeyboardInterrupt, on entry if it has already come."""
+    gate = _gate()
+    if gate is None or gate.interrupts is None:
+        yield                   # no held interrupts: a Ctrl-C raises as always
+        return
+    gate.first_raises = True
+    try:
+        gate.raise_due_interrupt()
+        yield
+    finally:
+        gate.first_raises = False
+
+
 def redeliver_received() -> None:
     """Send this process, once more, the first signal that the gate which
     finished last received; do nothing if it received none. The handlers that
@@ -127,9 +196,11 @@ def signals_cancel_run():
             if signum is None or signal.getsignal(signum) is signal.SIG_IGN:
                 continue
             previous[signum] = signal.signal(signum, gate.on_signal)
+        if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+            previous[signal.SIGINT] = signal.signal(signal.SIGINT, gate.on_interrupt)
         yield
     finally:
-        gate.held = True
+        gate.close()
         for signum, handler in previous.items():
             if handler is not None:
                 signal.signal(signum, handler)
