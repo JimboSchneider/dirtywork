@@ -39,6 +39,8 @@ test('after a decision the row keeps following, until another run is opened', as
   assert.equal(text(page, 'review-summary-title'), 'Accepted · review time 4m 12s');
   assert.equal(text(page, 'review-feedback'), 'Accepted. Decision and review time saved.');
   assert.equal(focused(page), 'review-summary-title');
+  assert.equal(page.$('next-review').hidden, true);
+  assert.equal(text(page, 'next-none'), 'Nothing left to review.');
   assert.equal(page.$('review-hint').hidden, true);
   assert.equal(text(page, 'review-controls-state'), '');
   await page.refresh();
@@ -109,4 +111,34 @@ test('a failed Start keeps the focus on Start Review', async () => {
   };
   await page.press('start-review');
   assert.equal(focused(page), 'start-review');
+});
+
+test('a decision that was saved although its answer was lost moves the focus on, not back to Accept', async () => {
+  const page = await open([run('one', 0, {review_in_progress: true, review_elapsed_s: 1}), run('two')]);
+  page.server.post = (run, body) => { post(run, body); throw new TypeError('Failed to fetch'); };
+  await page.press('accept-review');
+  await page.refresh();
+  assert.equal(focused(page), 'next-review');
+  Object.assign(page.server.runs[1], {verdict: 'accept', needs_review: false});
+  await page.refresh();
+  assert.equal(focused(page), 'review-summary-title', 'the next run button is gone too');
+});
+
+test('a verdict from elsewhere takes the focus from a control it removes, and from nothing else', async () => {
+  for (const [control, running, after] of [['start-review', false, 'next-review'], ['review-timer', true, 'next-review'],
+    ['reject-review', true, 'next-review'], ['run-search', true, 'run-search'], ['review-note', true, 'review-note']]) {
+    const page = await open([run('one', 0, {review_in_progress: running, review_elapsed_s: 1}), run('two')]);
+    page.$(control).focus();
+    Object.assign(page.server.runs[0], {verdict: 'accept', needs_review: false, review_in_progress: false});
+    await page.refresh();
+    assert.equal(focused(page), after, control);
+  }
+});
+
+test('a timer started elsewhere takes the focus from Start Review to the timer', async () => {
+  const page = await open([run('one')]);
+  page.$('start-review').focus();
+  Object.assign(page.server.runs[0], {review_in_progress: true, review_elapsed_s: 1});
+  await page.refresh();
+  assert.equal(focused(page), 'review-timer');
 });

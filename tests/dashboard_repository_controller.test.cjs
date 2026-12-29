@@ -118,7 +118,7 @@ function fixture() {
 
 function harness(overrides = {}) {
   const start = source.indexOf('  function renderRepositoryScope()');
-  const end = source.indexOf('  function selectRun(slug)', start);
+  const end = source.indexOf('  function selectRun(', start);
   assert.ok(start !== -1 && end > start, 'the actual repository controller region must exist');
   const nodes = Object.fromEntries(['repository', 'repository-context', ...scopeLabels,
     'connection', 'run-panel', 'run-loading', 'empty', 'run-task', ...writeControls,

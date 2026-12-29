@@ -101,6 +101,7 @@ function harness(runs = fixtureRuns(), overrides = {}) {
     number: value => String(value),
     duration: value => value == null ? '—' : `${value}s`,
     remember: () => {},
+    renderNextButton: () => {},
     selectRun: slug => { selections.push(slug); },
   };
   context.set = (id, value) => { context.$(id).textContent = value; };

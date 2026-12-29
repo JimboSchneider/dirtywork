@@ -211,14 +211,14 @@ function taskTypeHarness(fetchResult, detailResult, sessionStorage = sessionStor
   assert.ok(end > start, 'task type controls must precede review controls');
   const nodes = Object.fromEntries(['task-type', 'task-type-source', 'task-type-feedback',
     'review-panel', 'review-form', 'review-summary', 'review-summary-title', 'review-summary-note',
-    'start-review', 'accept-review', 'reject-review', 'review-note', 'note-field', 'note-toggle', 'review-hint', 'review-timer', 'verdict-note', 'review-controls-state',
+    'start-review', 'accept-review', 'reject-review', 'review-note', 'next-review', 'next-none', 'note-field', 'note-toggle', 'review-hint', 'review-timer', 'verdict-note', 'review-controls-state',
     'review-feedback', 'repository']
     .map(id => [id, new Element(id === 'task-type' ? 'select' : 'div')]));
   const run = {slug: 'run with spaces', verdict: 'accept', review_duration_s: 12,
     task_type: {id: 'code', label: 'Code changes', source: 'suggested'}};
   const calls = [], detailCalls = [], rendered = [];
   const context = {
-    state: {snapshot: {csrf_token: 'request-token', task_type_options: [
+    state: {snapshot: {csrf_token: 'request-token', runs: [], task_type_options: [
       {id: 'code', label: 'Code changes'}, {id: 'tests', label: '<b>Test changes</b>'},
     ]}, selected: run.slug, detail: run, detailRevision: 0, taskTypeBusy: null, taskTypeFeedback: null,
     reviewBusy: false, reviewFeedback: null, reviewNotes: new Map()},

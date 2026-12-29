@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
   const state = {allSnapshot: null, snapshot: null, repository: null, selected: null, detail: null, view: 'activity', limit: 8, query: '', busy: false,
-    reviewBusy: false, stale: true, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
+    reviewBusy: false, stale: true, opening: null, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
     taskTypeBusy: null, taskTypeFeedback: null};
   const knownThemes = ['ion', 'orchid', 'terminal'];
   const appearances = ['system', 'light', 'dark'];
@@ -375,7 +375,30 @@
     $('note-field').hidden = !open || $('review-form').hidden;
   }
   const focusQuietly = node => node.focus({preventScroll: true});
+  const nextRun = run => presentation.nextToReview(state.snapshot.runs, run.slug, {scope: state.runScope, query: state.query});
+  // Where the keyboard goes once a review control is gone: never to Accept.
+  function focusAfterReview() {
+    focusQuietly($(!$('review-timer').hidden ? 'review-timer' : !$('next-review').hidden ? 'next-review' : 'review-summary-title'));
+  }
+  // A control that goes away must not take the keyboard with it. `held` had the focus before the
+  // page changed: a browser drops the focus of a hidden control at once. A save under way moves it itself.
+  function keepKeyboard(held) {
+    if (!state.reviewBusy && !state.taskTypeBusy && (held?.hidden || held?.disabled) &&
+        ['start-review', 'accept-review', 'reject-review', 'review-timer', 'next-review'].includes(held.id)) focusAfterReview();
+  }
+  function renderNextButton(run = state.detail) {
+    const held = document.activeElement;
+    const settled = Boolean(run?.verdict);
+    const next = settled ? nextRun(run) : null;
+    $('next-review').hidden = !next;
+    $('next-none').hidden = !settled || Boolean(next);
+    set('next-review', next?.outside ? 'Next run outside this filter' : 'Next run to review');
+    set('next-none', `Nothing left to review${state.repository === null ? '' : ' in this repository'}.`);
+    // Without a rendered run the next one is on its way.
+    if (run) keepKeyboard(held);
+  }
   function renderReviewControls(run) {
+    const held = document.activeElement;
     $('repository').disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const settled = Boolean(run.verdict);
     const eligible = Boolean(!settled && run.review_eligible && !run.resumed_by);
@@ -411,6 +434,8 @@
     $('reject-review').disabled = locked || !running;
     $('review-timer').hidden = !running;
     if (running) renderElapsed(run);
+    renderNextButton(run);
+    keepKeyboard(held);
     $('review-note').disabled = state.reviewBusy || !eligible;
     if (settled) {
       // The saved note replaces the draft, also when the browser saw the save fail.
@@ -476,7 +501,8 @@
       if (state.detail?.slug === state.selected) { renderReviewControls(state.detail); renderTaskType(state.detail); }
       // Never to Accept: after Start Review a second Enter must decide nothing.
       if (held && state.selected === slug && [document.body, pressed].includes(document.activeElement)) {
-        focusQuietly(!saved ? pressed : $(action === 'start' ? 'review-timer' : 'review-summary-title'));
+        if (saved) focusAfterReview();
+        else focusQuietly(pressed);
       }
       refresh();
     }
@@ -484,6 +510,26 @@
   $('start-review').addEventListener('click', () => performReview('start'));
   $('accept-review').addEventListener('click', () => performReview('accept'));
   $('reject-review').addEventListener('click', () => performReview('reject'));
+  // An opened run starts at its title once it is rendered. Opened for review, it also gets the
+  // keyboard on Start Review or on a running timer. Never on Accept, where Enter would decide.
+  function showOpened() {
+    const run = state.detail;
+    if (!run || state.opening?.slug !== run.slug) return;
+    const {focus} = state.opening;
+    state.opening = null;
+    $('run-task').scrollIntoView({block: 'start'});
+    if (focus) focusQuietly($(run.review_in_progress ? 'review-timer' : 'start-review'));
+  }
+  // It never starts the timer.
+  function openRun(slug, focus) {
+    tab('activity');
+    selectRun(slug, {slug, focus});
+    showOpened();
+  }
+  $('next-review').addEventListener('click', () => {
+    const next = nextRun(state.detail);
+    if (next) openRun(next.run.slug, true);
+  });
   setInterval(() => {
     if (state.detail?.review_in_progress && !state.stale) renderElapsed(state.detail);
   }, 1000);
@@ -568,6 +614,7 @@
     if (!snapshot.runs.some(run => run.slug === state.selected)) {
       state.selected = snapshot.runs.find(run => run.activity_state === 'running')?.slug || snapshot.runs[0]?.slug || null;
       state.detail = null;
+      state.opening = null;
       state.detailRevision++;
       remember('run', state.selected || '');
     }
@@ -600,11 +647,11 @@
   // The repository decides which runs; the filter and the search do not.
   $('review-newest').addEventListener('click', () => {
     const [newest] = presentation.filterRuns(state.snapshot.runs, {scope: 'review'});
-    if (!newest) return;
-    tab('activity');
-    selectRun(newest.slug);
+    if (newest) openRun(newest.slug, true);
   });
-  function selectRun(slug) {
+  // A pending open belongs to one selection, so each call replaces it.
+  function selectRun(slug, opening = null) {
+    state.opening = opening;
     if (state.selected === slug) return;
     state.selected = slug;
     state.detail = null;
@@ -624,6 +671,7 @@
       $('filter-' + scope).setAttribute('aria-pressed', String(scope === state.runScope));
     }
     set('run-count', presentation.counted(runs.length, ...(state.query ? ['match', 'matches'] : ['run', 'runs'])));
+    renderNextButton();
     const jump = $('run-jump');
     const jumpScope = JSON.stringify([state.repository, state.runScope, state.query]);
     const choiceBeforePoll = jump.value;
@@ -994,6 +1042,7 @@
       $('activity-log').dataset.signature = signature;
       if (focusedKey) [...$('activity-log').querySelectorAll('details')].find(node => node.dataset.key === focusedKey)?.querySelector('summary').focus({preventScroll: true});
     }
+    showOpened();
   }
   function renderOffloading() {
     const data = state.snapshot.offloading || {groups: [], reviewed: 0, review_samples: 0, excluded_demos: 0, unclassified: 0};

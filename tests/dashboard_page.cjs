@@ -10,7 +10,7 @@ class Node {
   constructor(tag, document) {
     this.tagName = tag.toUpperCase(); this.ownerDocument = document; this.children = []; this.parentNode = null;
     this.dataset = {}; this.style = {}; this.attributes = {}; this.listeners = {};
-    this.className = ''; this.hidden = false; this.disabled = false; this.value = ''; this.writes = 0; this._text = '';
+    this.className = ''; this._hidden = false; this.disabled = false; this.value = ''; this.writes = 0; this._text = '';
     const names = () => this.className.split(' ').filter(Boolean);
     const keep = list => { this.className = list.join(' '); };
     this.classList = {
@@ -22,6 +22,12 @@ class Node {
   }
   get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
   set textContent(value) { this.replaceChildren(); this._text = String(value ?? ''); this.writes++; }
+  get hidden() { return this._hidden; }
+  // As in Chrome, a control that is hidden while it has the focus drops it at once.
+  set hidden(value) {
+    this._hidden = value;
+    if (value && this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body;
+  }
   get firstChild() { return this.children[0] || null; }
   get nextSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] || null; }
   remove() {
