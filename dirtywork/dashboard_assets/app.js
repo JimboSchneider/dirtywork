@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
   const state = {allSnapshot: null, snapshot: null, repository: null, selected: null, detail: null, view: 'activity', limit: 8, query: '', busy: false,
-    reviewBusy: false, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
+    reviewBusy: false, stale: true, detailRevision: 0, reviewNotes: new Map(), reviewFeedback: null,
     taskTypeBusy: null, taskTypeFeedback: null};
   const knownThemes = ['ion', 'orchid', 'terminal'];
   const appearances = ['system', 'light', 'dark'];
@@ -465,6 +465,14 @@
     set('models-scope', `${scope} · including demos`);
     set('fit-scope', `Real work only · ${scope.toLowerCase()}`);
   }
+  // Only after a refresh that succeeded does the page know what is running.
+  function renderTopLine() {
+    const {runs, summary} = state.snapshot;
+    $('next-line').hidden = state.stale || !runs.length;
+    const unconfirmed = runs.filter(run => run.activity_state === 'unconfirmed').length;
+    set('next-text', presentation.topLine(summary, unconfirmed, state.repository));
+    $('review-newest').hidden = !summary.awaiting_review;
+  }
   function applyRepositoryScope() {
     if (!state.allSnapshot) return;
     let snapshot = presentation.scopeSnapshot(state.allSnapshot, state.repository);
@@ -498,9 +506,10 @@
     renderRepositoryScope();
     renderList();
     renderOutcomes();
+    renderTopLine();
     const summary = snapshot.summary;
     const connection = `Live · ${number(summary.active)} active · ${summary.reviewing ? number(summary.reviewing) + ' in review · ' : ''}${number(summary.total)} recorded`;
-    set('connection', connection);
+    if (!state.stale) set('connection', connection);
   }
   $('repository').addEventListener('change', () => {
     if (state.reviewBusy || state.taskTypeBusy) {
@@ -515,6 +524,13 @@
     remember('repository', value);
     applyRepositoryScope();
     loadDetail();
+  });
+  // The repository decides which runs; the filter and the search do not.
+  $('review-newest').addEventListener('click', () => {
+    const [newest] = presentation.filterRuns(state.snapshot.runs, {scope: 'review'});
+    if (!newest) return;
+    tab('activity');
+    selectRun(newest.slug);
   });
   function selectRun(slug) {
     if (state.selected === slug) return;
@@ -1059,6 +1075,8 @@
     try {
       const snapshot = await api('/api/runs');
       state.allSnapshot = snapshot;
+      state.stale = false;
+      $('live-line').hidden = false;
       $('error').hidden = true;
       const indicator = $('connection-dot');
       indicator.classList.remove('offline');
@@ -1074,10 +1092,14 @@
       await loadDetail();
     } catch (error) {
       clearTimeout(syncIndicatorTimer);
+      state.stale = true;
+      $('next-line').hidden = true;
+      // Without contact only the notice shows; after an error answer the page was reached.
+      $('live-line').hidden = Boolean(error.lost);
       $('connection-dot').classList.remove('syncing');
       $('connection-dot').classList.add('offline');
-      set('connection', 'Disconnected · last available data shown');
-      $('connection').title = 'Connection unavailable · retrying automatically every 3 seconds';
+      set('connection', 'The dashboard answered with an error · last available data shown');
+      $('connection').title = 'Retrying automatically every 3 seconds';
       showError(error, 'Retrying automatically.');
     } finally { state.busy = false; }
   }

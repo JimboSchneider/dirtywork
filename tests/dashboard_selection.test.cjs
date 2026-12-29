@@ -111,8 +111,11 @@ function harness(runs = fixtureRuns(), overrides = {}) {
   return {nodes, state: context.state, selections, render: context.render};
 }
 
-function slugs(ui) { return ui.nodes['run-list'].children.map(node => node.dataset.slug); }
-function jumpValues(ui) { return ui.nodes['run-jump'].children.map(node => node.value).filter(Boolean); }
+function slugs(ui) { return ui.nodes['run-list'].children.map(node => node.dataset.slug).filter(Boolean); }
+function jumpOptions(ui) {
+  return ui.nodes['run-jump'].children.flatMap(node => node.tagName === 'OPTGROUP' ? node.children : [node]);
+}
+function jumpValues(ui) { return jumpOptions(ui).map(node => node.value).filter(Boolean); }
 
 test('scope filters preserve the selected detail and use canonical active and review evidence', () => {
   const ui = harness();
@@ -157,7 +160,7 @@ test('a selected run outside the filter leaves an explicit jump placeholder and 
   ui.render();
   assert.deepEqual(jumpValues(ui), ['pending', 'reviewing']);
   assert.equal(ui.nodes['run-jump'].value, '');
-  const placeholder = ui.nodes['run-jump'].children.find(node => node.value === '');
+  const placeholder = jumpOptions(ui).find(node => node.value === '');
   assert.ok(placeholder, 'an outside-filter selection needs a neutral jump option');
   assert.match(placeholder.textContent, /select|choose|outside|filter/i);
   assert.equal(ui.state.selected, 'accepted');
@@ -177,13 +180,13 @@ test('the loading entry of the run menu becomes a prompt once runs are listed', 
 test('identical polling retains jump options and an in-progress native selection', () => {
   const ui = harness();
   ui.render();
-  const options = [...ui.nodes['run-jump'].children];
+  const options = jumpOptions(ui);
   assert.ok(options.length > 0, 'the jump selector must have options to retain');
   const mutations = ui.nodes['run-jump'].mutations;
   ui.nodes['run-jump'].value = 'pending';
   ui.state.snapshot.runs = JSON.parse(JSON.stringify(ui.state.snapshot.runs));
   ui.render();
-  assert.deepEqual(ui.nodes['run-jump'].children, options);
+  assert.deepEqual(jumpOptions(ui), options);
   assert.equal(ui.nodes['run-jump'].mutations, mutations);
   assert.equal(ui.nodes['run-jump'].value, 'pending');
   assert.equal(ui.state.selected, 'accepted');
@@ -196,7 +199,7 @@ test('compact selection distinguishes repeated attempts with the same task and s
     {slug: 'attempt-two', task: 'Fix the renderer.', status: 'completed'},
   ]);
   ui.render();
-  const choices = ui.nodes['run-jump'].children.filter(node => node.value);
+  const choices = jumpOptions(ui).filter(node => node.value);
   assert.equal(new Set(choices.map(node => node.textContent)).size, 2);
   for (const choice of choices) assert.ok(choice.textContent.includes(choice.value));
 });
@@ -204,12 +207,12 @@ test('compact selection distinguishes repeated attempts with the same task and s
 test('polling new runs and changed labels keeps a pending compact selection', () => {
   const ui = harness();
   ui.render();
-  const pending = ui.nodes['run-jump'].children.find(node => node.value === 'pending');
+  const pending = jumpOptions(ui).find(node => node.value === 'pending');
   ui.nodes['run-jump'].value = 'pending';
   ui.state.snapshot.runs.find(run => run.slug === 'confirmed').verdict = 'accept';
   ui.state.snapshot.runs.unshift({slug: 'new-run', task: 'New task', status: 'running'});
   ui.render();
-  assert.equal(ui.nodes['run-jump'].children.find(node => node.value === 'pending'), pending);
+  assert.equal(jumpOptions(ui).find(node => node.value === 'pending'), pending);
   assert.equal(ui.nodes['run-jump'].value, 'pending');
   assert.ok(jumpValues(ui).includes('new-run'));
   assert.deepEqual(ui.selections, []);
@@ -222,7 +225,7 @@ test('run rows and jump labels use concise literal task titles while search keep
   assert.equal(confirmed.children[0].textContent, 'Fix the live renderer.');
   const pending = ui.nodes['run-list'].children.find(node => node.dataset.slug === 'pending');
   assert.equal(pending.children[0].textContent, 'Review <script>literal</script> changes');
-  const jump = ui.nodes['run-jump'].children.find(node => node.value === 'pending');
+  const jump = jumpOptions(ui).find(node => node.value === 'pending');
   assert.ok(jump.textContent.includes('Review <script>literal</script> changes'));
   assert.doesNotMatch(jump.textContent, /Second line/);
   ui.nodes['run-search'].value = 'FULL INSTRUCTIONS';

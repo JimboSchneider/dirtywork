@@ -122,7 +122,7 @@ function harness(overrides = {}) {
   assert.ok(start !== -1 && end > start, 'the actual repository controller region must exist');
   const nodes = Object.fromEntries(['repository', 'repository-context', ...scopeLabels,
     'connection', 'run-panel', 'run-loading', 'empty', 'run-task', ...writeControls,
-    'worker-time', 'turns', 'verdict', 'worker-time-note', 'verdict-note']
+    'worker-time', 'turns', 'verdict', 'worker-time-note', 'verdict-note', 'next-line', 'next-text', 'review-newest']
     .map(id => [id, new Element(id === 'repository' ? 'select' : 'div')]));
   const allSnapshot = fixture();
   const remembered = [], detailLoads = [], lists = [], outcomes = [], woprRuns = [];
@@ -478,7 +478,7 @@ async function refreshAgainst(fetch) {
   const refreshStart = source.indexOf('  async function refresh()');
   const refreshEnd = source.indexOf('  refresh();\n  setInterval', refreshStart);
   assert.ok(start !== -1 && apiEnd > start && refreshEnd > refreshStart, 'the actual refresh must exist');
-  const nodes = Object.fromEntries(['error', 'connection', 'connection-dot']
+  const nodes = Object.fromEntries(['error', 'connection', 'connection-dot', 'next-line', 'live-line']
     .map(id => [id, new Element('div')]));
   nodes['connection-dot'].classList = {add: () => {}, remove: () => {}};
   nodes.error.title = 'An older browser error';
