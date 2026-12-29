@@ -101,12 +101,26 @@ and [What the rules do not read](#what-the-rules-do-not-read).
   configured filter (git-lfs and similar). Review
   `~/.dirtywork/runs/<slug>/diff.patch` instead (the container-computed
   patch — no host git ever touches worker content for that path) or with
-  `GIT_CONFIG_GLOBAL=/dev/null`. As of 0.15 dirtywork's own export does not
-  depend on those attributes: every git directory it builds the archive and
-  the patch with carries an `info/attributes` line that outranks every
-  `.gitattributes` in the tree, and the export fails if the number of files
-  in the archive differs from the number in the tree. The warning above is
-  about the host git commands you run afterward.
+  `GIT_CONFIG_GLOBAL=/dev/null`. As of 0.15 no `.gitattributes` can keep a
+  file out of dirtywork's own export, hide its content in the patch, or run
+  a program there: every git directory it builds the archive and the patch
+  with carries an `info/attributes` line that switches `export-ignore`,
+  `export-subst`, `diff` and `filter` off, and the export fails if the
+  number of files in the archive differs from the number in the tree. The
+  warning above is about the host git commands you run afterward. Two
+  things follow:
+  - The attributes that convert content (`text`, `eol`, `ident`,
+    `working-tree-encoding`) still apply, as in every checkout and
+    `git add`; without them, files that nobody touched would count as
+    changed. So a `.gitattributes` that a worker wrote can make an exported
+    file differ from the patch, also a file that is not listed as changed.
+    The `.gitattributes` itself is in the patch: review it first.
+  - Text or binary is decided from the content alone. A text file that the
+    repository marks `-diff` or `binary` is in the patch in full, and a very
+    large one can push the patch over `--max-patch-mb`. A file with NUL
+    bytes, such as UTF-16, is "Binary files differ" even when the repository
+    marks it `diff`, and `git apply` refuses such a patch. The worktree and
+    `files_changed` are complete in both cases.
 - `dirtywork runs snapshot`'s own commit runs no filter or hook (plumbing
   only, `--no-filters`). But two callers that decide *whether* to snapshot —
   `--branch-from @<slug>`'s dirty check and `runs clean`'s dirty-worktree
@@ -236,7 +250,7 @@ before any rule runs (reason code `string_too_long`).
   delete, move, copy, force, change the upstream or edit the description
   (creating a branch or tag stays allowed); and assignments to `GIT_CONFIG*`
   variables except `GIT_CONFIG_GLOBAL=/dev/null` and
-  `GIT_CONFIG_NOSYSTEM=1`, the two the worker's environment already sets.
+  `GIT_CONFIG_NOSYSTEM=1`, which only switch config off.
   The denylist also covers `rm`/`mv`/`chmod`/`chown` on absolute or `~` paths,
   `cd`/`pushd` escapes (an absolute-path `cd` that lands *inside* the
   worktree is allowed — only paths that leave it are blocked), downloads
@@ -247,16 +261,17 @@ before any rule runs (reason code `string_too_long`).
   writes a `firewall_denial` event with a `reason_code`; `runs show` prints
   both. A `guardrail_block` event comes only from the second check, inside the
   tool, for a call the firewall let through.
-- As of 0.15 the worker's `bash` environment also sets
-  `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and
-  `PYTHONNOUSERSITE=1`. `HOME` is the worktree, so without them a
-  `.gitconfig` committed in the repo would be git's global config and
-  Python would load the user site under that `HOME`. With them, the
-  committed `.gitconfig` and that user site are not loaded. The
-  repository's own `.git/config` still applies, and so do the
-  operator's user-site packages, which stay on `PYTHONPATH`. A host-mode run
-  that relied on a committed `.gitconfig` (for `user.name`, say) no longer
-  gets it. `GIT_CONFIG_GLOBAL` needs git 2.32 or newer to take effect.
+- `HOME` is the worktree, so a `.gitconfig` committed in the repo would be
+  git's global config, and Python would load the user site under that
+  `HOME`. As of 0.15 neither is loaded. The worker's `bash` environment
+  always sets `PYTHONNOUSERSITE=1`. When the worktree holds a `.gitconfig`
+  or `.config/git/config`, it also points `GIT_CONFIG_GLOBAL` at a path that
+  does not exist and cannot be created; that needs git 2.32 or newer, and a
+  run that relied on such a file (for `user.name`, say) no longer gets it.
+  In every other repository git's config works as before, so tests that set
+  up their own `HOME` and git config keep working. The repository's own
+  `.git/config` and the system's git config still apply, and so do the
+  operator's user-site packages, which stay on `PYTHONPATH`.
 - File tools refuse to operate on anything that isn't a regular file (FIFOs,
   devices, sockets); host tools, and docker's `append_file`, refuse to write
   through a symlink at the final path component outright, even when its
@@ -362,7 +377,7 @@ do not read:
 - other programs that write git's files;
 - git subcommands the rules do not name;
 - settings that reach git through files under the redirected `HOME`
-  (only git's global and system config files are switched off);
+  (only a git config file there is switched off);
 - spellings of other shells (the worker shell is bash).
 
 Several of these stacked can still hide a command from every reading.

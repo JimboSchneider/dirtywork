@@ -855,7 +855,9 @@ are not part of the installed package.
   worktree; if a tool still cannot be found, install it system-wide or in the
   project's virtualenv rather than with `pip install --user` from inside a run
   (as of 0.15 `PYTHONNOUSERSITE` is set, so Python does not load the user site
-  under the worktree `HOME`).
+  under the worktree `HOME`). For the same reason a plain `pip install` outside
+  a virtualenv can now end in `Permission denied` where pip used to fall back
+  to a user install; pip's hint to add `--user` does not help there.
 - **status `context_exhausted`** — the task needed more context than the
   model's window; split the task or use the larger-context model.
 - **status `budget_exceeded`** — the worktree grew past
