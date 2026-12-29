@@ -1,0 +1,9 @@
+ts,free_gb,inactive_gb,lms_models_loaded,lms_status
+2026-12-28T21:56:51Z,0.38,36.40,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:56:56Z,0.15,36.10,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:01Z,0.45,36.24,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:06Z,0.40,36.24,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:12Z,0.50,36.22,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:17Z,0.48,36.24,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:22Z,0.60,36.27,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
+2026-12-28T21:57:27Z,0.50,36.21,1,";IDENTIFIER              MODEL                   STATUS    SIZE        CONTEXT    PARALLEL    LOAD CONFIG    DEVICE    TTL;qwen/qwen3.6-35b-a3b    qwen/qwen3.6-"
