@@ -67,3 +67,22 @@ def test_never_started_means_a_transcript_that_proves_it(tmp_path, write, never)
 def test_a_finished_export_or_no_volume_is_not_the_never_started_state(tmp_path, run):
     _transcript(tmp_path)
     assert not worker_never_started(tmp_path, run)
+
+
+@pytest.mark.parametrize("extra, later", [
+    ({}, None), ({"status": "running", "host_pid": "me"}, "b"), ({"export_status": "ok"}, "b")])
+def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
+    wt = tmp_path / "wt"
+    if extra.get("host_pid"):
+        extra = dict(extra, host_pid=os.getpid())
+    _sibling(tmp_path, "b", wt, events=(), started="2026-01-02", **extra)
+    a = {"worktree": str(wt), "started": "2026-01-01", "resumed_by": "b"}
+    assert later_run_in_worktree(tmp_path / "runs", a, "a") == later
+
+
+@pytest.mark.parametrize("then, sentence", [
+    ("", "(do not delete it) and run 'dirtywork runs export s'; or"),
+    (" and then resume", "(do not delete it), run 'dirtywork runs export s' and then resume; or"),
+])
+def test_the_two_ways_on_read_as_a_sentence(then, sentence):
+    assert sentence in occupied_ways_on("s", "v", then)

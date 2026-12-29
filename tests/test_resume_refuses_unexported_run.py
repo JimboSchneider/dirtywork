@@ -46,11 +46,11 @@ OCCUPIED = (f"{HEAD}, and the worktree may hold only a part of it. Either move e
 
 def _gone_later(later):
     return ("run s1 has no finished export and its docker volume dw-s1-work does not exist, so its work cannot "
-            f"be exported; going on from the files in the worktree, which may be the work of run {later}")
+            f"be exported; going on from the files in the worktree, which may hold the work of run {later}")
 
 
 def _export_first_later(later):
-    return (f"{HEAD}, and the files in the worktree may be the work of run {later}. Run 'dirtywork runs "
+    return (f"{HEAD}, and the worktree may hold the work of run {later}. Run 'dirtywork runs "
             f"export s1' first: it says what to move out of the worktree")
 
 
@@ -348,7 +348,7 @@ def test_main_prints_the_notice_when_it_goes_on_from_a_later_runs_files(tmp_path
         tmp_path, repo, monkeypatch, resumed_by="slug2", volume_reply=FakeCaptured(1, REAL_ABSENT))
     (wt / "later.txt").write_text("later run")
     notice = ("warning: run slug1 has no finished export and its docker volume dw-slug1-work does not exist, so "
-              "its work cannot be exported; going on from the files in the worktree, which may be the work of "
+              "its work cannot be exported; going on from the files in the worktree, which may hold the work of "
               "run slug2\n")
     assert _resume_through_main(tmp_path, monkeypatch, capsys) == notice + "error: far enough\n"
 
@@ -364,7 +364,7 @@ def test_the_advice_without_a_volume_leads_on(tmp_path, repo, monkeypatch):
         check_resumable(reload())
     assert "resume run slug0, which slug1 was resumed from" in str(e.value)
     notice = check_resumable(load_prior_run(slug0))  # accepted, and not "resume slug1 instead"
-    assert notice.endswith("going on from the files in the worktree, which may be the work of run slug1")
+    assert notice.endswith("going on from the files in the worktree, which may hold the work of run slug1")
     assert str(e.value).endswith("or start a new run with --branch-from @slug1")
     monkeypatch.setattr(main, "RUNS_DIR", tmp_path / "runs")
     assert main._resolve_branch_from(SimpleNamespace(branch_from="@slug1")) == ("dirtywork/slug1", "slug1")

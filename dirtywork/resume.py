@@ -52,8 +52,9 @@ def volume_in_use_note(slug: str) -> str:
 def occupied_ways_on(slug: str, volume: str, then: str = "") -> str:
     """The two ways on for a first run with no finished export whose worktree holds files (no final
     period). `then` is what follows either way, for a caller that has a further step."""
+    joined = "," if then else " and"  # with a further step the two moves are a list of three
     return (f"Either move everything except the .git file out of the worktree to a place you keep (do not "
-            f"delete it), run 'dirtywork runs export {slug}'{then}; or, if you have checked that all of the "
+            f"delete it){joined} run 'dirtywork runs export {slug}'{then}; or, if you have checked that all of the "
             f"work is in the worktree, remove the volume with 'docker volume rm {volume}'{then}. "
             f"{volume_in_use_note(slug)}")
 
@@ -129,6 +130,13 @@ def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     resumed_by = Path(runs_dir) / run["resumed_by"]
     record = _run_json_or_none(resumed_by)
     return None if record is not None and _brought_no_work(resumed_by, record) else run["resumed_by"]
+
+
+def may_hold(later: str | None, earlier: str | None = None) -> str:
+    """What is said about a worktree that another run came into: the records do not prove more. With no
+    `later` run it is about `earlier`, the run that a never-started one was resumed from: other resumes
+    of that run can have come in between the two."""
+    return f"may hold the work of run {later or f'{earlier} or of a later run'}"
 
 
 def export_worktree_state(run: dict, slug: str, later: str | None = None) -> str:
@@ -350,7 +358,7 @@ def _volume_refusal(prior: dict, state: str, later: str | None) -> str:
     if state == "pristine":
         return f"{head}, not in the worktree. Run {export_it} first, then resume"
     if state == "later-run":
-        return (f"{head}, and the files in the worktree may be the work of run {later}. Run {export_it} "
+        return (f"{head}, and the worktree {may_hold(later)}. Run {export_it} "
                 f"first: it says what to move out of the worktree")
     if state == "occupied":  # a first run: `runs export` does not accept a worktree with files in it
         return (f"{head}, and the worktree may hold only a part of it. "
@@ -402,7 +410,7 @@ def check_resumable(prior: dict, *, alive=pid_alive, volume_exists=None) -> str 
         raise ResumeError(_volume_refusal(prior, state, later))
     if state == "later-run":  # nothing to export: go on from the files, as after a finished export
         return (f"{_lost_volume_head(prior)}its work cannot be exported; going on from the files in the "
-                f"worktree, which may be the work of run {later}")
+                f"worktree, which {may_hold(later)}")
     if state == "occupied":
         return None
     raise ResumeError(_lost_volume_refusal(prior, state))
