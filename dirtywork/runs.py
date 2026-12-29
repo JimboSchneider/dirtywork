@@ -1521,7 +1521,7 @@ def cmd_end(args) -> int:
     try:
         slugs = _chosen_slugs(args)
     except OSError as e:
-        print(f"error: cannot list the runs: {e}", file=sys.stderr)
+        _tell(f"error: cannot list the runs: {e}")
         return 2
     for slug in slugs:
         try:
@@ -1535,24 +1535,24 @@ def cmd_end(args) -> int:
             if args.all and isinstance(e, NotRunning):
                 continue                # it ended between the look and the write: nothing to close
             if args.all and isinstance(e, StillRunning):
-                print(f"skip: '{slug}': {e}")
+                print(_safe_line(f"skip: '{slug}': {e}"))
                 said = True
                 continue
-            print(f"error: cannot end '{slug}': {e}", file=sys.stderr)
+            _tell(f"error: cannot end '{slug}': {e}")
             failed = True
             continue
         said = True
-        print(f"ended '{slug}' as {data['status']}")
+        print(_safe_line(f"ended '{slug}' as {data['status']}"))
         try:
             if busy:
-                print(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with the "
-                      f"volume or the worktree")
+                print(_safe_line(f"note: '{slug}': {rundir.export_busy_text(slug)} before you do anything with "
+                                 f"the volume or the worktree"))
             elif no_finished_export(data):
-                print(f"note: '{slug}': if docker volume {data['volume']} still exists: "
-                      f"{_keep_volume_why(slug, data)}")
+                print(_safe_line(f"note: '{slug}': if docker volume {data['volume']} still exists: "
+                                 f"{_keep_volume_why(slug, data)}"))
         except (OSError, TypeError) as e:   # a field with a wrong type, a folder that cannot be read
-            print(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
-                  f"be worked out; it may hold work: {e}", file=sys.stderr)
+            _tell(f"error: '{slug}' is ended, but what to do with docker volume {data.get('volume')} cannot "
+                  f"be worked out; it may hold work: {e}")
             failed = True
     if args.all and not said and not failed:
         print("no run to end")

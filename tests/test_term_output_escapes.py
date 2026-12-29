@@ -387,6 +387,16 @@ def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, never_started
     _assert_lines(capsys.readouterr().err, "docker volume v kept: the ")
 
 
+@pytest.mark.parametrize("exported,start", [(True, "the run is finished and its work is in "),
+                                            (False, "the worker never started, but docker volume x\\n")])
+def test_the_line_about_a_volume_that_may_be_left_is_one_line(exported, start, tmp_path, capsys):
+    sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
+    sandbox.volume, sandbox._slug, sandbox._worktree = WITH_NEWLINE, "s1", tmp_path / WITH_NEWLINE
+    sandbox._exported = (RunArtifacts(export_status="ok"), None) if exported else None
+    sandbox._say_volume_note()
+    _assert_lines(capsys.readouterr().err, start)
+
+
 def _clean(**over):
     return runs.cmd_clean(argparse.Namespace(**{"all": False, "slug": "s1", "keep_transcript": False,
                                                 "force": False, **over}))
@@ -523,6 +533,67 @@ def test_runs_clean_prints_one_entry_on_one_line(case, tmp_path, monkeypatch, ca
         assert got == rc
         _assert_lines(out, *starts)
         assert words in out, out
+
+
+def _end(tmp_path, monkeypatch, *, events=({"event": "assistant"},), beside=(), gone=False, patch=None,
+         all=False, **record):
+    """`runs end` of run s1, whose process is gone. `beside`: folders to make, from tmp_path."""
+    _docker_record(tmp_path, monkeypatch, **{"status": "running", "host_pid": 999999, "volume": WITH_NEWLINE,
+                                             "worktree": WITH_NEWLINE, **record})
+    (tmp_path / "runs" / "s1" / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    for folder in beside:
+        (tmp_path / folder).mkdir()
+    if gone:
+        (tmp_path / WITH_NEWLINE).rmdir()
+    monkeypatch.setattr(review, "pid_alive", lambda pid: False)
+    if patch:
+        monkeypatch.setattr(*patch)
+    return runs.cmd_end(argparse.Namespace(all=all, slug=None if all else "s1"))
+
+
+ENDED = ["ended 's1' as interrupted", "note: 's1': if docker volume x\\n"]
+# Which `runs end` case -> (what is different in it, exit code, the start of every line on stdout and then
+# on stderr, words only that case says).
+END_LINES = {
+    "the end that the transcript records": (
+        {"events": [{"event": "assistant"}, {"event": "run_end", "status": WITH_NEWLINE,
+                                             "export_status": "export_failed: " + WITH_NEWLINE}]}, 0,
+        ["ended 's1' as x\\n", ENDED[1]], "(export status: export_failed: x\\n"),
+    "files in the worktree": ({"beside": [WITH_NEWLINE + "/folder"]}, 0, ENDED, "Either move everything"),
+    "the worktree is gone": ({"gone": True, "image": WITH_NEWLINE}, 0, ENDED, "docker run --rm -v x\\n"),
+    "a later run in the worktree": (
+        {"patch": (runs, "worktree_state_and_later", lambda *a: ("later-run", WITH_NEWLINE))}, 0, ENDED,
+        "may hold the work of run x\\n"),
+    "a resume that never started": (
+        {"events": [], "resumed_from": WITH_NEWLINE}, 0, ENDED, "in the worktree after run x\\n"),
+    "never started, with a stash": (
+        {"events": [], "beside": [WITH_NEWLINE + ".pre-resume-s1"]}, 0, ENDED, "\\ny.pre-resume-s1"),
+    "a field with a wrong type": (
+        {"patch": (runs, "worktree_state_and_later", _raises(TypeError(WITH_NEWLINE)))}, 2,
+        [ENDED[0], "error: 's1' is ended, but what to do with docker volume x\\n"], "it may hold work: x\\n"),
+    "a status that is not running": (
+        {"status": WITH_NEWLINE}, 2, ["error: cannot end 's1': "], "not recorded as running (status: x\\n"),
+    "a transcript that cannot be read": (
+        {"patch": (review, "transcript_end", _raises(OSError(WITH_NEWLINE)))}, 2, ["error: cannot end 's1': "],
+        "cannot tell how it ended: x\\n"),
+    "a folder name found by --all": (
+        {"all": True, "status": "completed", "beside": ["runs/" + WITH_NEWLINE,
+                                                        "runs/" + WITH_NEWLINE + "/run.json"]}, 2,
+        ["error: cannot end 'x\\n"], "invalid run slug"),
+    "runs that cannot be listed": (
+        {"patch": (runs, "_chosen_slugs", _raises(OSError(WITH_NEWLINE)))}, 2, ["error: cannot list the runs: x\\n"],
+        "cannot list"),
+}
+
+
+@pytest.mark.parametrize("case", END_LINES)
+def test_runs_end_prints_one_message_on_one_line(case, tmp_path, monkeypatch, capsys):
+    setup, rc, starts, words = END_LINES[case]
+    assert _end(tmp_path, monkeypatch, **setup) == rc
+    said = capsys.readouterr()
+    assert said.err.startswith("error: ") == (rc == 2)
+    _assert_lines(said.out + said.err, *starts)
+    assert words in said.out + said.err
 
 
 def test_runs_snapshot_error_is_spelled_out(tmp_path, monkeypatch, capsys):
