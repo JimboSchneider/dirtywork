@@ -161,6 +161,58 @@ def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
     assert later_run_in_worktree(tmp_path / "runs", a, "a") == later
 
 
+# ---- an export that was cut off after the worker never started: the work is in the stash ----
+
+MOVE_BACK = ("Move everything in the stash back into the worktree; where a file is in both places and "
+             "differs, keep the one from the stash")
+
+
+@pytest.mark.parametrize("owner", ["slug1", "other"])
+def test_with_a_stash_of_a_run_that_never_started_every_text_says_to_move_it_back(
+        tmp_path, repo, monkeypatch, capsys, owner):
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch)
+    if owner != "slug1":
+        _sibling(tmp_path, owner, wt, events=(), started="2026-01-03")
+    stash = stash_dir_for(wt, owner)
+    stash.mkdir()
+    (wt / "work.txt").rename(stash / "work.txt")
+    for text in (_refused(run_dir), _export("slug1", capsys)):
+        assert str(stash) in text and MOVE_BACK in text
+        assert "runs export" not in text and "Compare" not in text
+        assert text.count("never started") <= 1
+    assert fake.calls == []
+    rc, out = _clean(capsys)
+    assert rc == 1 and MOVE_BACK in out and _volume_rms(fake) == []
+    assert (stash / "work.txt").exists() and wt.exists()
+
+
+def test_a_stash_of_a_run_that_started_still_gets_the_compare_text(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
+    _sibling(tmp_path, "other", wt, started="2026-01-03")
+    stash_dir_for(wt, "slug1").mkdir()
+    stash_dir_for(wt, "other").mkdir()
+    text = _export("slug1", capsys)
+    assert "Run `dirtywork runs export other` first" in text and "Compare the stash" in text
+    assert MOVE_BACK not in text and "runs export slug1" not in text
+
+
+def test_a_stash_is_not_put_over_the_work_of_a_run_exported_after_it(tmp_path, repo, monkeypatch, capsys):
+    """killed and slug1 were both resumed from old. The export of slug1, which never started, was cut off
+    with old's files in the stash; after that killed was exported into the worktree."""
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch)
+    prior = {**json.loads((run_dir / "run.json").read_text()), "volume": "dw-killed-work"}
+    killed = _sibling(tmp_path, **{**prior, "slug": "killed", "wt": wt, "export_status": "ok",
+                                   "started": "2026-01-01T12", "exported_at": "2026-01-03"})
+    stash = stash_dir_for(wt, "slug1")
+    stash.mkdir()
+    (wt / "work.txt").rename(stash / "work.txt")
+    (wt / "work.txt").write_text("work of killed\n")
+    for text in (_refused(killed), _refused(run_dir), _export("slug1", capsys), _clean(capsys)[1]):
+        assert str(stash) in text and "Compare the stash with the worktree" in text
+        assert MOVE_BACK not in text and "runs export" not in text
+    assert fake.calls and _volume_rms(fake) == []
+
+
 # ---- runs clean ----
 
 

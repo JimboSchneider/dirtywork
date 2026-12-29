@@ -312,17 +312,25 @@ def _stash_refusal(prior: dict, stashes: list, gerund: str) -> str:
     worktree = Path(prior["worktree"])
     listing = ", ".join(str(p) for p in stashes)
     text = f"pre-resume stash with earlier content of {worktree}: {listing}. "
+    stash_wins, exports = [], ""
     for stash in stashes:
         slug = stash.name.removeprefix(stash_dir_for(worktree, "").name)
-        run = _run_json_or_none(Path(prior["run_dir"]).parent / slug) if prior.get("run_dir") else None
-        if run is not None and no_finished_export(run):
-            text += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
-                     f"it may have the complete work. ")
-    return text + (f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
-                   f"content (a move that was cut off), move what is in the stash back into it, never over a "
-                   f"file that is already there, and remove the empty stash folder; otherwise move the stash "
-                   f"to a place you keep, outside {worktree.parent}, before {gerund} again (do not delete it: "
-                   f"it can be the only full copy of a run's work)")
+        run_dir = Path(prior["run_dir"]).parent / slug if prior.get("run_dir") else None
+        run = _run_json_or_none(run_dir) if run_dir else None
+        never_started = run is not None and worker_never_started(run_dir, run)
+        stash_wins.append(never_started and not later_run_in_worktree(run_dir.parent, run, slug))
+        if run is not None and no_finished_export(run) and not never_started:
+            exports += (f"Run `dirtywork runs export {slug}` first: if its docker volume still exists, "
+                        f"it may have the complete work. ")
+    if all(stash_wins):  # it holds the files as they were; the worktree may hold cut-off copies of them
+        return text + ("Move everything in the stash back into the worktree; where a file is in both places "
+                       "and differs, keep the one from the stash. Then remove the empty stash folder")
+    return text + exports + (
+        f"Compare the stash with the worktree. If the worktree is empty or has only a part of that "
+        f"content (a move that was cut off), move what is in the stash back into it, never over a "
+        f"file that is already there, and remove the empty stash folder; otherwise move the stash "
+        f"to a place you keep, outside {worktree.parent}, before {gerund} again (do not delete it: "
+        f"it can be the only full copy of a run's work)")
 
 
 def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resume") -> None:
