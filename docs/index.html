@@ -261,14 +261,14 @@
 
 <div class="wrap">
 <header>
-  <p class="eyebrow">dirtywork.run · <span class="beta">v0.15.1 beta</span> · MIT</p>
+  <p class="eyebrow">dirtywork.run · <span class="beta">v0.16.0 beta</span> · MIT</p>
   <h1>dirtywork<span class="dot">.</span></h1>
   <p class="tagline">
     <span class="think">Frontier models do the thinking.</span>
     <span class="dirty">Local models do the dirty work.</span>
   </p>
   <p class="install"><span class="p">$</span> pipx install dirtywork<span class="caret"></span></p>
-  <p class="sub-install">Installs the newest release, including <a href="#observatory-heading">Worker Observatory</a>. This page shows 0.15.1; to get exactly that version, run <code>pipx install dirtywork==0.15.1</code>.</p>
+  <p class="sub-install">Installs the newest release, including <a href="#observatory-heading">Worker Observatory</a>. This page shows 0.16.0; to get exactly that version, run <code>pipx install dirtywork==0.16.0</code>.</p>
   <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; Windows unsupported) · needs LM&nbsp;Studio (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up Claude Code as the orchestrator</a> with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
 </header>
 
@@ -307,8 +307,8 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
     <li><strong>Choose what to delegate.</strong> Compare acceptance and recorded review effort by task type, with sample counts in view.</li>
   </ul>
   <!--
-    Screenshot provenance: merged main a7cdb414bb9e0ee825e722a0dec18297723e401c
-    (PR #251), captured 2026-12-29. Both PNGs are 2560 x 2948 at 2x.
+    Screenshot provenance: merged main f9143096752ebadfa9d9722c9398ca7a283c7f6e
+    (PR #268), captured 2026-12-30. Both PNGs are 2560 x 2948 at 2x.
     Six fictional records are committed in docs/fixtures/worker-observatory/runs;
     they are illustrative data, not measured product performance. No live workers
     or real repositories are used. Capture controls use Ion, repository Atlas,
@@ -336,7 +336,7 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
       <source srcset="assets/worker-observatory-dark.png" media="(prefers-color-scheme: dark)">
       <img src="assets/worker-observatory-light.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run with its file changes and timed review controls, and the list of runs.">
     </picture>
-    <figcaption>dirtywork 0.15.1 with illustrative sample data · <a href="assets/worker-observatory-light.png">View full-size image</a></figcaption>
+    <figcaption>dirtywork 0.16.0 with illustrative sample data · <a href="assets/worker-observatory-light.png">View full-size image</a></figcaption>
   </figure>
   <p class="observatory-note observatory-requirement"><strong>Included in dirtywork 0.14.0 and later.</strong>
   Install from PyPI, then launch:</p>
@@ -348,7 +348,7 @@ dirtywork dashboard --open</code></pre></div>
 </section>
 
 <div class="beta-strip">
-  <strong>0.15.1 is a beta.</strong> It works on my setup — Bionic serving
+  <strong>0.16.0 is a beta.</strong> It works on my setup — Bionic serving
   Qwen3.6, driven by Claude Code as the orchestrator — and it is
   young everywhere else. Flags and output may shift. If it breaks on yours,
   <a href="https://github.com/JimboSchneider/dirtywork/issues">tell me what happened</a>.

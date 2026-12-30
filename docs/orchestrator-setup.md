@@ -85,8 +85,8 @@ five:
     wrote: /Users/you/.agents/skills/dirtywork/SKILL.md
     wrote: /Users/you/repos/yourproject/.agents/skills/dirtywork/SKILL.md
 
-`--agent gemini`, `--agent cursor` and `--agent copilot` write those same two
-files (`init` will say `up to date:`). The file is byte-for-byte what
+`--agent gemini`, `--agent cursor`, `--agent copilot` and `--agent grok` write
+those same two files (`init` will say `up to date:`). The file is byte-for-byte what
 `--agent claude` writes; only the directory differs. What each tool does with
 it:
 
