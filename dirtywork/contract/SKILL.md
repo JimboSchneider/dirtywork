@@ -113,14 +113,21 @@ automatically: put worker-facing conventions there, not in every brief.
 
 ### 4. Decide what happens next
 
-| What you found | Do this |
+**First make sure that the work arrived.** In docker mode `dirtywork runs show
+<slug>` must print `"export_status": "ok"`, whatever the run's status is: a run
+that ended `max_turns` or `timeout` keeps that status when its export failed
+too. If it is not `ok`, run `dirtywork runs export <slug>` before you judge
+anything, with a higher `--max-worktree-mb` or `--max-worktree-files` when a
+limit stopped the export. Never clean with `--force` before that: the docker
+volume can hold the only copy of the work.
+
+| The work is | Do this |
 |---|---|
-| the work is not in the worktree (`export_failed`, or `resume` or `runs clean` says that there is no finished export) | `dirtywork runs export <slug>`, then review. Never clean with `--force` before that: the docker volume can hold the only copy of the work |
-| the run was cut short (`interrupted`, `model_error`, `sandbox_error`) | put right what `final_message` names (it is empty when nothing but a stop ended the run), then `dirtywork resume <slug>` |
-| the work is right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
-| it is right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
-| it is close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
-| it is wrong, or still not right after two resumes | usually the brief was wrong: record `reject`, clean up as in section 5, rewrite the brief, run again from a clean base |
+| right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
+| right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
+| close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
+| not finished, because the run ended early (`max_turns`, `timeout`, `interrupted`, `model_error`, …) | put right what ended it, such as a limit or what `final_message` names, then `dirtywork resume <slug>`; feedback is optional here. If `resume` says that the worktree is missing, nothing was done: run again |
+| wrong, or still not right after two resumes | usually the brief was wrong: record `reject`, clean up as in section 5, rewrite the brief, run again from a clean base |
 
 - A **verdict** closes the review of one run. It moves no code, and it does not
   stop you from resuming that run or building on it.
@@ -132,9 +139,10 @@ automatically: put worker-facing conventions there, not in every brief.
   clean`. The earlier run takes no verdict any more (exit 2), so if you want a
   `reject` on record for the first try, record it before you resume.
 - A resume takes over the provider, model, image, `--verify` with its limits,
-  `--max-tokens`, `--allow-commit` and the three tmpfs sizes. Repeat every other
-  flag you passed, such as `--base-url`, `--reasoning-effort`, `--max-turns`,
-  `--timeout`, `--memory` and `--allow-network`.
+  `--max-tokens`, `--allow-commit` and the three tmpfs sizes. The repo and
+  the sandbox mode stay as they are; `resume` has no flag for them. Repeat every
+  other flag you passed, such as `--base-url`, `--reasoning-effort`,
+  `--max-turns`, `--timeout`, `--memory` and `--allow-network`.
 - **`--branch-from @<slug>`** makes a new worktree and a new branch that start
   from that run's work. What is not committed there yet is first committed on
   that run's own branch, as `wip: dirtywork run <slug>`. Do it before you clean
@@ -146,7 +154,10 @@ automatically: put worker-facing conventions there, not in every brief.
   decision and stops a started review timer in the run's `run.json`.
   `--review-seconds <seconds>` overrides the timer with an explicit duration. A
   run that already has a verdict is refused.
-- After a `reject`, discard the work but not the record:
+- After an `accept`, clean only when the branch is merged or pushed: `--force`
+  deletes it with its commits.
+- After a `reject`, discard the work but not the record, once you have seen that
+  the work had arrived (section 4):
   `dirtywork runs clean <slug> --force --keep-transcript`. `--force` because a
   rejected worktree has uncommitted changes and `clean` refuses to delete
   those otherwise; `--keep-transcript` keeps `run.json` and the transcript and

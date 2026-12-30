@@ -14,13 +14,14 @@ It also settles the last open point of the issue: the contract is about 50 KB an
 
 - The filter compares folders, not text, so a link or other letter case finds the same runs. A deleted repository keeps its runs and is found by its path.
 - With `--repo`, a run whose `run.json` cannot be read is left out, because nobody can tell whose it is. Without it, nothing changes.
-- A path without runs says `no runs found for <path>`, so that a wrong path does not look like a repository without runs.
+- A path without runs says `no runs found for <path>`, with `--json` on stderr, so that a wrong path does not look like a repository without runs. A subfolder or a linked worktree is a path of its own, as in `run --repo`.
+- The skill has the reader check first that the work arrived. A run that ended `max_turns` or `timeout` keeps that status when its export failed too, and cleaning it with `--force` would delete the only copy.
 - `resume` still does not take over the reasoning effort. `docs/operating.md` says so, like for `--temperature`. The skill now says to repeat it.
 - The text about verdict and resume is in the skill and not in the contract, because an agent reads the skill first and whole.
 
 **Not part of this:** filters for other `runs` commands, a repository column in the table, and issue #110 (batch), which adds a filter by batch to the same command afterwards.
 
-One brief, run by the released dirtywork 0.15.1 with a local model. The result must equal a tested reference byte for byte. The documentation and these records are written by Claude.
+Two briefs, run by the released dirtywork 0.15.1 with a local model. H2 came out of the review of H1. Each result must equal a tested reference byte for byte. The documentation and these records are written by Claude.
 
 ## Brief H1
 
@@ -418,6 +419,155 @@ NEW:
 
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider -n 6` (expect `5225 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote that was dropped.
+
+Then call finish.
+``````
+
+## Brief H2
+
+``````text
+Two follow-ups for `dirtywork runs list --repo PATH`, from a review. First, when no run belongs to PATH, `--json` still prints `[]` on stdout and now also says so on stderr, with the same sentence as the table view, so that a wrong path does not look like a repository without runs. Second, the tests get stricter: they cover a repository that was moved and left a link behind, a relative path, a path that starts with `~`, a slash at the end and control characters. Keep the code DRY and SOLID: the sentence is written once.
+
+Touch ONLY these files: `dirtywork/runs.py`, `tests/test_runs.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/runs.py`, not `/work/dirtywork/runs.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are JavaScript, CSS, HTML, Python or YAML source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the long dash and the arrow; copy each as that same character, never as an escape. Do not "fix" or reword any comment or string.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Do not search or read a file before an edit: every OLD text below is exact, and edit_file tells you when it is not found. Go straight from one pair to the next.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+2 files exist: NEVER write_file or append_file on them; use edit_file with the exact text of the blocks below.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end), except where a pair says it is a piece of one line. Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: dirtywork/runs.py
+KIND: edit_file
+old is lines 205-211 at the base; the nearest definition above the change is `cmd_list` (line 168). OLD has 7 lines, NEW has 10 lines.
+
+OLD:
+`````text
+        })
+    if getattr(args, "json", False):
+        print(json.dumps(rows, indent=2))
+        return 0
+    if not rows:
+        print("no runs found" + (f" for {_safe_line(wanted)}" if wanted else ""))
+        return 0
+`````
+
+NEW:
+`````text
+        })
+    none_found = "no runs found" + (f" for {_safe_line(wanted)}" if wanted else "")
+    if getattr(args, "json", False):
+        if wanted and not rows:
+            _tell(none_found)
+        print(json.dumps(rows, indent=2))
+        return 0
+    if not rows:
+        print(none_found)
+        return 0
+`````
+
+## PAIR 2
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 106-111 at the base; the nearest definition above the change is `_list` (line 106). OLD has 6 lines, NEW has 8 lines.
+
+OLD:
+`````text
+def _list(capsys, repo, *, as_json=True):
+    args = _build_parser().parse_args(
+        ["runs", "list", "--repo", str(repo), *(["--json"] if as_json else [])])
+    assert runs.cmd_list(args) == 0
+    out = capsys.readouterr().out
+    return json.loads(out) if as_json else out
+`````
+
+NEW:
+`````text
+def _list(capsys, repo, *flags):
+    """(stdout, stderr) of `runs list --repo`."""
+    assert runs.cmd_list(_build_parser().parse_args(["runs", "list", "--repo", str(repo), *flags])) == 0
+    return capsys.readouterr()
+
+
+def _listed(capsys, repo) -> list:
+    return [(row["slug"], row["repo"]) for row in json.loads(_list(capsys, repo, "--json").out)]
+`````
+
+## PAIR 3
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 116-122 at the base; the nearest definition above the change is `test_cmd_list_repo_shows_only_the_runs_of_that_repository` (line 114). OLD has 7 lines, NEW has 9 lines.
+
+OLD:
+`````text
+    no_docker(monkeypatch)
+    here, gone = tmp_path / "here", tmp_path / "gone"
+    here.mkdir()
+    (tmp_path / "link").symlink_to(here)
+    for slug, recorded in (("aaa-here", str(here)), ("bbb-gone", str(gone)),
+                           ("ccc-number", 0), ("ddd-none", None)):
+        _write_run(tmp_path / "runs", slug, {"status": "completed", "repo": recorded})
+`````
+
+NEW:
+`````text
+    no_docker(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    here, link, gone = (tmp_path / name for name in ("here", "link", "gone"))
+    here.mkdir()
+    link.symlink_to(here)       # as after a move that left a link behind
+    for slug, recorded in (("aaa-here", str(here)), ("bbb-gone", str(gone)), ("ccc-number", 0),
+                           ("ddd-none", None), ("fff-nul", "a\0b"), ("ggg-moved", str(link))):
+        _write_run(tmp_path / "runs", slug, {"status": "completed", "repo": recorded})
+`````
+
+## PAIR 4
+FILE: tests/test_runs.py
+KIND: edit_file
+old is lines 126-133 at the base; the nearest definition above the change is `test_cmd_list_repo_shows_only_the_runs_of_that_repository` (line 114). OLD has 8 lines, NEW has 16 lines.
+
+OLD:
+`````text
+    for path in (here, tmp_path / "link", f"{here}/../here/"):
+        assert [(r["slug"], r["repo"]) for r in _list(capsys, path)] == [("aaa-here", str(here))]
+    # A repository that was deleted still has its runs.
+    assert [r["slug"] for r in _list(capsys, gone)] == ["bbb-gone"]
+    assert "aaa-here" in _list(capsys, here, as_json=False)
+    # A wrong path must not look like a repository without runs.
+    assert _list(capsys, tmp_path / "typo") == []
+    assert _list(capsys, tmp_path / "typo", as_json=False) == f"no runs found for {tmp_path / 'typo'}\n"
+`````
+
+NEW:
+`````text
+    for path in (here, link, "here", f"{here}/../here/"):
+        assert _listed(capsys, path) == [("aaa-here", str(here)), ("ggg-moved", str(link))]
+    # A repository that was deleted still has its runs.
+    for path in (gone, "gone/", "~/gone"):
+        assert _listed(capsys, path) == [("bbb-gone", str(gone))]
+    table = _list(capsys, here)
+    assert "aaa-here" in table.out and "bbb-gone" not in table.out and table.err == ""
+
+
+def test_cmd_list_says_when_a_path_has_no_runs(tmp_path, monkeypatch, capsys):
+    """A wrong path must not look like a repository without runs, in the JSON neither."""
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
+    said = f"no runs found for {tmp_path}/a\\x1b[2Jb\n"
+    assert _list(capsys, tmp_path / "a\x1b[2Jb") == (said, "")
+    assert _list(capsys, tmp_path / "a\x1b[2Jb", "--json") == ("[]\n", said)
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider -n 6` (expect `5226 passed`).
 Do not run the full suite: the verify gate runs it once after you finish.
 If the count differs, report it; do not edit tests to make it match.
 
