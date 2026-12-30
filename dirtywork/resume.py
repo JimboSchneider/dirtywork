@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import osfs
 from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
-from .rundir import iter_run_dirs, read_run_json
+from .rundir import iter_run_dirs, read_run_json, run_json_or_none
 from .sandbox import docker_args, docker_cli, export
 from .workspace import read_tree_command
 from ctypes import byref, c_uint32
@@ -83,15 +83,6 @@ def finish_by_hand_note(worktree: Path, slug: str, volume: str | None) -> str:
 EXPORT_ACCEPTS = ("pristine", "prior")
 
 
-def _run_json_or_none(run_dir: Path) -> dict | None:
-    """run.json as a dict; None when it cannot be read or is not one."""
-    try:
-        data = read_run_json(run_dir)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def no_finished_export(run: dict) -> bool:
     """A Docker run whose export never finished: its volume may hold the only copy of its work."""
     return bool(run.get("volume")) and run.get("export_status") != "ok"
@@ -127,7 +118,7 @@ def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     worktree = run.get("worktree")
     last_time, last = str(run.get("started") or ""), None
     for run_dir in iter_run_dirs(runs_dir) if worktree else ():
-        other = None if run_dir.name == slug else _run_json_or_none(run_dir)
+        other = None if run_dir.name == slug else run_json_or_none(run_dir)
         if other is None or other.get("worktree") != worktree or _brought_no_work(run_dir, other):
             continue
         keys = ("started", "ended", "exported_at") if other.get("export_status") == "ok" else ("started",)
@@ -137,7 +128,7 @@ def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     if last or not run.get("resumed_by"):
         return last
     resumed_by = Path(runs_dir) / run["resumed_by"]
-    record = _run_json_or_none(resumed_by)
+    record = run_json_or_none(resumed_by)
     return None if record is not None and _brought_no_work(resumed_by, record) else run["resumed_by"]
 
 
@@ -330,7 +321,7 @@ def _stash_refusal(prior: dict, stashes: list, gerund: str) -> str:
     for stash in stashes:
         slug = stash.name.removeprefix(stash_dir_for(worktree, "").name)
         run_dir = Path(prior["run_dir"]).parent / slug if prior.get("run_dir") else None
-        run = _run_json_or_none(run_dir) if run_dir else None
+        run = run_json_or_none(run_dir) if run_dir else None
         never_started = run is not None and worker_never_started(run_dir, run)
         stash_wins.append(never_started and not later_run_in_worktree(run_dir.parent, run, slug))
         if run is not None and no_finished_export(run) and not never_started:

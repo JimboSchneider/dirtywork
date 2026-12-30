@@ -351,7 +351,7 @@ def test_the_stash_refusal_of_a_recorded_run_is_one_line(never_started, tmp_path
     worktree = _resumable(tmp_path, monkeypatch)
     runs.stash_dir_for(worktree, WITH_NEWLINE).mkdir()
     record = {"worktree": str(worktree), "started": "1", "volume": "v"}
-    monkeypatch.setattr("dirtywork.resume._run_json_or_none", lambda run_dir: record)
+    monkeypatch.setattr("dirtywork.resume.run_json_or_none", lambda run_dir: record)
     monkeypatch.setattr("dirtywork.resume.worker_never_started", lambda *a: never_started)
     assert COMMANDS["resume"]("s1") == 2
     err = capsys.readouterr().err

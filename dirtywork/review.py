@@ -60,6 +60,32 @@ def _terminal_event(run_dir):
         return None
 
 
+# The ends of a run whose `final_message` is what the worker said.
+_WORKER_ENDS = ("completed", "verify_failed", "unchanged", "export_failed")
+
+
+def worker_words(fields: dict) -> tuple[str | None, str | None]:
+    """(what the worker said last, dirtywork's reason for a run that failed), from the JSON or the
+    record of a run. `final_message` holds one or the other, by the way the run ended."""
+    def text(key):
+        value = fields.get(key)
+        return value if isinstance(value, str) and value else None
+
+    status, final = fields.get("status"), text("final_message")
+    limit = text("watchdog_violation")
+    # A limit found after the worker had finished turns `completed` into a failure (final_status)
+    # and keeps its message. A limit that ended the run is itself the final message.
+    turned = status in ("budget_exceeded", "sandbox_error") and limit is not None and final != limit
+    if status in _WORKER_ENDS or turned:
+        said, reason = final, limit if turned else None
+    else:
+        said, reason = None, final
+    if status == "export_failed":
+        export = text("export_status")
+        reason = export if export and export.startswith("export_failed") else text("finalize_error")
+    return said or text("last_assistant_text"), reason
+
+
 def final_status(status, extra) -> str:
     """Spec: an export failure must be visible in the final status even
     though it is not one of Runner's own terminal states. `finalize_error`

@@ -126,6 +126,15 @@ def recorded_batch(data: dict) -> str | None:
     return name if valid_batch_name(name) else None
 
 
+def run_json_or_none(run_dir: Path) -> dict | None:
+    """run.json as a dict; None when it cannot be read or is not one."""
+    try:
+        data = read_run_json(run_dir)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 class RunJsonConflict(OSError):
     """The run changed after the caller read it."""
 
