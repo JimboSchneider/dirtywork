@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -124,8 +125,15 @@ class ExportInProgress(OSError):
     """A `runs export` or `runs clean` of this run holds the export lock."""
 
 
+# What an attempt to lock raises when another holds the lock (Windows says EACCES or EDEADLK).
+_LOCK_HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
+
+
 @contextmanager
-def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
+def file_lock(lock: Path, wait: float, busy_exc, busy_msg: str, *, on_wait=None):
+    """An exclusive OS lock on the file `lock`, made if need be. Waits up to `wait` seconds for
+    another holder and calls `on_wait` before each new attempt, then raises `busy_exc`. A file
+    that cannot be locked at all raises OSError at once."""
     # Keep the inode in place: unlinking a lock lets a second writer lock a
     # different inode. OS locks are released even if the process is killed.
     fd = open_nofollow(lock, os.O_RDWR | os.O_CREAT, 0o600, cloexec=True)
@@ -152,9 +160,13 @@ def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
             try:
                 acquire()
                 break
-            except OSError:
+            except OSError as e:
+                if e.errno not in _LOCK_HELD:
+                    raise
                 if time.monotonic() >= deadline:
                     raise busy_exc(f"{busy_msg}: {lock}")
+                if on_wait is not None:
+                    on_wait()
                 time.sleep(0.01)
         try:
             yield
@@ -165,7 +177,7 @@ def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
 
 
 def _run_json_lock(run_dir: Path):
-    return _file_lock(run_dir / ".run.json.lock", 5, OSError, "run metadata is busy")
+    return file_lock(run_dir / ".run.json.lock", 5, OSError, "run metadata is busy")
 
 
 def export_lock(run_dir: Path):
@@ -173,7 +185,7 @@ def export_lock(run_dir: Path):
     that `runs end`, which only asks whether it is held, does not make another command refuse.
     A different file from the run.json lock, which update_run_json takes while
     this one is held."""
-    return _file_lock(run_dir / ".export.lock", 0.2, ExportInProgress, "export is in progress")
+    return file_lock(run_dir / ".export.lock", 0.2, ExportInProgress, "export is in progress")
 
 
 def export_busy_text(slug: str) -> str:

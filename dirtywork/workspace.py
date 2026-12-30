@@ -7,10 +7,13 @@ import shlex
 import stat
 import subprocess
 import tempfile
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from . import cancel
 from .osfs import open_nofollow
+from .rundir import file_lock
 
 MAX_CONTEXT_CHARS = 32_000
 # Separate from tools.MAX_READ_BYTES (also 5 MB) even though the value is the
@@ -71,6 +74,34 @@ def make_slug(task: str, now: datetime, salt: str | None = None) -> str:
     return f"{base}-{now.strftime('%m%d%H%M%S')}-{salt}"
 
 
+def common_git_dir(repo: Path) -> Path:
+    """The git directory that all worktrees of the repository share, resolved."""
+    res = _git(repo, "rev-parse", "--git-common-dir")
+    if res.returncode != 0:
+        raise WorkspaceError(f"cannot locate git common dir for {repo}")
+    common = Path(res.stdout.strip())
+    return (common if common.is_absolute() else repo / common).resolve()
+
+
+WORKTREE_LOCK = "dirtywork-worktree.lock"
+LOCK_WAIT_SECONDS = 300
+
+
+@contextmanager
+def _worktree_lock(repo: Path):
+    """`git worktree add` reads the files of every other worktree, and fails on one that a
+    second add has only half written. So the runs of a repository take turns. Without a lock
+    a run goes on all the same: the failure is rare, a run that cannot start is certain."""
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(file_lock(
+                common_git_dir(repo) / WORKTREE_LOCK, LOCK_WAIT_SECONDS, OSError,
+                "another worktree is being made", on_wait=cancel.raise_pending))
+        except OSError:
+            pass
+        yield
+
+
 def create_worktree(repo: Path, slug: str, branch_from: str | None, *,
                      no_checkout: bool = False) -> Path:
     worktrees_dir = repo / ".worktrees"
@@ -101,31 +132,32 @@ def create_worktree(repo: Path, slug: str, branch_from: str | None, *,
             f"pre-existing file, directory, or symlink at the exact destination"
         )
 
-    ref = branch_from or "HEAD"
-    branch = f"dirtywork/{slug}"
-    existed = _git(repo, "rev-parse", "--verify", "--quiet",
-                    f"refs/heads/{branch}").returncode == 0
-    args = ["worktree", "add"]
-    if no_checkout:
-        args.append("--no-checkout")
-    args += ["-b", branch, "--", str(rel), ref]
-    res = _git(repo, *args)
-    if res.returncode != 0:
-        if not existed:
-            _git(repo, "branch", "-D", branch)  # best-effort cleanup; ignore result
-        raise WorkspaceError(f"git worktree add failed: {res.stderr.strip()}")
+    with _worktree_lock(repo):
+        ref = branch_from or "HEAD"
+        branch = f"dirtywork/{slug}"
+        existed = _git(repo, "rev-parse", "--verify", "--quiet",
+                        f"refs/heads/{branch}").returncode == 0
+        args = ["worktree", "add"]
+        if no_checkout:
+            args.append("--no-checkout")
+        args += ["-b", branch, "--", str(rel), ref]
+        res = _git(repo, *args)
+        if res.returncode != 0:
+            if not existed:
+                _git(repo, "branch", "-D", branch)  # best-effort cleanup; ignore result
+            raise WorkspaceError(f"git worktree add failed: {res.stderr.strip()}")
 
-    worktree = repo / rel
-    # Never `.resolve()` the joined path and compare — that variant passes
-    # wrongly when a component is a symlink. Resolve each side separately.
-    expected_parent = repo.resolve() / ".worktrees"
-    if expected_parent not in worktree.resolve().parents:
-        remove_worktree(repo, slug)
-        raise WorkspaceError(
-            f"worktree resolved to {worktree.resolve()}, outside the expected "
-            f"{expected_parent} — refusing (a symlinked .worktrees or ref "
-            f"could redirect git worktree add outside the repo)"
-        )
+        worktree = repo / rel
+        # Never `.resolve()` the joined path and compare — that variant passes
+        # wrongly when a component is a symlink. Resolve each side separately.
+        expected_parent = repo.resolve() / ".worktrees"
+        if expected_parent not in worktree.resolve().parents:
+            remove_worktree(repo, slug)
+            raise WorkspaceError(
+                f"worktree resolved to {worktree.resolve()}, outside the expected "
+                f"{expected_parent} — refusing (a symlinked .worktrees or ref "
+                f"could redirect git worktree add outside the repo)"
+            )
     return worktree
 
 
@@ -143,13 +175,7 @@ def ensure_worktrees_excluded(repo: Path) -> None:
     # info/exclude even when `repo` is itself a linked worktree — a linked
     # worktree's --git-dir is its private .git/worktrees/<name> dir, but git only
     # ever consults the common/shared info/exclude for status/ignore purposes.
-    common_res = _git(repo, "rev-parse", "--git-common-dir")
-    if common_res.returncode != 0:
-        raise WorkspaceError(f"cannot locate git common dir for {repo}")
-    common = Path(common_res.stdout.strip())
-    if not common.is_absolute():
-        common = repo / common
-    common = common.resolve()
+    common = common_git_dir(repo)
 
     exclude_res = _git(repo, "rev-parse", "--git-path", "info/exclude")
     if exclude_res.returncode != 0:

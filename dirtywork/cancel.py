@@ -132,6 +132,14 @@ def release() -> None:
         raise RunCancelled(signum)
 
 
+def raise_pending() -> None:
+    """Raise a signal remembered while held, and leave the gate as it is otherwise: for a wait
+    that a signal must end while the gate holds it."""
+    gate = _gate()
+    if gate is not None and gate.pending is not None:
+        release()
+
+
 def hold_interrupts() -> None:
     """From now on a Ctrl-C is counted, not raised; inside first_interrupt_raises() too."""
     gate = _gate()
