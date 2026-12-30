@@ -116,13 +116,31 @@
     return repo.split(/[\\/]/).filter(Boolean).pop() || repo;
   }
 
-  function filterRuns(runs, {scope = 'all', query = '', now = new Date()} = {}) {
+  // The batches of some runs, in the order of the runs, so newest first for the server's list.
+  function batches(runs) {
+    const found = new Map();
+    for (const {batch, repo} of runs) {
+      if (!batch) continue;
+      if (!found.has(batch)) found.set(batch, new Set());
+      found.get(batch).add(repo || '');
+    }
+    return [...found].map(([name, repos]) => ({name, repos: [...repos]}));
+  }
+
+  function batchLabel({name, repos}, withRepository) {
+    if (!withRepository) return name;
+    const where = repos.length === 1 ? repositoryName(repos[0]) : counted(repos.length, 'repository', 'repositories');
+    return `${name} · ${where}`;
+  }
+
+  function filterRuns(runs, {scope = 'all', query = '', batch = '', now = new Date()} = {}) {
     const search = typeof query === 'string' ? query.toLowerCase().trim() : '';
     return runs.filter(run => {
+      if (batch && run.batch !== batch) return false;
       if (scope === 'active' && run.activity_state !== 'running') return false;
       if (scope === 'review' && !needsReview(run)) return false;
       if (!search) return true;
-      return [run.task, run.slug, run.model, run.repo, run.worktree, run.branch, run.status, run.verdict,
+      return [run.task, run.slug, run.model, run.repo, run.worktree, run.branch, run.status, run.verdict, run.batch,
         run.task_type && run.task_type.label, ending(run).text, reviewState(run)?.text,
         listWhen(run.started, now), repositoryName(run.repo)]
         .some(value => typeof value === 'string' && value.toLowerCase().includes(search));
@@ -136,11 +154,11 @@
   }
 
   // The next older waiting run in the filter, then the newest one; only then one outside the filter.
-  function nextToReview(runs, current, {scope, query} = {}) {
+  function nextToReview(runs, current, {scope, query, batch} = {}) {
     const at = runs.findIndex(run => run.slug === current);
     const waiting = list => list.filter(run => run.slug !== current && needsReview(run));
     const pick = list => list.find(run => runs.indexOf(run) > at) || list[0];
-    const inside = pick(waiting(filterRuns(runs, {scope, query})));
+    const inside = pick(waiting(filterRuns(runs, {scope, query, batch})));
     const run = inside || pick(waiting(runs));
     return run ? {run, outside: !inside} : null;
   }
@@ -175,5 +193,5 @@
   }
 
   return {taskTitle, needsReview, ending, verdictText, reviewState, dayGroup, listWhen, startedLine, repositoryName, nextToReview, topLine,
-    scopeSnapshot, filterRuns, runCounts, outcomeNote, sentences, counted, whole};
+    scopeSnapshot, batches, batchLabel, filterRuns, runCounts, outcomeNote, sentences, counted, whole};
 });

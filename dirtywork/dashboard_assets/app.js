@@ -100,6 +100,7 @@
   const savedRepository = stored('repository');
   state.repository = savedRepository?.startsWith('repo:') ? savedRepository.slice(5) : null;
   state.runScope = ['all', 'active', 'review'].includes(stored('runScope')) ? stored('runScope') : 'all';
+  state.batch = stored('batch') || '';
   const number = value => value == null ? '—' : presentation.whole.format(value);
   const compactNumber = value => value == null ? '—' : new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1}).format(value);
   const duration = value => {
@@ -145,6 +146,19 @@
       if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
       return node;
     });
+  }
+  // A refresh must not undo a choice that is still being made: a select moves before it says `change`.
+  // So the page writes its value only when what that stands for (`own`) changed, or when the value
+  // read before this refresh (`pending`) is no longer offered.
+  function keepChoice(select, {value, own, offered, pending}) {
+    if (select.dataset.own !== own || !offered.has(pending)) select.value = value;
+    else if (select.value !== pending) select.value = pending;
+    select.dataset.own = own;
+  }
+  function optionFor(value) {
+    const node = element('option');
+    node.value = value;
+    return node;
   }
   // The status words of a run: for its row, its header and its menu entry.
   const statusStates = run => [presentation.reviewState(run), presentation.ending(run)];
@@ -378,7 +392,8 @@
   const focusQuietly = node => node.focus({preventScroll: true});
   // How the server holds a note does not decide whether it was saved: outer space aside.
   const sameNote = (one, other) => String(one ?? '').trim() === String(other ?? '').trim();
-  const nextRun = run => presentation.nextToReview(state.snapshot.runs, run.slug, {scope: state.runScope, query: state.query});
+  const nextRun = run => presentation.nextToReview(state.snapshot.runs, run.slug,
+    {scope: state.runScope, query: state.query, batch: state.batch});
   // Where the keyboard goes once a review control is gone: never to Accept.
   function focusAfterReview() {
     focusQuietly($(!$('review-timer').hidden ? 'review-timer' : !$('next-review').hidden ? 'next-review' : 'review-summary-title'));
@@ -569,7 +584,9 @@
       repositoryChosen();
     }
     // Still unlisted: the run was removed, or a save under way refused the change of repository.
-    if (listed(state.snapshot)) openRun(slug, false);
+    if (!listed(state.snapshot)) return;
+    leaveBatch(slug);
+    openRun(slug, false);
   }
   const attention = window.DirtyworkAttention.connect({document, window, stored, remember, storageKey, open: openNotified, check: () => refresh()});
   function renderRepositoryScope() {
@@ -593,9 +610,7 @@
       if (previous.nextSibling !== option) select.insertBefore(option, previous.nextSibling);
       previous = option;
     }
-    if (select.dataset.repository !== value || !keys.has(choiceBeforePoll)) select.value = value;
-    else if (select.value !== choiceBeforePoll) select.value = choiceBeforePoll;
-    select.dataset.repository = value;
+    keepChoice(select, {value, own: value, offered: keys, pending: choiceBeforePoll});
     select.disabled = state.reviewBusy || Boolean(state.taskTypeBusy);
     const all = state.repository === null;
     const scope = all ? 'All repositories' : 'This repository';
@@ -634,6 +649,7 @@
       state.repository = null;
       state.repositoryNotice = 'Saved repository is no longer available; showing all repositories. ';
       remember('repository', '');
+      chooseBatch('');
       state.detailRevision++;
       snapshot = state.allSnapshot;
     }
@@ -650,6 +666,7 @@
     showPanel(hasDetail);
     $('empty').hidden = snapshot.runs.length > 0;
     renderRepositoryScope();
+    renderBatches();
     renderList();
     renderOutcomes();
     renderTopLine();
@@ -667,6 +684,7 @@
     state.repositoryNotice = '';
     state.detailRevision++;
     state.limit = 8;
+    chooseBatch('');
     remember('repository', value);
     applyRepositoryScope();
     loadDetail();
@@ -675,7 +693,9 @@
   // The repository decides which runs; the filter and the search do not.
   $('review-newest').addEventListener('click', () => {
     const [newest] = presentation.filterRuns(state.snapshot.runs, {scope: 'review'});
-    if (newest) openRun(newest.slug, true);
+    if (!newest) return;
+    leaveBatch(newest.slug);
+    openRun(newest.slug, true);
   });
   // A pending open belongs to one selection, so each call replaces it.
   function selectRun(slug, opening = null) {
@@ -690,10 +710,39 @@
     showPanel(false);
     loadDetail();
   }
+  function chooseBatch(name) {
+    state.batch = name;
+    remember('batch', name);
+  }
+  function showBatch(name) {
+    chooseBatch(name);
+    state.limit = 8;
+    renderBatches();
+    renderList();
+  }
+  // A run opened from elsewhere must not be left out of the list by the chosen batch.
+  function leaveBatch(slug) {
+    if (state.batch && state.snapshot.runs.find(run => run.slug === slug)?.batch !== state.batch) showBatch('');
+  }
+  function renderBatches() {
+    const found = presentation.batches(state.snapshot.runs);
+    if (state.batch && !found.some(batch => batch.name === state.batch)) chooseBatch('');
+    const select = $('batch');
+    const names = ['', ...found.map(batch => batch.name)];
+    const labels = ['All runs', ...found.map(batch => presentation.batchLabel(batch, state.repository === null))];
+    const pending = select.value;
+    keyedChildren(select, names, index => optionFor(names[index])).forEach((node, index) => put(node, labels[index]));
+    keepChoice(select, {value: state.batch, own: state.batch, offered: new Set(names), pending});
+    // A long name is cut in the closed select.
+    select.title = labels[names.indexOf(state.batch)];
+    $('batch-control').hidden = !found.length;
+  }
+  $('batch').addEventListener('change', () => showBatch($('batch').value));
   function renderList() {
     const allRuns = state.snapshot.runs;
-    const runs = presentation.filterRuns(allRuns, {scope: state.runScope, query: state.query});
-    const counts = presentation.runCounts(allRuns);
+    const {batch} = state;
+    const runs = presentation.filterRuns(allRuns, {scope: state.runScope, query: state.query, batch});
+    const counts = presentation.runCounts(presentation.filterRuns(allRuns, {batch}));
     for (const scope of ['all', 'active', 'review']) {
       set('filter-count-' + scope, number(counts[scope]));
       $('filter-' + scope).setAttribute('aria-pressed', String(scope === state.runScope));
@@ -701,29 +750,24 @@
     set('run-count', presentation.counted(runs.length, ...(state.query ? ['match', 'matches'] : ['run', 'runs'])));
     renderNextButton();
     const jump = $('run-jump');
-    const jumpScope = JSON.stringify([state.repository, state.runScope, state.query]);
     const choiceBeforePoll = jump.value;
     const jumpKeys = new Set(['', ...runs.map(run => run.slug)]);
     const days = byDay(runs);
-    const option = value => { const node = element('option'); node.value = value; return node; };
     const [prompt, ...groups] = keyedChildren(jump, ['', ...days.map(([day]) => 'day:' + day)],
-      index => index ? element('optgroup') : option(''));
+      index => index ? element('optgroup') : optionFor(''));
     // The page ships this entry as "Loading runs…".
     put(prompt, 'Select a run…');
     days.forEach(([day, dayRuns], group) => {
       groups[group].label = day;
-      keyedChildren(groups[group], dayRuns.map(run => run.slug), index => option(dayRuns[index].slug))
+      keyedChildren(groups[group], dayRuns.map(run => run.slug), index => optionFor(dayRuns[index].slug))
         .forEach((node, index) => {
           const run = dayRuns[index];
           put(node, `${presentation.listWhen(run.started)} · ${presentation.taskTitle(run.task, run.slug)} · ${statusWords(run)} · ${run.slug}`);
         });
     });
     const selectedInScope = runs.some(run => run.slug === state.selected);
-    if (jump.dataset.scope !== jumpScope || jump.dataset.selected !== state.selected || !jumpKeys.has(choiceBeforePoll)) {
-      jump.value = selectedInScope ? state.selected : '';
-    } else if (jump.value !== choiceBeforePoll) jump.value = choiceBeforePoll;
-    jump.dataset.scope = jumpScope;
-    jump.dataset.selected = state.selected;
+    keepChoice(jump, {value: selectedInScope ? state.selected : '', offered: jumpKeys, pending: choiceBeforePoll,
+      own: JSON.stringify([state.repository, state.runScope, state.query, batch, state.selected])});
     jump.disabled = !runs.length;
     // All of today and yesterday is listed, and a selected run further down in its place.
     const recent = new Set(days.filter(([day]) => day === 'Today' || day === 'Yesterday').flatMap(([, dayRuns]) => dayRuns));
@@ -737,8 +781,9 @@
     $('more-runs').hidden = rows.length - shown.length >= runs.length;
     $('no-matches').hidden = runs.length > 0 && selectedInScope;
     set('no-matches', runs.length ? 'Choose a run from this filter. Your current selection is unchanged.'
-      : state.query ? 'No runs match this search in the selected filter.' : state.runScope === 'active'
-      ? 'No active workers right now.' : state.runScope === 'review' ? 'No runs are waiting for review.' : 'No saved runs yet.');
+      : state.query ? 'No runs match this search in the selected filter.'
+      : state.runScope === 'active' ? `No active workers ${batch ? 'in this batch ' : ''}right now.`
+      : state.runScope === 'review' ? `No runs ${batch ? 'of this batch ' : ''}are waiting for review.` : 'No saved runs yet.');
   }
   // Days in the order of the runs: [[heading, runs], …].
   function byDay(runs) {
@@ -1032,6 +1077,8 @@
     set('run-repository', run.repo || 'Not recorded');
     set('run-worktree', run.worktree || 'Not recorded');
     set('run-branch', run.branch || 'Not recorded');
+    $('run-batch-row').hidden = !run.batch;
+    set('run-batch', run.batch);
     chips($('run-status'), run);
     setTone('verdict', run.verdict === 'reject');
     setTone('verification', run.verify?.passed === false);
