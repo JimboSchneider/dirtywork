@@ -529,8 +529,8 @@ class RunStore:
         review_started = timestamp(metadata.get("review_started_at"))
         reviewing = bool(review_started and review_started <= now and verdict is None and not metadata.get("resumed_by"))
         run = {k: text(metadata.get(k)) for k in
-               ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note",
-                "batch")}
+               ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note")}
+        run["batch"] = rundir.recorded_batch(metadata) or ""
         # Metadata and transcript reads already bound the complete brief to 1 MiB.
         # Preview limits must not discard classification or distinct-task evidence.
         task = metadata.get("task") if isinstance(metadata.get("task"), str) else ""

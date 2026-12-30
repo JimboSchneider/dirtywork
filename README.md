@@ -75,7 +75,7 @@ Full model, known exposures and the host-mode caveats:
 | Unsupported | Windows | the unit suite runs on `windows-latest` in CI as an advisory (allowed-to-fail) job with a per-file pass/fail/error/skip table and, since #96 tier 1, runs to completion — the three POSIX-only crashes (`killpg`, `O_NOFOLLOW`, `os.kill(pid, 0)`) have Windows branches; Windows remains unsupported until an integration suite passes (Docker mode there is untested) (see the note in [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)); the plan is [#96](https://github.com/JimboSchneider/dirtywork/issues/96); **WSL2 is the way in — note below** |
 **Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Native
 Windows no longer crashes on the three POSIX-only calls (0.13.0, #96 tier 1), but the unit suite
-still fails there in 687 places (CI, 2026-12-29) — the tier-2 list on
+still fails there in 702 places (CI, 2026-12-30) — the tier-2 list on
 [#96](https://github.com/JimboSchneider/dirtywork/issues/96) — so it stays unsupported. Inside
 WSL2 it's the CI-tested Linux path. What to get right — the first report hit the third and fourth:
 
@@ -173,7 +173,7 @@ with `--repo`, in the project — so Claude knows how to brief a run, read its J
 worktree, resume with feedback and record a verdict. Ask it to delegate a task to dirtywork. Codex
 CLI, Gemini CLI, Cursor, Copilot and Grok Build read the same file from one shared directory:
 `dirtywork init --agent codex --repo .` writes it to `.agents/skills/dirtywork/` (home and project),
-and `--agent gemini|cursor|copilot` write those same two files. Codex CLI has driven a real run this
+and `--agent gemini|cursor|copilot|grok` write those same two files. Codex CLI has driven a real run this
 way *(one report, 2026-08-29: brief → run → host verify → verdict on a Vite project; the worker image
 needed Node 22 for it, hence 0.13)*. So has Grok Build, in two small test projects *(2026-12-29: it
 also turned down a run whose tests passed but whose result was wrong, and sent it back with
@@ -285,7 +285,7 @@ folders and metric definitions, see the [dashboard operating guide](https://gith
 
 ### Several briefs at once
 
-`dirtywork batch` (new after 0.15.1) starts many small, independent jobs in one
+`dirtywork batch` (new in 0.16.0) starts many small, independent jobs in one
 repository, keeps four of them working at a time, and gives you one report:
 
     dirtywork batch briefs.json --repo ~/repos/site --name footer-links --verify "node --test"

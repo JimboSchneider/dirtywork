@@ -90,13 +90,13 @@ has ended: the container and the volume are removed after the end is recorded,
 and that can take minutes when Docker does not answer. Wait for the process to
 end or for this file, not for `run.json`.
 
-`--batch NAME` and `--task-file PATH` (on `run`, new after 0.15.1). `--batch` records
+`--batch NAME` and `--task-file PATH` (on `run`, new in 0.16.0). `--batch` records
 a batch name with the run, for `runs list --batch`; `resume` takes it over. A name has
 lower-case letters, digits and hyphens, starts with a letter or digit, and is at most 64
 characters long. `--task-file` reads the task from a file; give either the file or
 `<task>`. A file that cannot be read, is empty or is over the limit exits 2.
 
-**`dirtywork batch`** (new after 0.15.1) starts one `dirtywork run` for each brief, keeps
+**`dirtywork batch`** (new in 0.16.0) starts one `dirtywork run` for each brief, keeps
 `--jobs` of them working (default 4), and prints one report. All briefs work in one
 repository. It takes every flag of `run` except `--batch`, `--task-file`,
 `--run-info-file` and `--result-file`, and passes them to each run. `--model` may be
@@ -222,7 +222,7 @@ and an empty text is accepted and stores an empty note. A later verdict that
 brings no `--note` keeps the note. The dashboard applies the same length rule
 to its review notes.
 
-`dirtywork runs list --json` prints a JSON array with one object per run. New after 0.15.1: each
+`dirtywork runs list --json` prints a JSON array with one object per run. New in 0.16.0: each
 object names its `repo` (null when `run.json` cannot be read), and `--repo PATH` keeps only the
 runs of the repository at that path, without those whose `run.json` cannot be read. PATH is the
 folder that was given to `run --repo`: a subfolder or a linked worktree is listed under its own
@@ -677,7 +677,7 @@ signal, and `sandbox_error` for a sandbox that fails to start.
 `base_commit` and `provider` (`"openai"`, `"anthropic"`, or `"ollama"`) are present on
 every post-preflight payload. `resumed_from` is
 the slug of the run this one continued, or `null` if this was a fresh run.
-`batch` (new after 0.15.1) is the batch name of the run, or `null`; it is on every
+`batch` (new in 0.16.0) is the batch name of the run, or `null`; it is on every
 payload too.
 `finalize_error`, `watchdog_violation` and `watchdog_violation_kind` are
 added on the normal end-of-run path — i.e. whenever `runner.run()` returns a

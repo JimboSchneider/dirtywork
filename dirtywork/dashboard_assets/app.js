@@ -655,7 +655,9 @@
     }
     state.snapshot = snapshot;
     if (!snapshot.runs.some(run => run.slug === state.selected)) {
-      state.selected = snapshot.runs.find(run => run.activity_state === 'running')?.slug || snapshot.runs[0]?.slug || null;
+      const inBatch = presentation.filterRuns(snapshot.runs, {batch: state.batch});
+      const from = inBatch.length ? inBatch : snapshot.runs;
+      state.selected = (from.find(run => run.activity_state === 'running') || from[0])?.slug || null;
       state.detail = null;
       state.opening = null;
       state.detailRevision++;

@@ -169,7 +169,7 @@ container settings above do not change. The export step still runs with
 
 ### A briefs file from someone else
 
-`dirtywork batch` (new after 0.15.1) reads briefs from a file, and that file may come from
+`dirtywork batch` (new in 0.16.0) reads briefs from a file, and that file may come from
 someone else. Read it first: a brief tells a worker what to do in your repository, and its
 `verify` command runs in the sandbox. What the file cannot do:
 

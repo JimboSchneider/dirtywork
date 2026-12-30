@@ -153,13 +153,14 @@
       review: runs.filter(needsReview).length};
   }
 
-  // The next older waiting run in the filter, then the newest one; only then one outside the filter.
+  // The next older waiting run in the filter, then the newest one; then the same in the chosen batch
+  // without the filter; only then outside the batch.
   function nextToReview(runs, current, {scope, query, batch} = {}) {
     const at = runs.findIndex(run => run.slug === current);
     const waiting = list => list.filter(run => run.slug !== current && needsReview(run));
     const pick = list => list.find(run => runs.indexOf(run) > at) || list[0];
     const inside = pick(waiting(filterRuns(runs, {scope, query, batch})));
-    const run = inside || pick(waiting(runs));
+    const run = inside || pick(waiting(filterRuns(runs, {batch}))) || pick(waiting(runs));
     return run ? {run, outside: !inside} : null;
   }
 

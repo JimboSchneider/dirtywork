@@ -21,7 +21,7 @@ Day-to-day usage once dirtywork is installed: running a task, reviewing and resu
   `reasoning_effort` on every request (`none`, `low`, `medium`, `high` are
   typical; the value is passed through unvalidated and omitted when unset).
   The openai and ollama providers send it, anthropic ignores it. It is recorded
-  on `run_start` and, after 0.15.1, in `run.json`, so `dirtywork runs show`
+  on `run_start` and, since 0.16.0, in `run.json`, so `dirtywork runs show`
   prints it. `resume` does not inherit it, like `--temperature`.
 
   > **The worker cannot install dependencies in docker mode** (`--network none`,
@@ -36,7 +36,7 @@ Day-to-day usage once dirtywork is installed: running a task, reviewing and resu
   > as an untracked path. If the gate needs a tool the image lacks, build a
   > derived image (see the recipe next to `--image` in [Machine
   > contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md#machine-contract)).
-- **A long task:** `--task-file PATH` (new after 0.15.1) reads it from a UTF-8 file, in
+- **A long task:** `--task-file PATH` (new in 0.16.0) reads it from a UTF-8 file, in
   place of the text on the command line. The limit is 64,000 characters.
 - **Many small tasks:** see [Running several briefs at once](#running-several-briefs-at-once).
 - **Clean up a run:** `dirtywork runs clean <slug>` — see
@@ -78,14 +78,14 @@ date, batch or any of those status words. The Active, Needs review and All filte
 search narrow only the run list within the repository scope; they do not change
 Outcomes or token totals.
 
-**Batch** (new after 0.15.1) appears above the search when the chosen repository has runs
+**Batch** (new in 0.16.0) appears above the search when the chosen repository has runs
 of a [batch](#running-several-briefs-at-once). Choose one, and the list, its three counts, the
 search and **Next run to review** stay inside it. When nothing in the batch waits any
 more, the button goes on to the next run outside it and says so. The line at the top,
 Outcomes and the token totals still cover the whole repository. Newest batches come
-first, and with all repositories shown each one names its repository. Opening a run from
-outside the batch, by a notification for example, or choosing another repository sets it
-back to **All runs**. The details of a run name its batch.
+first, and with all repositories shown each one names its repository. A clicked
+notification or **Review the newest** that opens a run outside the batch, or choosing
+another repository, sets it back to **All runs**. The details of a run name its batch.
 
 A finished worker is not an accepted result, so the two are said apart:
 
@@ -501,7 +501,7 @@ changes against the base commit — not as its old commit history. Host mode
 
 ## Running several briefs at once
 
-`dirtywork batch` (new after 0.15.1) is for many small jobs that do not depend on
+`dirtywork batch` (new in 0.16.0) is for many small jobs that do not depend on
 each other, all in one repository. It starts an ordinary `dirtywork run` for each,
 keeps four working at a time, and ends with one report.
 
@@ -614,9 +614,9 @@ work from that directory (plus best-effort docker/git lookups) independently
 of whether the run is still going:
 
 - `dirtywork runs list [--repo PATH] [--batch NAME] [--json]` — every run under
-  `~/.dirtywork/runs`, or with `--repo` (new after 0.15.1) only those of the
+  `~/.dirtywork/runs`, or with `--repo` (new in 0.16.0) only those of the
   repository at that path, also when it was deleted since, or with `--batch`
-  (new after 0.15.1) only those of that batch: slug,
+  (new in 0.16.0) only those of that batch: slug,
   status, an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended` or
   `unknown`), when it started, its place in a resume chain, branch, whether the
   worktree still exists, and container/volume state. A run whose `run.json` says
@@ -924,8 +924,8 @@ without being cut.
 `dirtywork init` writes the Claude Code skill that teaches an agent to drive dirtywork to
 `~/.claude/skills/dirtywork/SKILL.md`; `--repo PATH` writes a project copy too (commit it so the
 whole team's Claude gets it); `--no-user` skips the home copy;
-`--agent codex` (or `gemini`, `cursor`, `copilot`) writes the same file to `.agents/skills/` instead —
-the directory those four tools and Grok Build share. The file is stamped, so re-running
+`--agent codex` (or `gemini`, `cursor`, `copilot`, `grok`) writes the same file to `.agents/skills/` instead —
+the directory those five tools share. The file is stamped, so re-running
 `init` after an upgrade refreshes an unmodified copy and leaves one you edited alone unless you pass
 `--force` (`skipped (locally modified)` and exit 1 tell you which). `dirtywork init --stdout` prints
 the skill; `dirtywork contract` prints the machine contract — every flag, the
