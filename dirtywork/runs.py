@@ -39,7 +39,7 @@ LIST_COLUMNS = ("slug", "status", "activity_state", "started", "resumed", "branc
                 "container", "volume")
 SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
                "context_window", "reasoning_effort", "turns",
-               "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
+               "resumed_from", "resumed_by", "batch", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
 from .termtext import (CONTROL_CHARS as _CONTROL_CHARS, safe_line as _safe_line, safe_text as _safe_text,
@@ -166,9 +166,10 @@ def _same_repo(recorded, wanted: str) -> bool:
 
 
 def cmd_list(args) -> int:
-    wanted = getattr(args, "repo", None)
-    if wanted is not None:
-        wanted = os.path.realpath(os.path.expanduser(wanted))
+    repo, wanted_batch = getattr(args, "repo", None), getattr(args, "batch", None)
+    if repo is not None:
+        repo = os.path.realpath(os.path.expanduser(repo))
+    filtered = repo is not None or wanted_batch is not None
     containers, volumes = _docker_state()
     rows = []
     for run_dir in rundir.iter_run_dirs(rundir.RUNS_DIR):
@@ -178,12 +179,14 @@ def cmd_list(args) -> int:
             if not isinstance(data, dict):
                 raise ValueError("run.json is not a JSON object")
         except (OSError, ValueError) as e:
-            if wanted is None:      # whose run this was cannot be read either
+            if not filtered:    # whose run this was cannot be read either
                 rows.append({"slug": slug, "status": "?", "activity_state": "unknown", "started": "?",
-                             "resumed": "?", "repo": None, "branch": "?", "worktree": "?",
+                             "resumed": "?", "repo": None, "batch": None, "branch": "?", "worktree": "?",
                              "container": "?", "volume": "?", "error": f"unreadable run.json: {e}"})
             continue
-        if wanted is not None and not _same_repo(data.get("repo"), wanted):
+        batch = rundir.recorded_batch(data)
+        if (repo is not None and not _same_repo(data.get("repo"), repo)
+                or wanted_batch is not None and batch != wanted_batch):
             continue
         present = _worktree_present(data.get("repo", ""), data.get("worktree", ""))
         container_name = data.get("container")
@@ -198,21 +201,27 @@ def cmd_list(args) -> int:
             "resumed_from": data.get("resumed_from"),
             "resumed_by": data.get("resumed_by"),
             "repo": data.get("repo"),
+            "batch": batch,
             "branch": data.get("branch", "?"),
             "worktree": "?" if present is None else ("yes" if present else "no"),
             "container": containers.get(container_name, "-") if container_name else "-",
             "volume": ("present" if volume_name in volumes else "absent") if volume_name else "-",
         })
-    none_found = "no runs found" + (f" for {_safe_line(wanted)}" if wanted else "")
+    none_found = ("no runs found" + (f" for {_safe_line(repo)}" if repo is not None else "")
+                  + (f" in batch '{_safe_line(wanted_batch)}'" if wanted_batch is not None else ""))
     if getattr(args, "json", False):
-        if wanted and not rows:
+        if filtered and not rows:
             _tell(none_found)
         print(json.dumps(rows, indent=2))
         return 0
     if not rows:
         print(none_found)
         return 0
-    print(format_table(LIST_COLUMNS, [{c: _safe_line(str(r.get(c, ""))) for c in LIST_COLUMNS} for r in rows]))
+    columns = LIST_COLUMNS
+    if any(r["batch"] for r in rows):
+        columns += ("batch",)
+        rows = [{**r, "batch": r["batch"] or "-"} for r in rows]
+    print(format_table(columns, [{c: _safe_line(str(r.get(c, ""))) for c in columns} for r in rows]))
     return 0
 
 
@@ -356,7 +365,7 @@ def _timeline_line(event: dict) -> str:
 
 MD_HEADER_FIELDS = ("status", "task", "model", "provider", "context_window",
                     "reasoning_effort", "sandbox", "turns", "base_commit", "branch",
-                    "worktree", "resumed_from", "resumed_by")
+                    "worktree", "resumed_from", "resumed_by", "batch")
 MD_VERDICT_FIELDS = ("verdict", "note")
 # `trimmed_turns` and `timeouts` (0.9) are ints that are meaningful at 0, and
 # _md_result's loop prints anything not None/"" -- so they render "0" rather

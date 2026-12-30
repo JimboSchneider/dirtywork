@@ -112,6 +112,20 @@ def run_dir_for(slug: str, runs_dir: Path) -> Path:
     return run_dir
 
 
+BATCH_NAME_RULE = "lower-case letters, digits and hyphens, starting with a letter or digit, at most 64 characters"
+_BATCH_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def valid_batch_name(name) -> bool:
+    return isinstance(name, str) and _BATCH_NAME_RE.fullmatch(name) is not None
+
+
+def recorded_batch(data: dict) -> str | None:
+    """The batch a run record names. A record can be edited by hand, so only a valid name counts."""
+    name = data.get("batch")
+    return name if valid_batch_name(name) else None
+
+
 class RunJsonConflict(OSError):
     """The run changed after the caller read it."""
 

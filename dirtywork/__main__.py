@@ -31,8 +31,9 @@ from .llm import LLMError
 from .providers import DEFAULT_BASE_URLS, PROVIDER_NAMES, get_provider
 from .review import final_status
 from .termtext import safe_line, safe_text, tell
-from .rundir import (RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
-                     run_dir_for, write_json_atomic, write_run_json, update_run_json)
+from .rundir import (BATCH_NAME_RULE, RUNS_DIR, RunDirError, create_run_dir, ensure_runs_dir,
+                     recorded_batch, run_dir_for, valid_batch_name, write_json_atomic,
+                     write_run_json, update_run_json)
 from .runner import (
     CHARS_PER_TOKEN,
     DEFAULT_MAX_TOKENS,
@@ -161,6 +162,7 @@ class RunContext:
     prior_run_dir: Path | None = None
     seed_from_worktree: bool = False
     owns_worktree: bool = True   # False on resume: a setup failure must not remove prior work
+    batch: str | None = None     # the group the run belongs to (run --batch)
 
 
 def _positive_int(text: str) -> int:
@@ -175,6 +177,12 @@ def _non_negative_int(text: str) -> int:
     if value < 0:
         raise argparse.ArgumentTypeError("must be >= 0")
     return value
+
+
+def _batch_name(text: str) -> str:
+    if not valid_batch_name(text):
+        raise argparse.ArgumentTypeError(f"a batch name is {BATCH_NAME_RULE}; got {text!r}")
+    return text
 
 
 # Docker 29's own `--tmpfs .../size=VALUE` parser is looser than what we want
@@ -413,7 +421,7 @@ def _workspace_new(args, repo: Path, context_window: int,
         sandbox_mode=args.sandbox, provider=args.provider, image_ref=image_ref, image_digest=image_digest,
         image_pinned=image_pinned, context_window=context_window,
         context_window_source=context_window_source, branch_from=branch_from,
-        branch_from_run=branch_from_run,
+        branch_from_run=branch_from_run, batch=args.batch,
     )
 
 
@@ -549,6 +557,7 @@ def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
         "branch_from_run": ctx.branch_from_run,
         "feedback": ctx.feedback,
         "resumed_from": ctx.resumed_from,
+        "batch": ctx.batch,
         "verify_command": args.verify,
         "verify_rounds": args.verify_rounds,
         "verify_timeout": args.verify_timeout,
@@ -644,6 +653,7 @@ def _emit_result(*, status: str, worktree: Path, branch: str, transcript_path: P
         "firewall_internal_errors": 0,
         "changed": None,
         "context_window_source": None,
+        "batch": None,
     }
     payload.update(extra)
     return payload
@@ -666,7 +676,8 @@ def _contract_fields(extra: dict, ctx: RunContext) -> dict:
               "firewall_denials": extra.get("firewall_denials", 0),
               "firewall_internal_errors": extra.get("firewall_internal_errors", 0),
               "changed": extra.get("changed"),
-              "context_window_source": ctx.context_window_source}
+              "context_window_source": ctx.context_window_source,
+              "batch": ctx.batch}
     if extra.get("changed_reason") is not None:
         fields["changed_reason"] = extra["changed_reason"]
     return fields
@@ -964,7 +975,7 @@ def _workspace_resume(args, prior: dict, context_window: int,
         context_window=context_window, context_window_source=context_window_source,
         resumed_from=prior["slug"], feedback=feedback,
         prior_run_dir=Path(prior["run_dir"]), seed_from_worktree=(args.sandbox == "docker"),
-        owns_worktree=False,
+        owns_worktree=False, batch=recorded_batch(prior),
     )
 
 
@@ -1201,6 +1212,7 @@ def _add_runs_parsers(sub) -> None:
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
     list_p.add_argument("--repo", default=None, metavar="PATH",
                         help="only the runs of the repository at PATH")
+    list_p.add_argument("--batch", default=None, metavar="NAME", help="only the runs of this batch")
 
     show_p = runs_sub.add_parser("show", help="show one run's summary, run.json and timeline")
     show_p.add_argument("slug")
@@ -1290,6 +1302,9 @@ def _build_parser() -> argparse.ArgumentParser:
                             "snapshotted first if dirty, so the new run starts from that "
                             "run's work as it stands")
     run_p.add_argument("--sandbox", choices=["docker", "none"], default="docker")
+    run_p.add_argument("--batch", type=_batch_name, default=None, metavar="NAME",
+                       help="mark the run as part of a batch, for 'runs list --batch' "
+                            "(resume keeps the name)")
     _add_run_flags(run_p, resume=False)
     resume_p = sub.add_parser("resume", help="continue an earlier run on its worktree")
     resume_p.add_argument("run", help="run slug (under ~/.dirtywork/runs) or a run directory path")
