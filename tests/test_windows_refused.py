@@ -1,6 +1,6 @@
 """Directly on Windows every command is refused and points to WSL2 (issue #96). These tests run on
-every system: they give the command an `os` that says Windows and can do nothing else, so a command
-that touched a file or a process before the refusal would fail here."""
+every system: they give `__main__` an `os` that only says Windows, and check the exit code and the
+text. They do not prove that nothing ran before the check."""
 from __future__ import annotations
 
 from types import SimpleNamespace
