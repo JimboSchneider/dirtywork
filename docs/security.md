@@ -193,7 +193,9 @@ What it can still do:
   `verify` replaces your `--verify` for that brief, and an empty one removes it.
 
 Text files named on the command line are read as they are, links followed, also those that a
-`*` picks up. Look at a folder from someone else before you use `*` on it.
+`*` picks up. Look at a folder from someone else before you use `*` on it, and put the folder
+in front of it: `briefs/*.md`, never a bare `*`. A file can be named like a flag, for example
+`--sandbox=none`, and a bare `*` hands that name to dirtywork as a flag.
 
 ### Text from the worker on your terminal
 

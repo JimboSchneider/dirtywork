@@ -1,8 +1,8 @@
 # `dirtywork batch` (issue #110), first part, 2026-12-30: run ledger
 
-The command itself: steps C1 to C10 of the plan, and one follow-up step, C13. The dashboard part (C11 and C12) has a ledger of its own.
+The command itself: steps C1 to C10 of the plan, and two follow-up steps, C13 and C14. The dashboard part (C11 and C12) has a ledger of its own.
 
-Design: `docs/superpowers/specs/2026-12-29-issue-110-batch-design.md`. Plan and briefs C1 to C12, word for word: `docs/superpowers/plans/2026-12-29-issue-110-batch.md`. Brief C13 is at the end of this file.
+Design: `docs/superpowers/specs/2026-12-29-issue-110-batch-design.md`. Plan and briefs C1 to C12, word for word: `docs/superpowers/plans/2026-12-29-issue-110-batch.md`. Briefs C13 and C14 are at the end of this file.
 
 `dirtywork==0.15.1` through `pipx run --spec`, `qwen/qwen3.6-35b-a3b` on Bionic, `--reasoning-effort none --max-tokens 16384`, Docker sandbox with 6 CPUs and 16 GB, gate `python3 -m pytest -q -p no:cacheprovider -n 6 && node --test tests/dashboard_*.test.cjs`, at most 100 turns and 1,800 seconds. The wall seconds include the gate. Times are US Central (CST).
 
@@ -20,8 +20,10 @@ Design: `docs/superpowers/specs/2026-12-29-issue-110-batch-design.md`. Plan and 
 | C9 | 13 | 9 | 34,397 | `5641d413be9a78db` | completed | 17 | 65.4 | 288,234 | 9,152 | 139.9 | 0 | 0 | passed, round 1 | 6.49 | accept |
 | C10 | 5 | 5 | 17,369 | `24367597289bd828` | completed | 8 | 72.6 | 79,993 | 4,462 | 61.5 | 0 | 0 | passed, round 1 | 4.58 | accept |
 | C13 | 3 | 1 | 5,025 | `91b568f9d3eeb916` | completed | 5 | 57.8 | 24,255 | 921 | 15.9 | 0 | 0 | passed, round 1 | 1.55 | accept |
+| C14 | 12 | 7 | 11,879 | `5c1af7a004909757` | completed | 35 | 279.6 | 485,285 | 5,856 | 20.9 | 0 | 1 | passed, round 2 | 0.14 | none, resumed |
+| C14, resumed | 5 | 7 | 5,598 | feedback | completed | 9 | 56.1 | 114,091 | 1,385 | 24.7 | 0 | 0 | passed, round 1 | 1.37 | accept |
 
-Together: 168 turns, 679 wall seconds, 2,147,345 prompt tokens, 59,389 completion tokens.
+Together: 212 turns, 1,014 wall seconds, 2,746,721 prompt tokens, 66,630 completion tokens.
 
 Every changed file was compared with the planner's tested reference before the commit and was byte-identical to it.
 
@@ -43,13 +45,28 @@ The full suite on the Mac failed in `test_two_quick_ctrl_c_leave_no_run_at_work`
 
 The test still wants exactly 130 after two.
 
+## C14: what the review of the pull request found
+
+After PR #266 was opened, four reviewers read the finished branch: stopping, briefs from someone else, the documentation, and what changes for people who never use `batch`. A second reviewer tried to refute each finding. Nine were confirmed, all minor; the fourth reviewer found nothing.
+
+Three are changed in the code, by C14:
+
+- A wrong `branch_from` could add lines of its own to the refusal on the terminal.
+- The advice "Load it with: lms load ..." put the name of the model into the command unquoted.
+- A task file that was replaced by a link in the moment after its check was read, also from outside the folder. It needs somebody who can write to the folder at that time. One process swapped the file all the time while another one read it: before the change the private file came back 15,139 times in 175,000 tries, after it never in 73,639.
+
+The other six are sentences in the machine contract and in `docs/security.md`: what happens when nobody reads the output of a batch, or its reader is gone; that `batch` handles signals too; when `error` is `null`; where the status of a killed run comes from; and why a bare `*` is a bad idea.
+
+**The first attempt at C14 failed its first check, and the brief was wrong, not the worker.** The planner had tried its reference with the touched test files only. `test_no_raw_nofollow_opens_outside_osfs` wants such a function in `osfs.py`. The worker found that out, moved it there and passed the second check. It was resumed once, to tidy names and imports in two files. The corrected reference had passed both full suites on the Mac before that.
+
 ## Checks after the runs
 
 | Tree | Python tests on the Mac | Page tests |
 | --- | --- | --- |
 | C10 with C13 | 5,537 passed, 9 skipped | 192 passed |
+| The same with C14 | 5,542 passed, 9 skipped | 192 passed |
 
-No test reached the real Docker.
+No test reached the real Docker. The trials below ran before C14. One more batch of the ten small edits ran after it, four at a time and with half of the briefs in files of their own: 10 of 10 correct in 14.1 seconds.
 
 ## The finished build, used for real
 
@@ -96,6 +113,7 @@ No container and no volume stayed behind in any of these.
 - C9: `ninth-step-towards-dirtywork-batch-1230081143-fcb9ca05`, feat(batch): several briefs at once, one report
 - C10: `tenth-step-towards-dirtywork-batch-1230081255-c47c2b71`, test(batch): stopping a batch, and who can stop it
 - C13: `a-follow-up-step-for-dirtywork-1230082024-e9b2ff29`, test(batch): a third Ctrl-C can reach Python on its way out
+- C14: `a-follow-up-step-for-dirtywork-1230091135-b80e4cf1`, fix(batch): three gaps that a briefs file from someone else could use
 
 The documentation and these records were written by Claude.
 
@@ -193,6 +211,489 @@ NEW:
 
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_batch_blocked.py` (expect `no failure; 5 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote that was dropped.
+
+Then call finish.
+~~~~~~~~
+
+## Brief C14
+
+sha256 `5c1af7a004909757` (first 16)
+
+~~~~~~~~text
+A follow-up step for `dirtywork batch` (issue #110), from the review of its pull request. A briefs file can come from someone else, so: the refusal of a wrong `branch_from` stays on one line, the advice to load a model quotes the model's name for the shell, and a task file that is replaced by a link or a pipe right after it was checked is not read. The tests are part of the change. Keep the code DRY and SOLID.
+
+Touch ONLY these files: `dirtywork/__main__.py`, `dirtywork/textfile.py`, `tests/test_batch_plan.py`, `tests/test_batch_task_file.py`, `tests/test_briefs.py`, `tests/test_text_limits.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/__main__.py`, not `/work/dirtywork/__main__.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are JavaScript, CSS, HTML, Python or YAML source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the long dash and the arrow; copy each as that same character, never as an escape. Do not "fix" or reword any comment or string.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Do not search or read a file before an edit: every OLD text below is exact, and edit_file tells you when it is not found. Go straight from one pair to the next.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+6 files exist: NEVER write_file or append_file on them; use edit_file with the exact text of the blocks below.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end), except where a pair says it is a piece of one line. Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 10-11 at the base. OLD has 2 lines, NEW has 3 lines.
+
+OLD:
+`````text
+import re
+import sys
+`````
+
+NEW:
+`````text
+import re
+import shlex
+import sys
+`````
+
+## PAIR 2
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 240-242 at the base; the nearest definition above the change is `_inherit_tmpfs_size` (line 215). OLD has 3 lines, NEW has 4 lines.
+
+OLD:
+`````text
+# an entry rather than another branch. `{model}` is substituted with str.replace
+# (never str.format): a model id is operator input and may contain braces.
+_MODEL_HINTS = {
+`````
+
+NEW:
+`````text
+# an entry rather than another branch. `{model}` is substituted with str.replace
+# (never str.format): a model id may contain braces. It goes in quoted for the
+# shell, because the hint is there to be pasted and a briefs file can name the model.
+_MODEL_HINTS = {
+`````
+
+## PAIR 3
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 275-277 at the base; the nearest definition above the change is `_preflight_llm` (line 263). OLD has 3 lines, NEW has 3 lines.
+
+OLD:
+`````text
+        hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
+            "{model}", args.model)
+        absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
+`````
+
+NEW:
+`````text
+        hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
+            "{model}", shlex.quote(args.model))
+        absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
+`````
+
+## PAIR 4
+FILE: dirtywork/__main__.py
+KIND: edit_file
+old is lines 350-352 at the base; the nearest definition above the change is `_check_branch_from` (line 327). OLD has 3 lines, NEW has 3 lines.
+
+OLD:
+`````text
+    except RunDirError as e:
+        raise PreflightFailure(str(e))
+    if not run_dir.is_dir():
+`````
+
+NEW:
+`````text
+    except RunDirError as e:
+        raise _refusal(str(e))
+    if not run_dir.is_dir():
+`````
+
+## PAIR 5
+FILE: dirtywork/textfile.py
+KIND: edit_file
+old is lines 26-29 at the base; the nearest definition above the change is `_inside` (line 16). OLD has 4 lines, NEW has 19 lines.
+
+OLD:
+`````text
+    return full
+
+
+def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool = False,
+`````
+
+NEW:
+`````text
+    return full
+
+
+def _open_inside(full: Path, folder: Path) -> int:
+    """A descriptor of the file that `_inside` found, reached part by part with no link followed:
+    whoever can write to the folder could put a link there after `_inside` looked. A pipe put
+    there does not make this wait."""
+    root = folder.resolve()
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    for part in full.relative_to(root).parts:
+        parent = fd
+        try:
+            fd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        finally:
+            os.close(parent)
+    return fd
+
+
+def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool = False,
+`````
+
+## PAIR 6
+FILE: dirtywork/textfile.py
+KIND: edit_file
+old is lines 39-41 at the base; the nearest definition above the change is `read_text_file` (line 29). OLD has 3 lines, NEW has 4 lines.
+
+OLD:
+`````text
+            raise OSError("not a regular file")
+        with full.open(encoding="utf-8") as file:
+            text = file.read(MAX_TEXT_CHARS + 1 if bounded else -1)
+`````
+
+NEW:
+`````text
+            raise OSError("not a regular file")
+        with (full.open(encoding="utf-8") if beside is None
+              else open(_open_inside(full, beside), encoding="utf-8")) as file:
+            text = file.read(MAX_TEXT_CHARS + 1 if bounded else -1)
+`````
+
+## PAIR 7
+FILE: tests/test_batch_plan.py
+KIND: edit_file
+old is lines 175-178 at the base; the nearest definition above the change is `test_a_problem_is_one_safe_line` (line 175). OLD has 4 lines, NEW has 13 lines. The last line of NEW ends with exactly these 3 characters: `'")`.
+
+OLD:
+`````text
+def test_a_problem_is_one_safe_line(tmp_path, repo):
+    message = _refusal(tmp_path, repo, [{"task": "a", "x\n\x1b[2J": 1}])
+    assert message.startswith("brief 1: unknown key")
+    assert "\n" not in message and "\x1b" not in message
+`````
+
+NEW:
+`````text
+@pytest.mark.parametrize("entry,words", [
+    ({"x\n\x1b[2J": 1}, "unknown key"),
+    ({"branch_from": "@x\nerror: \x1b[2J"}, "invalid run slug"),
+])
+def test_a_problem_is_one_safe_line(tmp_path, repo, entry, words):
+    message = _refusal(tmp_path, repo, [{"task": "a", **entry}])
+    assert message.startswith(f"brief 1: {words}")
+    assert "\n" not in message and "\x1b" not in message
+
+
+def test_the_advice_to_load_a_model_can_be_pasted(tmp_path, repo):
+    message = _refusal(tmp_path, repo, [{"task": "a", "model": "no/such; rm -r x"}])
+    assert message.endswith("Load it with: lms load 'no/such; rm -r x'")
+`````
+
+## PAIR 8
+FILE: tests/test_batch_task_file.py
+KIND: edit_file
+old is lines 3-5 at the base. OLD has 3 lines, NEW has 5 lines.
+
+OLD:
+`````text
+from __future__ import annotations
+
+import pytest
+`````
+
+NEW:
+`````text
+from __future__ import annotations
+
+import os
+
+import pytest
+`````
+
+## PAIR 9
+FILE: tests/test_batch_task_file.py
+KIND: edit_file
+old is lines 9-11 at the base. OLD has 3 lines, NEW has 5 lines.
+
+OLD:
+`````text
+from .test_batch_plan import _args, repo                          # noqa: F401  (a fixture)
+
+SECRET = "the text of a private key"
+`````
+
+NEW:
+`````text
+from .test_batch_plan import _args, repo                          # noqa: F401  (a fixture)
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
+
+SECRET = "the text of a private key"
+`````
+
+## PAIR 10
+FILE: tests/test_briefs.py
+KIND: edit_file
+old is lines 4-5 at the base. OLD has 2 lines, NEW has 3 lines.
+
+OLD:
+`````text
+import json
+from pathlib import Path
+`````
+
+NEW:
+`````text
+import json
+import os
+from pathlib import Path
+`````
+
+## PAIR 11
+FILE: tests/test_briefs.py
+KIND: edit_file
+old is lines 31-34 at the base; the nearest definition above the change is `_problem` (line 28). OLD has 4 lines, NEW has 5 lines.
+
+OLD:
+`````text
+    return problems[0][1]
+
+
+def test_a_json_list_in_its_order(tmp_path):
+`````
+
+NEW:
+`````text
+    return problems[0][1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
+def test_a_json_list_in_its_order(tmp_path):
+`````
+
+## PAIR 12
+FILE: tests/test_text_limits.py
+KIND: edit_file
+old is lines 31-44 at the base; the nearest definition above the change is `test_a_task_file_of_a_brief_that_is_a_fifo` (line 23). OLD has 14 lines, NEW has 43 lines.
+
+OLD:
+`````text
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links")
+def test_a_task_file_is_opened_where_the_check_found_it(tmp_path, monkeypatch):
+    """By its resolved path: a link that is changed after the check leads nowhere else."""
+    (tmp_path / "real.md").write_text("the task")
+    (tmp_path / "link.md").symlink_to("real.md")
+    opened, open_path = [], textfile.Path.open
+
+    def note(path, *args, **kwargs):
+        opened.append(path)
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(textfile.Path, "open", note)
+    assert textfile.read_task_file("link.md", beside=tmp_path) == "the task"
+    assert opened == [tmp_path.resolve() / "real.md"]
+`````
+
+NEW:
+`````text
+@pytest.fixture
+def swap(tmp_path, monkeypatch):
+    """swap(name, by): right after the check, `name` in the folder of the briefs is replaced by a
+    link to `by` outside it, or by a pipe when `by` is None."""
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "real.md").write_text("a private text")
+    folder = tmp_path / "briefs"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "sub" / "real.md").write_text("the task")
+    (folder / "link.md").symlink_to("sub/real.md")
+    check = textfile._inside
+
+    def arrange(name, by):
+        def check_and_swap(*args):
+            found = check(*args)
+            (folder / name).rename(tmp_path / "moved")
+            if by is None:
+                os.mkfifo(folder / name)
+            else:
+                (folder / name).symlink_to(tmp_path / by)
+            return found
+        monkeypatch.setattr(textfile, "_inside", check_and_swap)
+        return folder
+    return arrange
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links")
+def test_a_task_file_is_opened_where_the_check_found_it(swap):
+    """By its resolved path: a link that is changed after the check leads nowhere else."""
+    folder = swap("link.md", "out/real.md")
+    assert textfile.read_task_file("link.md", beside=folder) == "the task"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links and pipes")
+@pytest.mark.parametrize("name,by,words", [
+    ("sub/real.md", "out/real.md", "cannot read task file 'link.md'"),
+    ("sub", "out", "cannot read task file 'link.md'"),
+    ("sub/real.md", None, "task file 'link.md' is empty"),
+], ids=["file", "folder", "pipe"])
+def test_what_takes_its_place_after_the_check_is_not_read(swap, name, by, words):
+    folder = swap(name, by)
+    with pytest.raises(ValueError, match=words):
+        textfile.read_task_file("link.md", beside=folder)
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_batch_plan.py tests/test_batch_task_file.py tests/test_briefs.py tests/test_text_limits.py` (expect `no failure; 78 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote that was dropped.
+
+Then call finish.
+~~~~~~~~
+
+The feedback of its resume:
+
+~~~~~~~~text
+Your work is right, and moving the function to `dirtywork/osfs.py` was the right answer to the failed test: the brief had missed that rule. Two files need tidying, so that `osfs.py` stays free of names from the briefs and keeps the import style of the package. All other files are finished: do not touch them.
+
+Touch ONLY these files: `dirtywork/osfs.py`, `dirtywork/textfile.py`.
+Use paths relative to the working directory, with no leading slash: `dirtywork/osfs.py`, not `/work/dirtywork/osfs.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are JavaScript, CSS, HTML, Python or YAML source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the long dash and the arrow; copy each as that same character, never as an escape. Do not "fix" or reword any comment or string.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Do not search or read a file before an edit: every OLD text below is exact, and edit_file tells you when it is not found. Go straight from one pair to the next.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+2 files exist: NEVER write_file or append_file on them; use edit_file with the exact text of the blocks below.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end), except where a pair says it is a piece of one line. Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: dirtywork/osfs.py
+KIND: edit_file
+old is lines 13-17 at the base. OLD has 5 lines, NEW has 4 lines: what NEW leaves out goes away, so keep none of it.
+
+OLD:
+`````text
+import os
+from pathlib import Path
+from ctypes import Structure, byref, c_int, c_size_t, c_uint, c_ulonglong, sizeof
+
+__all__ = ["open_nofollow", "win32", "_open_inside"]
+`````
+
+NEW:
+`````text
+import os
+from ctypes import Structure, byref, c_int, c_size_t, c_uint, c_ulonglong, sizeof
+
+__all__ = ["open_below", "open_nofollow", "win32"]
+`````
+
+## PAIR 2
+FILE: dirtywork/osfs.py
+KIND: edit_file
+old is lines 245-252 at the base; the nearest definition above the change is `_open_inside` (line 245). OLD has 8 lines, NEW has 7 lines: what NEW leaves out goes away, so keep none of it.
+
+OLD:
+`````text
+def _open_inside(full: Path, folder: Path) -> int:
+    """A descriptor of the file that `_inside` found, reached part by part with no link followed:
+    whoever can write to the folder could put a link there after `_inside` looked. A pipe put
+    there does not make this wait."""
+    root = folder.resolve()
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    for part in full.relative_to(root).parts:
+        parent = fd
+`````
+
+NEW:
+`````text
+def open_below(folder, parts) -> int:
+    """A descriptor to read the file `parts` below `folder`, with no symlink followed at any of
+    them, where open_nofollow() looks at the last one only. A FIFO does not make it wait. POSIX
+    only: Windows has no dir_fd."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    for part in parts:
+        parent = fd
+`````
+
+## PAIR 3
+FILE: dirtywork/textfile.py
+KIND: edit_file
+old is lines 1-3 at the base. OLD has 3 lines, NEW has 3 lines.
+
+OLD:
+`````text
+"""A task or feedback text read from a file, and its size limit (leaf module: imports nothing
+from the package)."""
+from __future__ import annotations
+`````
+
+NEW:
+`````text
+"""A task or feedback text read from a file, and its size limit (imports nothing from the
+package but osfs)."""
+from __future__ import annotations
+`````
+
+## PAIR 4
+FILE: dirtywork/textfile.py
+KIND: edit_file
+old is lines 7-8 at the base. OLD has 2 lines, NEW has 3 lines.
+
+OLD:
+`````text
+from pathlib import Path
+from dirtywork.osfs import _open_inside
+`````
+
+NEW:
+`````text
+from pathlib import Path
+
+from .osfs import open_below
+`````
+
+## PAIR 5
+FILE: dirtywork/textfile.py
+KIND: edit_file
+old is lines 27-30 at the base; the nearest definition above the change is `_inside` (line 17). OLD has 4 lines, NEW has 11 lines.
+
+OLD:
+`````text
+    return full
+
+
+def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool = False,
+`````
+
+NEW:
+`````text
+    return full
+
+
+def _open_inside(full: Path, folder: Path) -> int:
+    """A descriptor of the file that `_inside` found: whoever can write to the folder could put a
+    link or a pipe there after `_inside` looked."""
+    root = folder.resolve()
+    return open_below(root, full.relative_to(root).parts)
+
+
+def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool = False,
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_osfs.py tests/test_text_limits.py tests/test_batch_task_file.py` (expect `no failure`).
 Do not run the full suite: the verify gate runs it once after you finish.
 If the count differs, report it; do not edit tests to make it match.
 

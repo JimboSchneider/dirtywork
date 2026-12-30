@@ -169,10 +169,14 @@ JSON object, the same as `report.json`:
   a run; `error` says why).
 - `task` is the first line of the brief, at most 100 characters. `message` is what the
   worker said last, and `error` is dirtywork's own reason why the run did not end well,
-  each at most 500 characters.
+  each at most 500 characters. `error` is `null` when the status says it all: for
+  `max_turns`, `timeout`, `verify_failed` and most `interrupted` runs. So go by `status`,
+  not by `error`.
 - `verify_passed` is `null` when the run had no check or did not get that far.
 - `result_file` has the form that `--result-file` writes. It is `null` when the run left
-  none; the status then comes from `run.json`.
+  none, because it was killed for example. The status then comes from `run.json`, by the
+  rule of `runs end`: a run still recorded as `running` gets the end that its transcript
+  records, else `interrupted`.
 
 Exit codes of `batch`: `0` when every brief is `completed`, `1` when any is not, `2` when the
 batch was refused. After the first Ctrl-C, SIGTERM or SIGHUP while runs work, no new brief
@@ -181,6 +185,12 @@ so `1` unless every brief is `completed` all the same. Pressing Ctrl-C twice
 exits `130` at once without a report, and the runs end by themselves. A signal during the
 checks ends the command with `130` or `128 + N`, and nothing was started. After a SIGKILL of
 the command its working runs carry on to their normal end. It exits 2 on Windows.
+
+Read stdout and stderr of a batch while it works, or send them to files. When a pipe is
+full and nobody reads it, the command waits, and SIGTERM, SIGHUP and the first Ctrl-C are
+acted on only once somebody reads again. The second Ctrl-C ends it all the same. When the
+reader of stdout is gone, the exit status can be `120`. `report.json` is written before
+stdout, so it is whole when only stdout is stuck or gone.
 
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
@@ -746,7 +756,7 @@ SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
   started, then the run ends `interrupted` as above. A signal that arrives
   while the run is already writing its result does not change the result, and a
   second signal after the first changes nothing. Handlers are installed only
-  for signals the platform has, only for `run` and `resume` on the main thread,
+  for signals the platform has, only for `run`, `resume` and `batch` on the main thread,
   and a signal the process was started ignoring (as under `nohup`) stays
   ignored. A signal that arrives before the handlers are installed, early in
   process start, ends the process by the signal with no file; the length of that
@@ -756,7 +766,7 @@ SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
   loaded, `--repo` not a git repo, etc.); nothing is created, except the
   `--result-file` when one was asked for.
 
-If stderr cannot be written (a hung-up terminal), `run` and `resume` carry on:
+If stderr cannot be written (a hung-up terminal), `run`, `resume` and `batch` carry on:
 every stderr write goes to a stream that ignores a failed write. The run is
 still recorded and finished, the JSON goes to stdout, the result file holds the
 result and, in Docker mode, a hang-up in the runner loop still exports the
