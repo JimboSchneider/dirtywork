@@ -280,6 +280,25 @@ folders and metric definitions, see the [dashboard operating guide](https://gith
 - `--verify "<cmd>"` — make your gate the harness's gate; a failing command
   comes back to the worker as a fix round before the run ends.
 
+### When a run is stopped partway
+
+Unfinished work never counts as accepted. A stopped run ends as `interrupted`,
+gets no verdict, and leaves its files uncommitted in its own worktree.
+
+- **After Ctrl-C:** the files written so far are in the run's worktree. Look at
+  them with `git -C <worktree> status`; new files do not show in `git diff`.
+- **After a hard kill or a power cut:** the record still says `running`, and in
+  Docker mode (the default) the work may exist only in the run's Docker volume.
+  `dirtywork runs export <slug>` copies it into the worktree and closes the
+  record; `resume` refuses until you do. With `--sandbox none` the files are
+  already in the worktree, and `dirtywork runs end <slug>` closes the record.
+- **Carry on:** `dirtywork resume <slug>` continues in the same worktree.
+- **Drop it:** `dirtywork runs clean <slug> --force` deletes the worktree with
+  the unfinished files, the branch and the run's record. Without `--force` it
+  keeps them.
+
+More on this in [Resuming a run](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md#resuming-a-run).
+
 Everything else — resuming, the `runs` subcommands, benchmarking,
 troubleshooting: [docs/operating.md](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md); every flag, the
 stdout JSON and exit codes: [the machine contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md).
