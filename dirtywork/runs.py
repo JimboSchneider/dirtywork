@@ -203,11 +203,14 @@ def cmd_list(args) -> int:
             "container": containers.get(container_name, "-") if container_name else "-",
             "volume": ("present" if volume_name in volumes else "absent") if volume_name else "-",
         })
+    none_found = "no runs found" + (f" for {_safe_line(wanted)}" if wanted else "")
     if getattr(args, "json", False):
+        if wanted and not rows:
+            _tell(none_found)
         print(json.dumps(rows, indent=2))
         return 0
     if not rows:
-        print("no runs found" + (f" for {_safe_line(wanted)}" if wanted else ""))
+        print(none_found)
         return 0
     print(format_table(LIST_COLUMNS, [{c: _safe_line(str(r.get(c, ""))) for c in LIST_COLUMNS} for r in rows]))
     return 0

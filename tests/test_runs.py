@@ -103,34 +103,46 @@ def test_cmd_list_no_runs(tmp_path, monkeypatch, capsys):
     assert "no runs found" in capsys.readouterr().out
 
 
-def _list(capsys, repo, *, as_json=True):
-    args = _build_parser().parse_args(
-        ["runs", "list", "--repo", str(repo), *(["--json"] if as_json else [])])
-    assert runs.cmd_list(args) == 0
-    out = capsys.readouterr().out
-    return json.loads(out) if as_json else out
+def _list(capsys, repo, *flags):
+    """(stdout, stderr) of `runs list --repo`."""
+    assert runs.cmd_list(_build_parser().parse_args(["runs", "list", "--repo", str(repo), *flags])) == 0
+    return capsys.readouterr()
+
+
+def _listed(capsys, repo) -> list:
+    return [(row["slug"], row["repo"]) for row in json.loads(_list(capsys, repo, "--json").out)]
 
 
 def test_cmd_list_repo_shows_only_the_runs_of_that_repository(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     no_docker(monkeypatch)
-    here, gone = tmp_path / "here", tmp_path / "gone"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    here, link, gone = (tmp_path / name for name in ("here", "link", "gone"))
     here.mkdir()
-    (tmp_path / "link").symlink_to(here)
-    for slug, recorded in (("aaa-here", str(here)), ("bbb-gone", str(gone)),
-                           ("ccc-number", 0), ("ddd-none", None)):
+    link.symlink_to(here)       # as after a move that left a link behind
+    for slug, recorded in (("aaa-here", str(here)), ("bbb-gone", str(gone)), ("ccc-number", 0),
+                           ("ddd-none", None), ("fff-nul", "a\0b"), ("ggg-moved", str(link))):
         _write_run(tmp_path / "runs", slug, {"status": "completed", "repo": recorded})
     broken = _write_run(tmp_path / "runs", "eee-broken", {})
     (broken / "run.json").write_text("{")
 
-    for path in (here, tmp_path / "link", f"{here}/../here/"):
-        assert [(r["slug"], r["repo"]) for r in _list(capsys, path)] == [("aaa-here", str(here))]
+    for path in (here, link, "here", f"{here}/../here/"):
+        assert _listed(capsys, path) == [("aaa-here", str(here)), ("ggg-moved", str(link))]
     # A repository that was deleted still has its runs.
-    assert [r["slug"] for r in _list(capsys, gone)] == ["bbb-gone"]
-    assert "aaa-here" in _list(capsys, here, as_json=False)
-    # A wrong path must not look like a repository without runs.
-    assert _list(capsys, tmp_path / "typo") == []
-    assert _list(capsys, tmp_path / "typo", as_json=False) == f"no runs found for {tmp_path / 'typo'}\n"
+    for path in (gone, "gone/", "~/gone"):
+        assert _listed(capsys, path) == [("bbb-gone", str(gone))]
+    table = _list(capsys, here)
+    assert "aaa-here" in table.out and "bbb-gone" not in table.out and table.err == ""
+
+
+def test_cmd_list_says_when_a_path_has_no_runs(tmp_path, monkeypatch, capsys):
+    """A wrong path must not look like a repository without runs, in the JSON neither."""
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
+    said = f"no runs found for {tmp_path}/a\\x1b[2Jb\n"
+    assert _list(capsys, tmp_path / "a\x1b[2Jb") == (said, "")
+    assert _list(capsys, tmp_path / "a\x1b[2Jb", "--json") == ("[]\n", said)
 
 
 def test_cmd_list_without_repo_shows_every_run_with_its_repository(tmp_path, monkeypatch, capsys):
