@@ -14,7 +14,7 @@ from .test_cancel import sentinel  # noqa: F401  (fixture)
 
 
 def test_run_capped_returns_output_and_returncode():
-    result = run_capped(["bash", "-c", "echo hi; exit 3"], timeout=5)
+    result = run_capped([sys.executable, "-c", "print('hi'); raise SystemExit(3)"], timeout=5)
     assert isinstance(result, Captured)
     assert result.returncode == 3
     assert result.output.strip() == b"hi"
@@ -34,10 +34,8 @@ def test_run_capped_caps_output():
 
 def test_run_capped_timeout_kills_group():
     start = time.monotonic()
-    result = run_capped(
-        ["bash", "-c", "(sleep 2 && touch /tmp/dirtywork_procs_survived) & wait"],
-        timeout=1,
-    )
+    grandchild = "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(30)'])"
+    result = run_capped([sys.executable, "-c", grandchild], timeout=1)
     assert result.timed_out is True
     assert result.returncode is None
     elapsed = time.monotonic() - start
@@ -49,15 +47,16 @@ def test_run_capped_passes_stdin_bytes():
     assert result.output == b"from stdin\n"
 
 
-def test_run_capped_respects_cwd_and_env():
-    result = run_capped(["bash", "-c", "pwd && echo $MY_VAR"], timeout=5,
-                         cwd="/tmp", env={"MY_VAR": "hello", "PATH": "/usr/bin:/bin"})
-    assert b"/tmp" in result.output
+def test_run_capped_respects_cwd_and_env(tmp_path):
+    code = "import os; print(os.getcwd()); print(os.environ['MY_VAR'])"
+    result = run_capped([sys.executable, "-c", code], timeout=5,
+                         cwd=str(tmp_path), env={**os.environ, "MY_VAR": "hello"})
+    assert os.path.realpath(tmp_path).encode() in result.output
     assert b"hello" in result.output
 
 
 def test_run_capped_stdin_is_devnull_by_default():
-    result = run_capped(["bash", "-c", "read x; echo got:$x"], timeout=5)
+    result = run_capped([sys.executable, "-c", "import sys; print('got:' + sys.stdin.read())"], timeout=5)
     assert result.output.strip() == b"got:"
     assert result.timed_out is False
 
@@ -160,7 +159,15 @@ def test_a_cancel_right_after_popen_returns_still_kills_the_child(monkeypatch, s
     spawned[0].stdout.close()
 
 
-def test_run_capped_leaves_the_gate_as_it_found_it(sentinel):
+@pytest.fixture
+def sighup(monkeypatch):
+    """`sentinel` catches SIGHUP as well. Windows has none: there SIGBREAK takes its place."""
+    import signal
+    if not hasattr(signal, "SIGHUP"):
+        monkeypatch.setattr(signal, "SIGHUP", signal.SIGBREAK, raising=False)
+
+
+def test_run_capped_leaves_the_gate_as_it_found_it(sighup, sentinel):
     import signal
     from dirtywork import cancel
     with cancel.signals_cancel_run():
