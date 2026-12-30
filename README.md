@@ -247,9 +247,9 @@ it is running, the view refreshes every three seconds.
 - **Watch active work:** follow elapsed worker time, the activity stream and
   a timeline of model actions, tools and verification events.
 - **Focus on a repository:** scope the run list, counts, Outcomes and token
-  totals to a saved repository path. Active, Needs review and search further
-  narrow the list within that scope. Each run shows its repository, worktree
-  and branch.
+  totals to a saved repository path. Active, Needs review, a batch and search
+  further narrow the list within that scope. Each run shows its repository,
+  worktree and branch.
 - **Inspect results:** view verification evidence and PR-style file diffs
   with line numbers and highlighted additions and removals. New runs publish
   live snapshots after edits and commands; completed Docker runs use their
@@ -303,7 +303,7 @@ repository, keeps four of them working at a time, and gives you one report:
   number, with its first problem.
 - **Each brief is an ordinary run** in its own worktree. You review, resume and
   judge it like any other. `dirtywork runs list --batch footer-links` shows them
-  together.
+  together, and so does the **Batch** choice in the dashboard.
 - **Ctrl-C stops the whole batch** and still gives you the report.
 
 How to write the briefs and how many to run at once:
