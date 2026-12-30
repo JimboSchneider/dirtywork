@@ -164,7 +164,6 @@ def _hang_guard(seconds=5):
         signal.signal(signal.SIGALRM, old)
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs require a POSIX OS")
 def test_edit_file_refuses_fifo(wt: Path):
     fifo = wt / "pipe"
     os.mkfifo(fifo)
@@ -173,7 +172,6 @@ def test_edit_file_refuses_fifo(wt: Path):
     assert "not a regular file" in out
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs require a POSIX OS")
 def test_write_file_refuses_fifo(wt: Path):
     fifo = wt / "pipe"
     os.mkfifo(fifo)
@@ -593,7 +591,6 @@ def test_write_atomic_refuses_a_symlink_with_the_shipped_wording(wt: Path):
     assert _temp_leftovers(wt) == []
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs require a POSIX OS")
 def test_write_atomic_refuses_a_fifo_with_the_shipped_wording(wt: Path):
     fifo = wt / "pipe"
     os.mkfifo(fifo)
@@ -618,10 +615,7 @@ def test_write_atomic_writes_through_a_hardlinked_target(wt: Path):
     assert _temp_leftovers(wt) == []
 
 
-# `os.geteuid` does not exist on Windows and this decorator runs at COLLECTION
-# time, so it is guarded exactly the way tests/test_budget.py:79 guards its own.
-@pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0 or os.name == "nt",
-                    reason="root (and Windows) ignore directory permissions")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
 def test_write_atomic_falls_back_to_the_fd_in_an_unwritable_directory(wt: Path):
     # Spec §2.2 step 5: a writable file in a 0555 directory cannot be renamed
     # into place, so the probe fd is used -- today's semantics, preserved.
@@ -637,8 +631,7 @@ def test_write_atomic_falls_back_to_the_fd_in_an_unwritable_directory(wt: Path):
         sub.chmod(0o755)
 
 
-@pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0 or os.name == "nt",
-                    reason="root (and Windows) ignore directory permissions")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
 def test_write_atomic_refuses_a_new_file_in_an_unwritable_directory(wt: Path):
     # No probe fd exists (ENOENT), so there is nothing to fall back to: the
     # temp-creation errno is reported, preserving today's EACCES refusal.
@@ -838,7 +831,6 @@ def test_append_file_refuses_a_symlink(wt: Path):
     assert real.read_text() == "original\n"
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs require a POSIX OS")
 def test_append_file_refuses_a_fifo(wt: Path):
     fifo = wt / "pipe2"
     os.mkfifo(fifo)

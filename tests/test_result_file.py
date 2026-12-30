@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,9 +20,6 @@ from .test_main import _ScriptedClient, _first_run, _host_repo, _install_host_ha
 from .test_rundir import _assert_atomic_renames, _spy_os_replace
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-
-# A text-mode stdout turns "\n" into "\r\n" on Windows; the contract is the text.
-posix_bytes = pytest.mark.skipif(os.name == "nt", reason="byte equality with fd 1 is POSIX-only")
 
 
 def _real_run_argv(repo, server, *extra):
@@ -226,7 +222,6 @@ def test_result_file_matches_the_bytes_a_launcher_captures(tmp_path):
     assert cp.stdout == data["stdout"].encode()
 
 
-@posix_bytes
 def test_result_file_matches_the_bytes_of_a_completed_real_process(tmp_path):
     """A real process, a non-empty stdout on a pipe: what the launcher read
     from fd 1, byte for byte, is the file's `stdout`, and the process's exit

@@ -67,10 +67,7 @@ def test_symlink_realpath_diverges_from_lexical_normalization(tmp_path):
     (nested / "target.txt").write_text("nested")
     (tmp_path / "target.txt").write_text("top")
     link = tmp_path / "link"
-    try:
-        os.symlink(child, link)
-    except OSError:
-        pytest.skip("symlinks not supported (e.g. Windows CI without privileges)")
+    os.symlink(child, link)
 
     real = os.path.realpath(tmp_path / "link/../target.txt")
     assert real.endswith(os.path.join("nested", "target.txt"))

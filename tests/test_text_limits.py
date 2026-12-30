@@ -19,7 +19,6 @@ def _problems(tmp_path, task_file) -> str:
     return problems[0][1]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX files")
 def test_a_task_file_of_a_brief_that_is_a_fifo(tmp_path):
     fifo = tmp_path / "fifo"
     os.mkfifo(fifo)
@@ -54,14 +53,12 @@ def swap(tmp_path, monkeypatch):
     return arrange
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX links")
 def test_a_task_file_is_opened_where_the_check_found_it(swap):
     """By its resolved path: a link that is changed after the check leads nowhere else."""
     folder = swap("link.md", "out/real.md")
     assert textfile.read_task_file("link.md", beside=folder) == "the task"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX links and pipes")
 @pytest.mark.parametrize("name,by,words", [
     ("sub/real.md", "out/real.md", "cannot read task file 'link.md'"),
     ("sub", "out", "cannot read task file 'link.md'"),
