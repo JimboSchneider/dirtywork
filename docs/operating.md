@@ -802,7 +802,7 @@ without being cut.
 `~/.claude/skills/dirtywork/SKILL.md`; `--repo PATH` writes a project copy too (commit it so the
 whole team's Claude gets it); `--no-user` skips the home copy;
 `--agent codex` (or `gemini`, `cursor`, `copilot`) writes the same file to `.agents/skills/` instead —
-the directory those four tools share. The file is stamped, so re-running
+the directory those four tools and Grok Build share. The file is stamped, so re-running
 `init` after an upgrade refreshes an unmodified copy and leaves one you edited alone unless you pass
 `--force` (`skipped (locally modified)` and exit 1 tell you which). `dirtywork init --stdout` prints
 the skill; `dirtywork contract` prints the machine contract — every flag, the

@@ -42,7 +42,7 @@ dirtywork run --repo <path> "<task>"
     [--run-info-file PATH]            # write the run's identity as JSON to PATH; see below
     [--result-file PATH]              # write the exit code and stdout as JSON to PATH; see below
 dirtywork contract                          # print this document (the installed version's) to stdout; exit 0
-dirtywork init [--agent claude|codex|gemini|cursor|copilot] [--repo <path>] [--no-user] [--force] [--stdout]
+dirtywork init [--agent claude|codex|gemini|cursor|copilot|grok] [--repo <path>] [--no-user] [--force] [--stdout]
                                             # install the orchestrator skill — see "init" below
 dirtywork --version                         # prints `dirtywork X.Y.Z`
 dirtywork dashboard [--port 8765] [--runs-dir <path>] [--open]
@@ -350,10 +350,10 @@ the ordinary `--tmp-size`/`--gitdir-size`/`--home-size` defaults (`1g`/
 **init:** writes the skill that teaches an orchestrating agent to drive dirtywork (the text
 `dirtywork init --stdout` prints). `--agent` picks the directory: `claude` (the default) →
 `~/.claude/skills/dirtywork/SKILL.md` and, with `--repo PATH`,
-`<PATH>/.claude/skills/dirtywork/SKILL.md`; `codex`, `gemini`, `cursor` and `copilot` →
+`<PATH>/.claude/skills/dirtywork/SKILL.md`; `codex`, `gemini`, `cursor`, `copilot` and `grok` →
 `~/.agents/skills/dirtywork/SKILL.md` and `<PATH>/.agents/skills/dirtywork/SKILL.md`. The file is
-the same for every agent (the Agent Skills standard); only the directory differs, and the four
-non-Claude agents share it — one `init` covers all four. `--no-user` skips the home
+the same for every agent (the Agent Skills standard); only the directory differs, and the
+non-Claude agents share it — one `init` covers them all. `--no-user` skips the home
 copy (`--no-user` without `--repo` is a usage error). The first line after the frontmatter is a
 stamp — `<!-- dirtywork-skill vX.Y.Z sha256:<16 hex> … -->` — whose hash covers the rest of the
 file, so `init` can tell its own unmodified output from a copy you edited: absent → `wrote:`;

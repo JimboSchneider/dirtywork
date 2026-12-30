@@ -16,16 +16,17 @@ CONTRACT_NAME = "machine-contract.md"
 SKILL_TEMPLATE = "SKILL.md"
 SKILL_DIRNAME = "dirtywork"
 
-# Where each orchestrator discovers skills, verified 2026-08-29 (spec §1.2). The
-# file is the same everywhere -- the Agent Skills standard -- only the directory
-# differs. Four of the five read `.agents/skills`; the entry per tool is so a
-# user names what they run and a tool that moves later is a one-line change.
+# Where each orchestrator discovers skills, verified 2026-08-29 (spec §1.2), grok
+# on 2026-12-29. The file is the same everywhere -- the Agent Skills standard --
+# only the directory differs. All but Claude Code share `.agents/skills`; the entry
+# per tool is so a user names what they run and a move later is a one-line change.
 AGENT_DIRS = {
     "claude": ".claude",
     "codex": ".agents",
     "gemini": ".agents",
     "cursor": ".agents",
     "copilot": ".agents",
+    "grok": ".agents",
 }
 AGENTS = tuple(AGENT_DIRS)
 

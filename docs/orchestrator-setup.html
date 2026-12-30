@@ -131,7 +131,7 @@ wrote: /Users/you/repos/yourproject/.claude/skills/dirtywork/SKILL.md</code></pr
 
   <section>
     <h2>Other orchestrators</h2>
-    <p>Codex CLI, Gemini CLI, Cursor and GitHub Copilot read the same kind of file Claude Code does — a <code>SKILL.md</code> in the <a href="https://agentskills.io">Agent Skills</a> layout — and all four look in one shared directory. So it's one command, not four:</p>
+    <p>Codex CLI, Gemini CLI, Cursor, GitHub Copilot and Grok Build read the same kind of file Claude Code does — a <code>SKILL.md</code> in the <a href="https://agentskills.io">Agent Skills</a> layout — and all five look in one shared directory. So it's one command, not five:</p>
 <pre><code>dirtywork init --agent codex --repo .
 
 wrote: /Users/you/.agents/skills/dirtywork/SKILL.md
@@ -141,8 +141,9 @@ wrote: /Users/you/repos/yourproject/.agents/skills/dirtywork/SKILL.md</code></pr
       <li><strong>Codex CLI</strong> lists it as <code>$dirtywork</code> and picks it on its own when a request matches the description.</li>
       <li><strong>Gemini CLI</strong> asks you to confirm the first time it activates the skill — you'll see the name, the description and the path. <code>/skills list</code> shows it.</li>
       <li><strong>Cursor</strong> and <strong>Copilot</strong> show it in the <code>/</code> menu and can pick it on their own. For Copilot that means the CLI or VS Code's agent mode; the cloud agent runs on GitHub's machines and can't reach your model server or Docker.</li>
+      <li><strong>Grok Build</strong> read it as soon as I asked for dirtywork by name. It looks in <code>.claude/skills</code> too; with a copy in both places, it used the shared one, so keep that one up to date.</li>
     </ul>
-    <p>Codex CLI is the one I've watched do it (one run, 2026-08-29): it picked the skill up from <code>.agents/skills</code>, wrote the brief, ran, checked the result on the host and recorded the verdict. The other three read the same file; I haven't run them.</p>
+    <p>Codex CLI and Grok Build are the ones I've watched do it. Codex CLI (one run, 2026-08-29) picked the skill up from <code>.agents/skills</code>, wrote the brief, ran, checked the result on the host and recorded the verdict. Grok Build (two small test projects, 2026-12-29) did the same, and it turned down a run whose tests passed but whose result was wrong, sent it back with feedback, and checked the second try. The other three read the same file; I haven't run them.</p>
     <p>The rule is the same everywhere: the skill never goes into <code>AGENTS.md</code> or <code>CLAUDE.md</code>, because dirtywork hands those to the <em>worker</em> on every run. <code>init</code> never writes there. Needs 0.13.0 or later.</p>
   </section>
 
