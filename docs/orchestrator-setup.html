@@ -136,7 +136,7 @@ wrote: /Users/you/repos/yourproject/.claude/skills/dirtywork/SKILL.md</code></pr
 
 wrote: /Users/you/.agents/skills/dirtywork/SKILL.md
 wrote: /Users/you/repos/yourproject/.agents/skills/dirtywork/SKILL.md</code></pre>
-    <p><code>--agent gemini</code>, <code>--agent cursor</code> and <code>--agent copilot</code> write those same two files (<code>init</code> will say <code>up to date:</code>). The file is byte-for-byte what <code>--agent claude</code> writes; only the directory differs. What each tool does with it:</p>
+    <p><code>--agent gemini</code>, <code>--agent cursor</code>, <code>--agent copilot</code> and <code>--agent grok</code> write those same two files (<code>init</code> will say <code>up to date:</code>). The file is byte-for-byte what <code>--agent claude</code> writes; only the directory differs. What each tool does with it:</p>
     <ul>
       <li><strong>Codex CLI</strong> lists it as <code>$dirtywork</code> and picks it on its own when a request matches the description.</li>
       <li><strong>Gemini CLI</strong> asks you to confirm the first time it activates the skill — you'll see the name, the description and the path. <code>/skills list</code> shows it.</li>
