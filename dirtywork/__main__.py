@@ -51,9 +51,9 @@ from .sandbox.docker_cli import DockerError, docker_version, resolve_image, vali
 from .sandbox.host import HostSandbox
 from .builtin_tools import default_registry
 from .transcript import Transcript
-from .resume import (MAX_FEEDBACK_CHARS, ResumeError, build_resume_task, check_resumable,
-                     load_prior_run, preflight_run_worktree, render_transcript_tail,
-                     resolve_run_dir)
+from .resume import (ResumeError, build_resume_task, check_resumable, load_prior_run,
+                     preflight_run_worktree, render_transcript_tail, resolve_run_dir)
+from .textfile import MAX_TEXT_CHARS, check_text_length, read_text_file
 from .workspace import (
     WorkspaceError,
     commit_exists,
@@ -835,9 +835,9 @@ def _load_feedback(args):
         raise PreflightFailure("--feedback and --feedback-file are mutually exclusive")
     if path is not None:
         try:
-            text = Path(path).expanduser().read_text(encoding="utf-8")
-        except (OSError, ValueError) as e:
-            raise PreflightFailure(f"cannot read feedback file '{path}': {e}")
+            text = read_text_file(path, "feedback", bounded=True)
+        except ValueError as e:
+            raise PreflightFailure(str(e))
     if text is None:
         return None
     if not text.strip():
@@ -847,10 +847,26 @@ def _load_feedback(args):
         # which is what makes docs/transcript-schema.md's "null means a resume
         # without feedback" a true statement rather than an aspiration.
         return None
-    if len(text) > MAX_FEEDBACK_CHARS:
-        raise PreflightFailure(
-            f"feedback is {len(text)} chars, over the {MAX_FEEDBACK_CHARS}-char limit")
+    try:
+        check_text_length(text, "feedback")
+    except ValueError as e:
+        raise PreflightFailure(str(e))
     return text
+
+
+def _load_task(args) -> None:
+    """`run` takes its task from the command line or from --task-file: exactly one."""
+    if (args.task is None) == (args.task_file is None):
+        raise PreflightFailure("give the task as an argument or with --task-file: exactly one of the two")
+    if args.task_file is None:
+        return
+    try:
+        text = read_text_file(args.task_file, "task", bounded=True)
+        if not text.strip():
+            raise ValueError(f"task file '{args.task_file}' is empty")
+    except ValueError as e:
+        raise _refusal(str(e))
+    args.task = text
 
 
 def _load_resume_target(args) -> dict:
@@ -1294,7 +1310,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"dirtywork {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
     run_p = sub.add_parser("run", help="run one task in an isolated worktree")
-    run_p.add_argument("task")
+    run_p.add_argument("task", nargs="?")
+    run_p.add_argument("--task-file", default=None, metavar="PATH",
+                       help=f"read the task from a UTF-8 file instead (max {MAX_TEXT_CHARS} chars)")
     run_p.add_argument("--repo", required=True, type=Path)
     run_p.add_argument("--branch-from", default=None, metavar="REF",
                        help="branch the new worktree from REF (default: repo HEAD). "
@@ -1313,7 +1331,7 @@ def _build_parser() -> argparse.ArgumentParser:
                                "the worker to inspect the earlier work and apply exactly this "
                                "and nothing else. Required to resume a 'completed' run")
     resume_p.add_argument("--feedback-file", default=None, metavar="PATH",
-                          help="read --feedback from a UTF-8 file instead (max 64000 chars)")
+                          help=f"read --feedback from a UTF-8 file instead (max {MAX_TEXT_CHARS} chars)")
     _add_run_flags(resume_p, resume=True)
     _add_runs_parsers(sub)
     _add_bench_parsers(sub)
@@ -1472,7 +1490,11 @@ def _run_or_resume(args) -> int:
     """The body of `run` and `resume`: preflight (exit 2), then _execute."""
     try:
         cancel.release()        # handlers were installed held; from here a cancel raises
-        prior = _load_resume_target(args) if args.cmd == "resume" else None
+        prior = None
+        if args.cmd == "resume":
+            prior = _load_resume_target(args)
+        else:
+            _load_task(args)
         repo = Path(prior["repo"]) if prior else args.repo
         repo = repo.expanduser().resolve()
         try:

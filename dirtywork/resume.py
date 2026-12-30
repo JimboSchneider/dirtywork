@@ -21,7 +21,6 @@ RESUME_MARKER = "\n\n--- RESUMED RUN ---\n"
 # marker, so the two block shapes never mix — and BOTH are stripped from a
 # prior task before a new block is built, so re-resuming never accumulates.
 RESUME_FEEDBACK_MARKER = "\n\n--- RESUMED RUN: REVIEW FEEDBACK ---\n"
-MAX_FEEDBACK_CHARS = 64_000
 PRE_RESUME_SUFFIX = ".pre-resume"
 _REQUIRED_STR_KEYS = ("slug", "repo", "worktree", "branch", "base_commit", "sandbox", "status")
 
