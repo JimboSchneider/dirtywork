@@ -1274,7 +1274,7 @@ def _add_bench_parsers(sub) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dirtywork",
-        description="Driving it from an agent? `dirtywork init` installs the orchestrator skill (Claude Code by default; --agent for Codex, Gemini CLI, Cursor, Copilot); "
+        description="Driving it from an agent? `dirtywork init` installs the orchestrator skill (Claude Code by default; --agent for Codex, Gemini CLI, Cursor, Copilot, Grok Build); "
                     "`dirtywork contract` prints the reference.")
     parser.add_argument("--version", action="version", version=f"dirtywork {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1306,9 +1306,9 @@ def _build_parser() -> argparse.ArgumentParser:
                              help="run records directory (default: ~/.dirtywork/runs)")
     dashboard_p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
     contract_p = sub.add_parser("contract", help="print the machine contract (the operator reference) to stdout")
-    init_p = sub.add_parser("init", help="install the skill that teaches an orchestrating agent to drive dirtywork (Claude Code by default; --agent for Codex, Gemini CLI, Cursor, Copilot)")
+    init_p = sub.add_parser("init", help="install the skill that teaches an orchestrating agent to drive dirtywork (Claude Code by default; --agent for Codex, Gemini CLI, Cursor, Copilot, Grok Build)")
     init_p.add_argument("--agent", choices=AGENTS, default="claude",
-                        help="whose skills directory to write: claude -> .claude/skills (default); codex, gemini, cursor, copilot -> .agents/skills")
+                        help="whose skills directory to write: claude -> .claude/skills (default); codex, gemini, cursor, copilot, grok -> .agents/skills")
     init_p.add_argument("--repo", type=Path, default=None,
                         help="also write the skill into this project (<PATH>/<agent dir>/skills/dirtywork/SKILL.md)")
     init_p.add_argument("--no-user", action="store_true", default=False,

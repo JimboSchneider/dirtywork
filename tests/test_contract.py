@@ -325,6 +325,7 @@ def test_init_agents_share_or_split_destinations(home, capsys):
 
 def test_agent_dirs_table():
     assert contract.AGENT_DIRS["claude"] == ".claude"
+    assert "grok" in contract.AGENTS
     assert {contract.AGENT_DIRS[a] for a in contract.AGENTS if a != "claude"} == {".agents"}
     assert contract.AGENTS == tuple(contract.AGENT_DIRS)
     sub = next(a for a in m._build_parser()._actions if isinstance(a, argparse._SubParsersAction))
