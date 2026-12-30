@@ -2,11 +2,15 @@
 the model server and into the report, and the briefs may come from someone else."""
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from dirtywork import batch_plan
 
 from .test_batch_plan import _args, repo                          # noqa: F401  (a fixture)
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 
 SECRET = "the text of a private key"
 

@@ -13,7 +13,7 @@ import errno
 import os
 from ctypes import Structure, byref, c_int, c_size_t, c_uint, c_ulonglong, sizeof
 
-__all__ = ["open_nofollow", "win32"]
+__all__ = ["open_below", "open_nofollow", "win32"]
 
 _WINDOWS = os.name == "nt"
 
@@ -239,3 +239,17 @@ def open_nofollow(path, flags: int, mode: int = 0o600, *, cloexec: bool = False,
             extra |= os.O_NONBLOCK
         return os.open(str(path), flags | extra, mode)
     return _win_open(str(path), flags, cloexec, win32())
+
+
+def open_below(folder, parts) -> int:
+    """A descriptor to read the file `parts` below `folder`, with no symlink followed at any of
+    them, where open_nofollow() looks at the last one only. A FIFO does not make it wait. POSIX
+    only: Windows has no dir_fd."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    for part in parts:
+        parent = fd
+        try:
+            fd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        finally:
+            os.close(parent)
+    return fd

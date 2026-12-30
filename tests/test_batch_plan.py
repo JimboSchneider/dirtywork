@@ -172,7 +172,16 @@ def test_a_brief_s_own_sizes_are_checked(tmp_path, repo, key, value):
     assert message.startswith("brief 2: ") and "--max-tokens" in message
 
 
-def test_a_problem_is_one_safe_line(tmp_path, repo):
-    message = _refusal(tmp_path, repo, [{"task": "a", "x\n\x1b[2J": 1}])
-    assert message.startswith("brief 1: unknown key")
+@pytest.mark.parametrize("entry,words", [
+    ({"x\n\x1b[2J": 1}, "unknown key"),
+    ({"branch_from": "@x\nerror: \x1b[2J"}, "invalid run slug"),
+])
+def test_a_problem_is_one_safe_line(tmp_path, repo, entry, words):
+    message = _refusal(tmp_path, repo, [{"task": "a", **entry}])
+    assert message.startswith(f"brief 1: {words}")
     assert "\n" not in message and "\x1b" not in message
+
+
+def test_the_advice_to_load_a_model_can_be_pasted(tmp_path, repo):
+    message = _refusal(tmp_path, repo, [{"task": "a", "model": "no/such; rm -r x"}])
+    assert message.endswith("Load it with: lms load 'no/such; rm -r x'")

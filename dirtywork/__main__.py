@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shlex
 import sys
 
 if __name__ == "__main__":
@@ -238,7 +239,8 @@ _ENDPOINT_HINTS = {
 # Spec §3.1: what to tell the operator when the model is not there. A dict
 # keyed by provider, replacing the two-branch ternary, so adding a provider is
 # an entry rather than another branch. `{model}` is substituted with str.replace
-# (never str.format): a model id is operator input and may contain braces.
+# (never str.format): a model id may contain braces. It goes in quoted for the
+# shell, because the hint is there to be pasted and a briefs file can name the model.
 _MODEL_HINTS = {
     "openai": "Load it with: lms load {model}",
     "ollama": ("Pull or run it first: ollama run {model} — Ollama model ids include "
@@ -273,7 +275,7 @@ def _preflight_llm(args):
         raise _refusal_with_hint(str(e), _ENDPOINT_HINTS.get(args.provider, ''))
     if args.model not in models:
         hint = _MODEL_HINTS.get(args.provider, _DEFAULT_MODEL_HINT).replace(
-            "{model}", args.model)
+            "{model}", shlex.quote(args.model))
         absent = _MODEL_ABSENT_WORD.get(args.provider, "not loaded")
         raise _refusal(f"model '{args.model}' {absent} (loaded: {', '.join(models) or 'none'}). {hint}")
     return provider
@@ -348,7 +350,7 @@ def _check_branch_from(args) -> tuple:
     try:
         run_dir = run_dir_for(slug, RUNS_DIR)
     except RunDirError as e:
-        raise PreflightFailure(str(e))
+        raise _refusal(str(e))
     if not run_dir.is_dir():
         raise PreflightFailure(f"unknown run '{slug}' (no run dir under {RUNS_DIR})")
     try:

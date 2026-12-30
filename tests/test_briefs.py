@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ def _problem(tmp_path, entry) -> str:
     return problems[0][1]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 def test_a_json_list_in_its_order(tmp_path):
     _text(tmp_path, "second.md", "two\n")
     entries = [{"task": "one", "max_turns": 20, "temperature": 0.5, "verify": "true"},

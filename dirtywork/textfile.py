@@ -1,10 +1,12 @@
-"""A task or feedback text read from a file, and its size limit (leaf module: imports nothing
-from the package)."""
+"""A task or feedback text read from a file, and its size limit (imports nothing from the
+package but osfs)."""
 from __future__ import annotations
 
 import os
 import stat
 from pathlib import Path
+
+from .osfs import open_below
 
 MAX_TEXT_CHARS = 64_000
 
@@ -26,6 +28,13 @@ def _inside(path, folder: Path) -> Path:
     return full
 
 
+def _open_inside(full: Path, folder: Path) -> int:
+    """A descriptor of the file that `_inside` found: whoever can write to the folder could put a
+    link or a pipe there after `_inside` looked."""
+    root = folder.resolve()
+    return open_below(root, full.relative_to(root).parts)
+
+
 def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool = False,
                    regular: bool = False) -> str:
     """The text of the `what` file at `path`. A briefs file names its file with `beside`, its own
@@ -37,7 +46,8 @@ def read_text_file(path, what: str, *, beside: Path | None = None, bounded: bool
         full = Path(path).expanduser() if beside is None else _inside(path, beside)
         if regular and not stat.S_ISREG(os.stat(full).st_mode):
             raise OSError("not a regular file")
-        with full.open(encoding="utf-8") as file:
+        with (full.open(encoding="utf-8") if beside is None
+              else open(_open_inside(full, beside), encoding="utf-8")) as file:
             text = file.read(MAX_TEXT_CHARS + 1 if bounded else -1)
     except _NotAllowed as e:
         raise ValueError(f"{what} file '{path}' {e}") from None

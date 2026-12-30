@@ -28,20 +28,49 @@ def test_a_task_file_of_a_brief_that_is_a_fifo(tmp_path):
     assert "not a regular file" in _problems(tmp_path, fifo)
 
 
+@pytest.fixture
+def swap(tmp_path, monkeypatch):
+    """swap(name, by): right after the check, `name` in the folder of the briefs is replaced by a
+    link to `by` outside it, or by a pipe when `by` is None."""
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "real.md").write_text("a private text")
+    folder = tmp_path / "briefs"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "sub" / "real.md").write_text("the task")
+    (folder / "link.md").symlink_to("sub/real.md")
+    check = textfile._inside
+
+    def arrange(name, by):
+        def check_and_swap(*args):
+            found = check(*args)
+            (folder / name).rename(tmp_path / "moved")
+            if by is None:
+                os.mkfifo(folder / name)
+            else:
+                (folder / name).symlink_to(tmp_path / by)
+            return found
+        monkeypatch.setattr(textfile, "_inside", check_and_swap)
+        return folder
+    return arrange
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX links")
-def test_a_task_file_is_opened_where_the_check_found_it(tmp_path, monkeypatch):
+def test_a_task_file_is_opened_where_the_check_found_it(swap):
     """By its resolved path: a link that is changed after the check leads nowhere else."""
-    (tmp_path / "real.md").write_text("the task")
-    (tmp_path / "link.md").symlink_to("real.md")
-    opened, open_path = [], textfile.Path.open
+    folder = swap("link.md", "out/real.md")
+    assert textfile.read_task_file("link.md", beside=folder) == "the task"
 
-    def note(path, *args, **kwargs):
-        opened.append(path)
-        return open_path(path, *args, **kwargs)
 
-    monkeypatch.setattr(textfile.Path, "open", note)
-    assert textfile.read_task_file("link.md", beside=tmp_path) == "the task"
-    assert opened == [tmp_path.resolve() / "real.md"]
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links and pipes")
+@pytest.mark.parametrize("name,by,words", [
+    ("sub/real.md", "out/real.md", "cannot read task file 'link.md'"),
+    ("sub", "out", "cannot read task file 'link.md'"),
+    ("sub/real.md", None, "task file 'link.md' is empty"),
+], ids=["file", "folder", "pipe"])
+def test_what_takes_its_place_after_the_check_is_not_read(swap, name, by, words):
+    folder = swap(name, by)
+    with pytest.raises(ValueError, match=words):
+        textfile.read_task_file("link.md", beside=folder)
 
 
 class _Endless:
