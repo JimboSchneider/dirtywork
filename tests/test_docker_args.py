@@ -94,8 +94,9 @@ def test_prep_run_argv_exact():
 def test_worker_create_argv_exact():
     cfg = DockerConfig()
     image_ref = "dirtywork/worker@sha256:" + "a" * 64
+    objects = Path("/Users/x/repo/.git/objects")
     argv = worker_create_argv(cfg, "abc123", image_ref, 501, 20,
-                               Path("/Users/x/repo/.git/objects"),
+                               objects,
                                repo_label="deadbeef" * 8)
     assert argv == [
         "create", "-i", "--init", "--name", "dw-abc123",
@@ -110,7 +111,7 @@ def test_worker_create_argv_exact():
         "--tmpfs", "/gitdir:rw,size=512m,mode=0700,uid=501,gid=20",
         "--tmpfs", "/home/worker:rw,size=256m,mode=0700,uid=501,gid=20",
         "--mount", "type=volume,src=dw-abc123-work,dst=/work",
-        "--mount", "type=bind,src=/Users/x/repo/.git/objects,dst=/repo.git/objects,readonly",
+        "--mount", f"type=bind,src={objects},dst=/repo.git/objects,readonly",
         "-e", "HOME=/home/worker",
         "-e", "TMPDIR=/tmp",
         "-e", "LANG=C.UTF-8",
@@ -152,8 +153,9 @@ def test_export_create_argv_always_network_none_even_with_bridge_cfg():
 def test_export_create_argv_exact():
     cfg = DockerConfig()
     image_ref = "dirtywork/worker@sha256:" + "a" * 64
+    objects = Path("/repo/.git/objects")
     argv = export_create_argv(cfg, "abc123", image_ref, 501, 20,
-                               Path("/repo/.git/objects"), repo_label="deadbeef")
+                               objects, repo_label="deadbeef")
     assert argv == [
         "create", "-i", "--init", "--name", "dw-abc123-export",
         "--label", "dirtywork.run=abc123",
@@ -167,7 +169,7 @@ def test_export_create_argv_exact():
         "--tmpfs", "/gitdir:rw,size=2g,mode=0700,uid=501,gid=20",
         "--tmpfs", "/home/worker:rw,size=64m,mode=0700,uid=501,gid=20",
         "--mount", "type=volume,src=dw-abc123-work,dst=/work,readonly",
-        "--mount", "type=bind,src=/repo/.git/objects,dst=/repo.git/objects,readonly",
+        "--mount", f"type=bind,src={objects},dst=/repo.git/objects,readonly",
         "-e", "GIT_DIR=/gitdir",
         "-e", "GIT_WORK_TREE=/work",
         "-e", "HOME=/home/worker",

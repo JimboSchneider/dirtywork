@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -154,7 +155,7 @@ def test_list_takes_repo_and_batch_together(tmp_path, monkeypatch, capsys):
         assert runs.cmd_list(argparse.Namespace(json=as_json, repo="/a", batch=batch)) == 0
         return capsys.readouterr()
     assert [row["slug"] for row in json.loads(listed("b1").out)] == ["one"]
-    said = "no runs found for /a in batch 'no\\x1b[2J'\n"
+    said = f"no runs found for {os.path.realpath('/a')} in batch 'no\\x1b[2J'\n"
     assert listed("no\x1b[2J", as_json=False).out == said
     assert listed("no\x1b[2J") == ("[]\n", said)
 
