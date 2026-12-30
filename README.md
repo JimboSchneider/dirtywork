@@ -7,16 +7,16 @@
 
 *Frontier models do the thinking. Local models do the dirty work.*
 
-Runs one coding task against a local model (LM Studio or Ollama) in an agentic
+Runs one coding task against a local model (LM Studio, its agent app Bionic, or Ollama) in an agentic
 tool-use loop, inside an isolated git worktree. Built to be driven by an orchestrating
-agent (Claude Code, in our case) — the expensive frontier model orchestrates
+frontier agent (Claude Code, Codex CLI or Grok Build) — the expensive frontier model orchestrates
 and reviews, the free local model grinds. Humans watch with `tail -f`.
 
 **The division of labor:**
 
 | | Role |
 |---|---|
-| Orchestrator (a frontier model, e.g. Claude Code — or you) | Picks the task, invokes `dirtywork`, reviews the worktree diff and transcript, commits/PRs what survives review |
+| Orchestrator (a frontier agent such as Claude Code, Codex CLI or Grok Build — or you) | Picks the task, invokes `dirtywork`, reviews the worktree diff and transcript, commits/PRs what survives review |
 | Worker (local model, via dirtywork) | Explores the repo, edits files, runs builds/tests — file tools are confined to the worktree; `bash` is a real shell (see [Security & trust](#security--trust)) |
 
 File edits go through path confinement into an isolated git worktree, and nothing
@@ -31,8 +31,8 @@ macOS. On Windows, use it inside WSL2 (see below).
 
 ## Documentation
 
-- **[Orchestrator setup](https://github.com/JimboSchneider/dirtywork/blob/main/docs/orchestrator-setup.md)** — put Claude Code (or any
-  agent) in the driver's seat: LM Studio, Docker, `pipx install`, `dirtywork init`, the review loop.
+- **[Orchestrator setup](https://github.com/JimboSchneider/dirtywork/blob/main/docs/orchestrator-setup.md)** — put a frontier agent (Claude Code,
+  Codex CLI, Grok Build and others) in the driver's seat: LM Studio or Bionic, Docker, `pipx install`, `dirtywork init`, the review loop.
 - **[Operating guide](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md)** — running a task, resuming,
   reviewing, the `runs` subcommands, benchmarking, troubleshooting.
 - **[Machine contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md)** — every flag, the stdout
@@ -93,7 +93,7 @@ third and fourth:
 - Load the model with enough context. dirtywork reads the loaded context length from the server
   and refuses to start (exit 2) when it is too small for a run — reload the model with a larger
   context in LM Studio rather than working around the check.
-- Run Claude Code inside WSL too, so `dirtywork init`, the skill and the `dirtywork` command are
+- Run your orchestrating agent inside WSL too, so `dirtywork init`, the skill and the `dirtywork` command are
   all on the same side.
 
 **Pick a worker with a record.** `qwen/qwen3-coder-next` (the default) and
@@ -126,8 +126,11 @@ tool calls are unverified on Ollama. The Ollama models tried so far are
   curl and shellcheck. Nothing can be installed at run time — the sandbox is
   offline — so anything else means a derived image (see the
   [worker image guide](https://github.com/JimboSchneider/dirtywork/blob/main/docker/README.md#derived-images-extra-packages)).
-- [LM Studio](https://lmstudio.ai) serving its OpenAI-compatible API at
-  `localhost:1234` with a tool-calling-capable model loaded. Verified
+- [LM Studio](https://lmstudio.ai), or its newer agent app
+  [Bionic](https://lmstudio.ai/docs/bionic), serving the OpenAI-compatible API at
+  `localhost:1234` with a tool-calling-capable model loaded. Bionic is what
+  dirtywork is built with day to day (`qwen/qwen3.6-35b-a3b`); one Bionic
+  release (1.1.8) opened port 1235 instead, so if yours does, pass `--base-url`. Verified
   working: `qwen/qwen3-coder-next` (65k context, default) and
   `mistralai/devstral-small-2-2512` (32k context). One slot loaded with the
   largest context your machine holds beats several smaller ones — see
@@ -164,12 +167,12 @@ you don't have pipx, see the
 [pipx install docs](https://pipx.pypa.io/stable/how-to/install-pipx.html) (macOS:
 `brew install pipx && pipx ensurepath`).
 
-### Use it from Claude Code — or Codex
+### Use it from your frontier agent
 
     dirtywork init --repo .
 
-installs the `dirtywork` skill for Claude Code — in your home (`~/.claude/skills/dirtywork/`) and,
-with `--repo`, in the project — so Claude knows how to brief a run, read its JSON, review the
+installs the `dirtywork` skill for your orchestrating agent — Claude Code by default, in your home
+(`~/.claude/skills/dirtywork/`) and, with `--repo`, in the project — so the agent knows how to brief a run, read its JSON, review the
 worktree, resume with feedback and record a verdict. Ask it to delegate a task to dirtywork. Codex
 CLI, Gemini CLI, Cursor, Copilot and Grok Build read the same file from one shared directory:
 `dirtywork init --agent codex --repo .` writes it to `.agents/skills/dirtywork/` (home and project),
@@ -183,7 +186,7 @@ carries `--provider`/`--base-url`, so Ollama and other endpoints need no hand ed
 walkthrough, from LM Studio to the first delegated task:
 [Orchestrator setup](https://github.com/JimboSchneider/dirtywork/blob/main/docs/orchestrator-setup.md).
 
-**`init` configures nothing.** It writes one Markdown file that Claude Code loads by name;
+**`init` configures nothing.** It writes one Markdown file that your agent loads by name;
 `contract` only prints. Which model, provider, sandbox and image a run uses are flags on
 `dirtywork run`, every time — there is no config file. If both a personal and a project copy exist,
 Claude Code loads the personal one, so put your own tweaks (a default `--model`, say) in
@@ -191,7 +194,7 @@ Claude Code loads the personal one, so put your own tweaks (a default `--model`,
 
 **Re-run `dirtywork init` after every upgrade.** The skill is a file on disk, written by the
 version that installed it. `pipx upgrade` replaces the wheel and leaves that file alone, so until
-you re-run `init`, Claude is driving the new release with the old release's instructions — flags,
+you re-run `init`, your agent is driving the new release with the old release's instructions — flags,
 JSON fields and exit codes it describes may no longer match. `init` is safe to repeat: it refreshes
 a copy you haven't edited, leaves a current one alone, and refuses to overwrite one you changed
 unless you pass `--force`; it prints one line per file saying which.
