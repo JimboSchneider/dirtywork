@@ -8,12 +8,9 @@ import json
 import os
 from pathlib import Path
 
-from . import osfs
-from .osfs import PROCESS_QUERY_LIMITED_INFORMATION, ERROR_ACCESS_DENIED, STILL_ACTIVE
 from .rundir import iter_run_dirs, read_run_json, run_json_or_none
 from .sandbox import docker_args, docker_cli, export
 from .workspace import read_tree_command
-from ctypes import byref, c_uint32
 
 RESUME_TAIL_CHARS = 12_000
 RESUME_MARKER = "\n\n--- RESUMED RUN ---\n"
@@ -270,14 +267,10 @@ def usable_pid(pid) -> bool:
     return isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid <= 2 ** 31 - 1
 
 
-def pid_alive(pid, *, win=None) -> bool:
-    """Is `pid` a live process? POSIX: os.kill(pid, 0). Windows: OpenProcess +
-    GetExitCodeProcess -- never os.kill, whose signal 0 is CTRL_C_EVENT and
-    would Ctrl-C the operator's own console (#96). `win` is for tests."""
+def pid_alive(pid) -> bool:
+    """Is `pid` a live process? os.kill(pid, 0)."""
     if not usable_pid(pid):
         return False
-    if os.name == "nt":
-        return _pid_alive_windows(pid, osfs.win32() if win is None else win)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -287,16 +280,6 @@ def pid_alive(pid, *, win=None) -> bool:
     except OSError:
         return False
     return True
-
-
-def _pid_alive_windows(pid: int, win) -> bool:
-    h = win.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not h:
-        return win.get_last_error() == ERROR_ACCESS_DENIED   # exists, not ours -- POSIX PermissionError -> True
-    code = c_uint32()
-    ok = win.GetExitCodeProcess(h, byref(code))
-    win.CloseHandle(h)
-    return bool(ok) and code.value == STILL_ACTIVE
 
 
 def _gerund(action: str) -> str:
