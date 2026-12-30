@@ -95,6 +95,19 @@ automatically: put worker-facing conventions there, not in every brief.
   permanent build a derived image instead (see the contract). Run any richer
   gate yourself, on the host, against the exported worktree.
 
+**Several small, independent briefs in one repo:** use one batch, not many runs.
+
+    dirtywork batch briefs.json --repo <path> --name <name> --model <model> --verify "<test command>"
+
+- `briefs.json` is a list such as `[{"task": "..."}, {"task_file": "b2.md", "verify": "..."}]`;
+  text files with one brief each work too. The contract lists the keys a brief may set.
+- Exit 2 means that nothing started. Each `error:` line says what to put right, with the
+  number of the brief when it is about one; it names only the first problem of a brief.
+- `--jobs` (default 4): at or below what the model server handles at the same time.
+- stdout is one JSON report with a short entry for each brief. Review **each** run as
+  below: a worker can make up what it could not find, and among ten good results that is
+  easy to miss. `dirtywork runs list --batch <name>` lists them.
+
 ### 3. Review — always, before anything merges
 
 - Start timing before reading the diff: `dirtywork runs review-start <slug>`.
@@ -139,7 +152,7 @@ volume can hold the only copy of the work.
   clean`. The earlier run takes no verdict any more (exit 2), so if you want a
   `reject` on record for the first try, record it before you resume.
 - A resume takes over the provider, model, image, `--verify` with its limits,
-  `--max-tokens`, `--allow-commit` and the three tmpfs sizes. The repo and
+  `--max-tokens`, `--allow-commit`, the batch name and the three tmpfs sizes. The repo and
   the sandbox mode stay as they are; `resume` has no flag for them, nor for
   `--branch-from`. Repeat every other flag you passed, such as `--base-url`,
   `--reasoning-effort`, `--max-turns`, `--timeout`, `--memory` and
@@ -171,8 +184,9 @@ volume can hold the only copy of the work.
 
 - Never merge unreviewed worker output. The worker ran `bash` in a sandbox;
   a shell is a shell — see the contract's **Security** entry.
-- Parallelism is processes: run independent briefs concurrently (LM Studio
-  serves several requests per loaded model). Never two tasks in one brief.
+- Parallelism is processes: run independent briefs concurrently, with `dirtywork
+  batch` or as separate runs (LM Studio serves several requests per loaded model).
+  Never two tasks in one brief.
 - On `stuck`, read `stuck_on` (the repeated failing command); on `stalled` or
   `max_turns`, read `last_tool_result` and `last_assistant_text`. Either way
   the fix is usually in the brief, not the model.

@@ -167,6 +167,34 @@ repository's object store (see the callout at the top). The other
 container settings above do not change. The export step still runs with
 `--network none`.
 
+### A briefs file from someone else
+
+`dirtywork batch` (new after 0.15.1) reads briefs from a file, and that file may come from
+someone else. Read it first: a brief tells a worker what to do in your repository, and its
+`verify` command runs in the sandbox. What the file cannot do:
+
+- **Change where your code and your API key go.** `base_url` and `provider` are set on the
+  command line only. dirtywork sends the key from the environment to that address.
+- **Weaken what protects the machine.** The sandbox, the image, the network and all size
+  limits are set on the command line only.
+- **Run a command on your computer.** With `--sandbox none` a brief may not set `verify`,
+  because that command would run in your own shell without the firewall. `--verify` on the
+  command line still works. The worker itself does run on the host in that mode, so do not
+  use `--sandbox none` with briefs that you have not read.
+- **Read a file outside its own folder.** A `task_file` must be a regular file in the
+  folder of the JSON file or below it, links followed, and no part of its path there may
+  start with a dot. Its text goes to the model server and into the records.
+
+What it can still do:
+
+- **Read what lies beside it.** So save a briefs file from someone else in a folder of its
+  own, not in your home folder or in Downloads.
+- **Set the model, its limits and `branch_from`, and in Docker mode `verify`.** A brief's own
+  `verify` replaces your `--verify` for that brief, and an empty one removes it.
+
+Text files named on the command line are read as they are, links followed, also those that a
+`*` picks up. Look at a folder from someone else before you use `*` on it.
+
 ### Text from the worker on your terminal
 
 Run records and run-time messages carry text that the worker or the model
