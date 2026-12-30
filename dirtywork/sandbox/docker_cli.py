@@ -200,8 +200,8 @@ def resolve_image(image: str, *, run=run, pinned_digest: str | None = None) -> s
 
 def docker_storage_paths(*, run=run) -> list:
     """Filesystems the watchdog polls for free space (spec §6): Docker's own
-    data root on Linux, the user's home volume on macOS/Windows (Docker
-    Desktop's VM disk lives there), and always "/" on POSIX (the union mount
+    data root on Linux, the user's home volume on macOS (Docker
+    Desktop's VM disk lives there), and always "/" (the union mount
     for tmpfs-backed containers can also live on the root filesystem)."""
     paths = []
     if sys.platform.startswith("linux"):
@@ -212,8 +212,7 @@ def docker_storage_paths(*, run=run) -> list:
                 paths.append(Path(root))
     else:
         paths.append(Path.home())
-    if os.name == "posix":
-        paths.append(Path("/"))
+    paths.append(Path("/"))
     deduped = []
     seen = set()
     for p in paths:

@@ -302,8 +302,8 @@ class DockerSandbox:
 
         self.check_name_collision(self._run, slug)
 
-        self.uid = os.getuid() if os.name == "posix" else 1000
-        self.gid = os.getgid() if os.name == "posix" else 1000
+        self.uid = os.getuid()
+        self.gid = os.getgid()
 
         try:
             objects_dir = docker_cli.validate_objects_dir(repo)

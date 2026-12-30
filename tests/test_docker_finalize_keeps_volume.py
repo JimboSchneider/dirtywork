@@ -3,7 +3,6 @@ holds the only complete copy of the worker's output."""
 from __future__ import annotations
 
 import dataclasses
-import os
 
 import pytest
 
@@ -244,7 +243,6 @@ def test_ctrl_c_in_stop_with_keep_volume_says_nothing(started, monkeypatch, caps
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 def test_a_second_ctrl_c_in_stop_gets_out_after_the_line(started, monkeypatch, capsys, ctrl_c, sentinel):
     sb, _ = _exported_sandbox(started, monkeypatch)
     real = sb._run

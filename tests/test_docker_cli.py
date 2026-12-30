@@ -288,7 +288,6 @@ def test_split_image_ref_registry_port_no_tag():
 
 def test_docker_storage_paths_linux(monkeypatch):
     monkeypatch.setattr("dirtywork.sandbox.docker_cli.sys.platform", "linux")
-    monkeypatch.setattr("dirtywork.sandbox.docker_cli.os.name", "posix")
 
     def fake_run(argv, *, timeout, stdin=None):
         assert argv == ["info", "--format", "{{.DockerRootDir}}"]
@@ -301,7 +300,6 @@ def test_docker_storage_paths_linux(monkeypatch):
 
 def test_docker_storage_paths_darwin_uses_home(monkeypatch):
     monkeypatch.setattr("dirtywork.sandbox.docker_cli.sys.platform", "darwin")
-    monkeypatch.setattr("dirtywork.sandbox.docker_cli.os.name", "posix")
 
     def fake_run(argv, *, timeout, stdin=None):
         raise AssertionError("docker info should not be called on darwin")
@@ -313,7 +311,6 @@ def test_docker_storage_paths_darwin_uses_home(monkeypatch):
 
 def test_docker_storage_paths_dedupes(monkeypatch):
     monkeypatch.setattr("dirtywork.sandbox.docker_cli.sys.platform", "linux")
-    monkeypatch.setattr("dirtywork.sandbox.docker_cli.os.name", "posix")
 
     def fake_run(argv, *, timeout, stdin=None):
         return Captured(returncode=0, output=b"/\n", truncated=False, timed_out=False)
