@@ -29,7 +29,8 @@
       "Bash(git -C * restore *)",
       "Bash(git *stash drop*)",
       "Bash(git *stash clear*)",
-      "Bash(git *worktree remove *--force*)"
+      "Bash(git *worktree remove *--force*)",
+      "Bash(gh api graphql*)"
     ],
     "deny": [
       "Edit(**/.claude/settings.json)",
@@ -45,7 +46,9 @@
           {
             "type": "command",
             "command": "bash",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"]
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"
+            ]
           }
         ]
       }
