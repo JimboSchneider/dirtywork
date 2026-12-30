@@ -78,6 +78,26 @@ test('next run to review stays in the batch, and going outside keeps the choice'
   assert.deepEqual([page.$('run-slug').textContent, page.$('batch').value], ['h1', 'footer']);
 });
 
+test('with a filter or a search that no waiting run matches, next run to review stays in the batch', async () => {
+  const older = {repositories, runs: [...runs(), grouped('old', null)]};
+  for (const [scope, query] of [['active', ''], ['all', 'f2']]) {
+    const page = await open({...older, stored: {'dirtywork.batch': 'footer', 'dirtywork.run': 'f2'}});
+    await page.press('filter-' + scope);
+    page.$('run-search').value = query;
+    page.$('run-search').listeners.input();
+    assert.equal(page.$('next-review').textContent, 'Next run outside this filter');
+    await page.press('next-review');
+    assert.deepEqual([page.$('run-slug').textContent, page.$('batch').value], ['f1', 'footer']);
+  }
+});
+
+test('when the open run is gone, another run of the batch takes its place', async () => {
+  const page = await open({stored: {'dirtywork.batch': 'footer', 'dirtywork.run': 'f2'}});
+  page.server.runs = runs().filter(r => r.slug !== 'f2');
+  await page.refresh();
+  assert.deepEqual([page.$('run-slug').textContent, page.$('batch').value], ['f1', 'footer']);
+});
+
 test('a change of repository goes back to All runs', async () => {
   const page = await open();
   await change(page, 'batch', 'header');
