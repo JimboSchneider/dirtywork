@@ -226,9 +226,8 @@ def cmd_list(args) -> int:
 
 
 def _uid_gid():
-    """Same rule DockerSandbox.start uses: the invoking user on POSIX, the
-    image's baked-in worker uid elsewhere."""
-    return (os.getuid(), os.getgid()) if os.name == "posix" else (1000, 1000)
+    """Same rule DockerSandbox.start uses: the invoking user."""
+    return os.getuid(), os.getgid()
 
 
 def _export_status_update(data: dict, run_dir: Path, export_status: str) -> str:
@@ -1118,10 +1117,7 @@ def _dead_run_volume_why(slug: str, data: dict) -> str:
 
 
 def _run_json_owned_by_current_user(run_dir: Path) -> bool:
-    """SP2 section 3's ownership condition. Windows has no uid ownership and no
-    integration suite yet, so this fails closed there."""
-    if not hasattr(os, "getuid"):
-        return False
+    """SP2 section 3's ownership condition."""
     try:
         return (run_dir / "run.json").stat().st_uid == os.getuid()
     except OSError:
@@ -1620,7 +1616,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         return [("skip", rundir.export_busy_text(slug))]
     except (OSError, TypeError) as e:    # TypeError: a run.json field with a wrong type
         return [("skip", f"'{slug}': cannot clean: {e}")]
-    if done:  # after the lock: Windows cannot delete the lock file while it is open
+    if done:
         _clean_run_dir(run_dir, keep_transcript, log)
     return log
 

@@ -101,8 +101,6 @@ def _open_regular(path: Path, flags: int, *, mode: int = 0o644, max_size: int | 
       later spawns (e.g. the `bash`/`grep` tools).
     O_NONBLOCK is cleared (via os.set_blocking) once S_ISREG is confirmed, so
     ordinary reads/writes on the returned file object behave normally.
-    On Windows, O_NONBLOCK and O_CLOEXEC have no filesystem equivalent (they are
-    still passed to os.open but are no-ops).
     """
     fd = open_nofollow(path, flags, mode, cloexec=True, nonblock=True)
     try:
@@ -114,8 +112,7 @@ def _open_regular(path: Path, flags: int, *, mode: int = 0o644, max_size: int | 
                 f"'{path}' is {st.st_size} bytes, over the {max_size}-byte "
                 f"read limit; use grep to search it instead of reading it whole"
             )
-        if os.name != "nt":
-            os.set_blocking(fd, True)  # nonblock is a no-op on Windows; set_blocking is pipes-only there
+        os.set_blocking(fd, True)
     except Exception:
         os.close(fd)
         raise

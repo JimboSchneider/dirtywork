@@ -1059,8 +1059,6 @@ def test_read_tree_command_runs_in_a_shell_for_any_folder_name(tmp_path, repo, n
     command = read_tree_command(wt)
     if name == "repo" and " " not in str(tmp_path):
         assert command == f"git -C {wt} read-tree HEAD"
-    if os.name == "nt":
-        return
     _git(repo, "worktree", "add", "-q", "--detach", str(wt))
     (wt / "new.txt").write_text("one\n")
     _git(wt, "add", "new.txt")

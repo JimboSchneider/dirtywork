@@ -35,12 +35,12 @@ def _ensure_owned_dir(path: Path) -> None:
         raise RunDirError(f"cannot stat {path}: {e}")
     if not stat.S_ISDIR(st.st_mode):
         raise RunDirError(f"{path} exists and is not a directory")
-    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+    if st.st_uid != os.getuid():
         raise RunDirError(f"{path} is not owned by the current user")
     # A pre-existing ~/.dirtywork (or runs/) with group/other-readable perms
     # would leak run slugs/task names via directory listing -- run dirs and
     # transcripts are already created 0700/0600, so tighten the container too.
-    if hasattr(os, "getuid") and stat.S_IMODE(st.st_mode) & 0o077:
+    if stat.S_IMODE(st.st_mode) & 0o077:
         try:
             os.chmod(path, 0o700)
         except OSError as e:
@@ -167,7 +167,7 @@ class ExportInProgress(OSError):
     """A `runs export` or `runs clean` of this run holds the export lock."""
 
 
-# What an attempt to lock raises when another holds the lock (Windows says EACCES or EDEADLK).
+# The errors of an attempt to lock that are taken to mean "another holds the lock".
 _LOCK_HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
 
 
@@ -183,20 +183,11 @@ def file_lock(lock: Path, wait: float, busy_exc, busy_msg: str, *, on_wait=None)
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise OSError(f"unsafe run metadata lock: {lock}")
-        if os.name == "nt":
-            import msvcrt
-            def acquire():
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            def release():
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            def acquire():
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            def release():
-                fcntl.flock(fd, fcntl.LOCK_UN)
+        import fcntl        # not at the top: Windows has none, and the import would hide the refusal
+        def acquire():
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        def release():
+            fcntl.flock(fd, fcntl.LOCK_UN)
         deadline = time.monotonic() + wait
         while True:
             try:

@@ -56,7 +56,6 @@ def test_ensure_runs_dir_wrong_owner_raises(tmp_path: Path, monkeypatch):
         ensure_runs_dir(runs)
 
 
-@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX only")
 def test_ensure_runs_dir_tightens_loose_perms(tmp_path: Path):
     home = tmp_path / "home"
     home.mkdir()
@@ -281,8 +280,7 @@ def test_write_json_atomic_replaces_the_whole_file_through_a_private_temp(tmp_pa
     assert target.read_text() == '{\n  "b": "two"\n}\n'
     assert [p.name for p in tmp_path.iterdir()] == ["result.json"]
     _assert_atomic_renames(replaced, target, count=2)    # one rename per write
-    if os.name == "posix":
-        assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
 
 
 def test_write_run_json_goes_through_the_one_atomic_writer(tmp_path: Path, monkeypatch):
