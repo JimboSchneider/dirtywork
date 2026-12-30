@@ -14,7 +14,7 @@ every command is refused directly on Windows and points to WSL2.
 - [x] Docs, by Claude: `README.md`, `docs/security.md`, `docs/operating.md`, the machine contract, the
       skill. They say what is refused and where to go, and no longer what works directly on Windows.
 - [x] Ledger: this run, the run "briefs" and the second Windows run.
-- [ ] After the push: in the Windows job, `tests/test_windows_refused.py` must pass.
+- [x] After the push: in the Windows job, `tests/test_windows_refused.py` must pass. (All 12 did.)
 
 **What the review looks for:** a command that gets past the check; something that runs before it (an
 import that fails on Windows would hide the advice); a doc that still promises something directly on Windows.

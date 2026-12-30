@@ -18,12 +18,13 @@ it go. Nothing changes on Linux and macOS: no behaviour, no order of side effect
       independent review compared every changed function and found no change on Linux and macOS; its four
       small remarks are in.
 - [x] Cut into eight briefs. Each was replayed byte for byte, and the tests it touches pass with that part alone.
-- [ ] Seven briefs as one `dirtywork batch` (released 0.16.0, four at a time, sampler on), all from the
+- [x] Seven briefs as one `dirtywork batch` (released 0.16.0, four at a time, sampler on), all from the
       same commit. They share no file.
-- [ ] "osfs" alone afterwards, because `procs.py` and others import from it until the batch is merged.
-- [ ] Compare every byte with the tested version; full suite and dashboard tests on the Mac.
-- [ ] Docs, by Claude: `docs/security.md`, `docs/operating.md`, `docker/README.md`, the machine contract.
-- [ ] Ledger, section "Second step".
+- [x] "osfs" alone afterwards, because `procs.py` and others import from it until the batch is merged.
+- [x] Compare every byte with the tested version; full suite and dashboard tests on the Mac.
+- [x] Docs, by Claude: one sentence each in `docs/security.md` and the machine contract. The rest went
+      with the first pull request.
+- [x] Ledger, section "Second step".
 
 **What the review looks for:** a caller that still passes a removed parameter; a test of Linux or macOS
 behaviour that went with the Windows ones; anything that still names the CI job or its report.
