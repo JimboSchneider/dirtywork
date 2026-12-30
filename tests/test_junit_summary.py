@@ -1,21 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import os
-from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "junit_summary.py"
+from .tool_scripts import load_tool
 
 
 def _load():
-    """tools/ is deliberately not a package (adding __init__.py would put a CI
-    helper into the installable surface), so the script is loaded by path."""
-    spec = importlib.util.spec_from_file_location("junit_summary", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_tool("junit_summary")
 
 
 # SAMPLE is a plain (non-raw) string, so `\\` is ONE backslash in the XML --
