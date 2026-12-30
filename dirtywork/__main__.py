@@ -324,17 +324,15 @@ def _resolve_allow_commit(args) -> None:
     args.allow_commit = bool(args.allow_commit)
 
 
-def _resolve_branch_from(args) -> tuple:
+def _check_branch_from(args) -> tuple:
     """Spec §6.2: `--branch-from @<slug>` means 'the branch that run left
-    behind'. Returns (branch_from, branch_from_run). Anything not starting with
-    '@' passes through untouched, so an ordinary ref is unaffected.
+    behind'. Returns (branch_from, branch_from_run, dirty_worktree) and changes
+    nothing. Anything not starting with '@' passes through untouched, so an
+    ordinary ref is unaffected. dirty_worktree is the Path of the named run's
+    worktree when it holds work that needs a snapshot, else None.
 
-    A dirty worktree is snapshotted FIRST, because the branch head alone does
-    not carry the work the reviewer just read — that snapshot is the whole
-    point of the flag, and it is the one thing this preflight creates before a
-    later failure could still exit 2. Before that: if the run's worktree still
-    exists, it must clear the same preflight resume uses (not still running,
-    not a foreign worktree, no leftover stash) -- a run currently in progress
+    If the run's worktree still exists, it must clear the same preflight resume uses
+    (not still running, not a foreign worktree, no leftover stash) -- a run currently in progress
     or in an unsafe state must never be touched. If the worktree is gone
     (e.g. `runs clean` already removed it), branching from the recorded
     branch head is a legitimate use of `@<slug>` and nothing is snapshotted."""
@@ -342,7 +340,7 @@ def _resolve_branch_from(args) -> tuple:
     if isinstance(value, str) and value.startswith("-"):
         raise PreflightFailure(f"--branch-from must not start with '-': {value!r}")
     if not isinstance(value, str) or not value.startswith("@"):
-        return value, None
+        return value, None, None
     slug = value[1:]
     # Spec §4.1: the SAME rule `runs snapshot` uses. resolve_run_dir treats
     # anything with a separator as a path, which is right for
@@ -367,17 +365,30 @@ def _resolve_branch_from(args) -> tuple:
         except ResumeError as e:
             raise _refusal(str(e))
         if host_worktree_dirty(worktree):
-            # Issue #211: the snapshot moves the source branch and then
-            # refreshes its index. A cancel must not land between the two: it
-            # is held here and raised below, once the snapshot is whole.
-            cancel.hold()
-            try:
-                sha = snapshot_worktree(worktree, branch, f"wip: dirtywork run {slug}")
-            except WorkspaceError as e:
-                raise _refusal(str(e))
-            if sha:
-                tell(f"snapshot {sha} on {branch} (from @{slug})")
-            cancel.release()
+            return branch, slug, worktree
+    return branch, slug, None
+
+
+def _resolve_branch_from(args) -> tuple:
+    """(branch_from, branch_from_run) for a run that is about to start.
+
+    A dirty worktree of an `@<slug>` run is snapshotted FIRST, because the
+    branch head alone does not carry the work the reviewer just read — that
+    snapshot is the whole point of the flag, and it is the one thing this
+    preflight creates before a later failure could still exit 2."""
+    branch, slug, dirty_worktree = _check_branch_from(args)
+    if dirty_worktree is not None:
+        # Issue #211: the snapshot moves the source branch and then
+        # refreshes its index. A cancel must not land between the two: it
+        # is held here and raised below, once the snapshot is whole.
+        cancel.hold()
+        try:
+            sha = snapshot_worktree(dirty_worktree, branch, f"wip: dirtywork run {slug}")
+        except WorkspaceError as e:
+            raise _refusal(str(e))
+        if sha:
+            tell(f"snapshot {sha} on {branch} (from @{slug})")
+        cancel.release()
     return branch, slug
 
 
@@ -1139,8 +1150,19 @@ def _execute(ctx: RunContext, args, client) -> int:
     return _finish_run(end, run_dir=run_dir, sandbox=sandbox, transcript=transcript)
 
 
-def _add_run_flags(p, *, resume: bool) -> None:
-    p.add_argument("--model", default=None if resume else DEFAULT_MODEL)
+def _add_target_flags(p) -> None:
+    """Which repository, which start commit, which sandbox."""
+    p.add_argument("--repo", required=True, type=Path)
+    p.add_argument("--branch-from", default=None, metavar="REF",
+                   help="branch the new worktree from REF (default: repo HEAD). "
+                        "'@<slug>' means an earlier run's branch: its worktree is "
+                        "snapshotted first if dirty, so the new run starts from that "
+                        "run's work as it stands")
+    p.add_argument("--sandbox", choices=["docker", "none"], default="docker")
+
+
+def _add_worker_flags(p, *, resume: bool) -> None:
+    """How the worker works: the flags that fit one run as well as many."""
     p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--timeout", type=int, default=1800)
     p.add_argument("--temperature", type=float, default=None)
@@ -1208,6 +1230,10 @@ def _add_run_flags(p, *, resume: bool) -> None:
     p.add_argument("--allow-commit", action="store_true", default=None,
                    help="host mode only: tell the worker to commit its work as it goes "
                         "(resume inherits this from the run it continues)")
+
+
+def _add_launcher_flags(p) -> None:
+    """The files of one run, for the program that started it."""
     p.add_argument("--run-info-file", type=Path, default=None, metavar="PATH",
                    help="write the run's identity (slug, run_dir, transcript, worktree, "
                         "branch, host_pid) as JSON to PATH once run.json exists, before "
@@ -1216,6 +1242,47 @@ def _add_run_flags(p, *, resume: bool) -> None:
                    help="when the command ends, write {\"exit_code\": N, \"stdout\": TEXT} "
                         "to PATH: the exit code and exactly the text printed to stdout "
                         "(empty on exit 2); written atomically")
+
+
+def _add_run_flags(p, *, resume: bool) -> None:
+    """The flags that `run` and `resume` share."""
+    p.add_argument("--model", default=None if resume else DEFAULT_MODEL)
+    _add_worker_flags(p, resume=resume)
+    _add_launcher_flags(p)
+
+
+def _add_run_command(p) -> None:
+    """All that `run` takes. Its subcommand and the strict parser are both built here."""
+    p.add_argument("task", nargs="?")
+    p.add_argument("--task-file", default=None, metavar="PATH",
+                   help=f"read the task from a UTF-8 file instead (max {MAX_TEXT_CHARS} chars)")
+    _add_target_flags(p)
+    p.add_argument("--batch", type=_batch_name, default=None, metavar="NAME",
+                   help="mark the run as part of a batch, for 'runs list --batch' "
+                        "(resume keeps the name)")
+    _add_run_flags(p, resume=False)
+
+
+class _StrictParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def _strict_run_parser() -> argparse.ArgumentParser:
+    parser = _StrictParser(prog="dirtywork run", add_help=False, allow_abbrev=False)
+    _add_run_command(parser)
+    return parser
+
+
+def parse_run(argv: list) -> argparse.Namespace:
+    """The arguments of `run`, parsed for a caller in this process: ValueError(message) where
+    the command line would exit, and no shortened flags."""
+    return _strict_run_parser().parse_args(argv)
+
+
+def run_flags() -> dict:
+    """The flags of `run`, each dest to its argparse action."""
+    return {action.dest: action for action in _strict_run_parser()._actions if action.option_strings}
 
 
 def _add_runs_parsers(sub) -> None:
@@ -1310,20 +1377,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"dirtywork {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
     run_p = sub.add_parser("run", help="run one task in an isolated worktree")
-    run_p.add_argument("task", nargs="?")
-    run_p.add_argument("--task-file", default=None, metavar="PATH",
-                       help=f"read the task from a UTF-8 file instead (max {MAX_TEXT_CHARS} chars)")
-    run_p.add_argument("--repo", required=True, type=Path)
-    run_p.add_argument("--branch-from", default=None, metavar="REF",
-                       help="branch the new worktree from REF (default: repo HEAD). "
-                            "'@<slug>' means an earlier run's branch: its worktree is "
-                            "snapshotted first if dirty, so the new run starts from that "
-                            "run's work as it stands")
-    run_p.add_argument("--sandbox", choices=["docker", "none"], default="docker")
-    run_p.add_argument("--batch", type=_batch_name, default=None, metavar="NAME",
-                       help="mark the run as part of a batch, for 'runs list --batch' "
-                            "(resume keeps the name)")
-    _add_run_flags(run_p, resume=False)
+    _add_run_command(run_p)
     resume_p = sub.add_parser("resume", help="continue an earlier run on its worktree")
     resume_p.add_argument("run", help="run slug (under ~/.dirtywork/runs) or a run directory path")
     resume_p.add_argument("--feedback", default=None, metavar="TEXT",
@@ -1486,6 +1540,19 @@ def main(argv: list | None = None) -> int:
             return e.exit_code
 
 
+def _preflight(args, repo: Path) -> tuple:
+    """The checks that create nothing, in order: repo, allow-commit, model server, model,
+    context window. Returns (client, context_window, window_source)."""
+    try:
+        preflight_repo(repo)
+    except WorkspaceError as e:
+        raise _refusal(str(e))      # on a resume the path comes from run.json
+    _resolve_allow_commit(args)
+    client = _preflight_llm(args)
+    context_window, window_source = _resolve_context_window(args, client)
+    return client, context_window, window_source
+
+
 def _run_or_resume(args) -> int:
     """The body of `run` and `resume`: preflight (exit 2), then _execute."""
     try:
@@ -1497,13 +1564,7 @@ def _run_or_resume(args) -> int:
             _load_task(args)
         repo = Path(prior["repo"]) if prior else args.repo
         repo = repo.expanduser().resolve()
-        try:
-            preflight_repo(repo)
-        except WorkspaceError as e:
-            raise _refusal(str(e))      # on a resume the path comes from run.json
-        _resolve_allow_commit(args)
-        client = _preflight_llm(args)
-        context_window, window_source = _resolve_context_window(args, client)
+        client, context_window, window_source = _preflight(args, repo)
         ctx = (_workspace_resume(args, prior, context_window, window_source) if prior
                else _workspace_new(args, repo, context_window, window_source))
     except (PreflightFailure, WorkspaceError) as e:

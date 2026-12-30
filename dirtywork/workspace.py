@@ -372,9 +372,16 @@ def host_worktree_dirty(worktree) -> bool:
     return res.returncode != 0 or bool(res.stdout.strip())
 
 
+def resolve_commit(repo: Path, ref: str) -> str | None:
+    """The full id of the commit that `ref` (a branch, tag, commit or HEAD) names, or None.
+    --end-of-options keeps a ref that starts with a dash from being read as an option."""
+    found = _git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
 def commit_exists(repo: Path, sha: str) -> bool:
     """True when `sha` names a commit reachable in the operator's repo."""
-    return _git(repo, "cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
+    return resolve_commit(repo, sha) is not None
 
 
 SNAPSHOT_AUTHOR = ("dirtywork", "dirtywork@localhost")
