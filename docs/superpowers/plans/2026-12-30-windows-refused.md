@@ -9,11 +9,11 @@ every command is refused directly on Windows and points to WSL2.
 **Steps**
 
 - [x] Program, tests and docs back to `main` (a commit on top, nothing is rewritten).
-- [ ] The brief below, by dirtywork 0.16.0 with the local worker; compare every byte with the tested
+- [x] The brief below, by dirtywork 0.16.0 with the local worker; compare every byte with the tested
       reference; full suite and dashboard tests on the Mac.
-- [ ] Docs, by Claude: `README.md`, `docs/security.md`, `docs/operating.md`, the machine contract, the
+- [x] Docs, by Claude: `README.md`, `docs/security.md`, `docs/operating.md`, the machine contract, the
       skill. They say what is refused and where to go, and no longer what works directly on Windows.
-- [ ] Ledger: this run, the run "briefs" and the second Windows run.
+- [x] Ledger: this run, the run "briefs" and the second Windows run.
 - [ ] After the push: in the Windows job, `tests/test_windows_refused.py` must pass.
 
 **What the review looks for:** a command that gets past the check; something that runs before it (an
@@ -161,6 +161,56 @@ python3 -c "import pathlib; [p.write_bytes(p.read_bytes().rstrip() + bytes([10])
 `````
 
 2. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_windows_refused.py tests/test_batch_from_run.py` (expect `17 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote that was dropped.
+
+Then call finish.
+``````
+
+## Brief "words", after the review
+
+The review of the refusal found no way past it. It found that the docstring of the new tests claims more
+than they prove, and four sentences in the docs, which Claude corrected.
+
+``````text
+The docstring of `tests/test_windows_refused.py` claims more than its tests prove. It gets the true words; no code changes (issue #96).
+
+Touch ONLY these files: `tests/test_windows_refused.py`.
+Use paths relative to the working directory, with no leading slash: `tests/test_windows_refused.py`, not `/work/tests/test_windows_refused.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are JavaScript, CSS, HTML, Python or YAML source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the long dash and the arrow; copy each as that same character, never as an escape. Do not "fix" or reword any comment or string.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Do not search or read a file before an edit: every OLD text below is exact, and edit_file tells you when it is not found. Go straight from one pair to the next.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+One file exists: NEVER write_file or append_file on it; use edit_file with the exact text of the blocks below.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end), except where a pair says it is a piece of one line. Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: tests/test_windows_refused.py
+KIND: edit_file
+old is lines 1-4 at the base. OLD has 4 lines, NEW has 4 lines.
+
+OLD:
+`````text
+"""Directly on Windows every command is refused and points to WSL2 (issue #96). These tests run on
+every system: they give the command an `os` that says Windows and can do nothing else, so a command
+that touched a file or a process before the refusal would fail here."""
+from __future__ import annotations
+`````
+
+NEW:
+`````text
+"""Directly on Windows every command is refused and points to WSL2 (issue #96). These tests run on
+every system: they give `__main__` an `os` that only says Windows, and check the exit code and the
+text. They do not prove that nothing ran before the check."""
+from __future__ import annotations
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_windows_refused.py` (expect `12 passed`).
 Do not run the full suite: the verify gate runs it once after you finish.
 If the count differs, report it; do not edit tests to make it match.
 
