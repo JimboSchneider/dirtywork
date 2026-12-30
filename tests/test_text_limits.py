@@ -1,9 +1,47 @@
-"""A text file is read no further than its limit allows (issue #110)."""
+"""A text file is read no further than its limit allows, and a briefs file may name
+only regular files (issue #110)."""
 from __future__ import annotations
+
+import os
+import threading
 
 import pytest
 
 from dirtywork import textfile
+from dirtywork.briefs import read_briefs
+
+from .test_briefs import _json
+
+
+def _problems(tmp_path, task_file) -> str:
+    briefs, problems = read_briefs(_json(tmp_path, [{"task_file": str(task_file)}]), set())
+    assert briefs == []
+    return problems[0][1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX files")
+def test_a_task_file_of_a_brief_that_is_a_fifo(tmp_path):
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    # A writer, so that a reader that opens the FIFO after all does not hang the test.
+    threading.Thread(target=lambda: fifo.write_text("from a pipe"), daemon=True).start()
+    assert "not a regular file" in _problems(tmp_path, fifo)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links")
+def test_a_task_file_is_opened_where_the_check_found_it(tmp_path, monkeypatch):
+    """By its resolved path: a link that is changed after the check leads nowhere else."""
+    (tmp_path / "real.md").write_text("the task")
+    (tmp_path / "link.md").symlink_to("real.md")
+    opened, open_path = [], textfile.Path.open
+
+    def note(path, *args, **kwargs):
+        opened.append(path)
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(textfile.Path, "open", note)
+    assert textfile.read_task_file("link.md", beside=tmp_path) == "the task"
+    assert opened == [tmp_path.resolve() / "real.md"]
 
 
 class _Endless:
@@ -23,7 +61,7 @@ class _Endless:
 
 
 @pytest.mark.parametrize("read", [
-    lambda: textfile.read_text_file("endless", "task", bounded=True),
+    lambda: textfile.read_task_file("endless"),
     lambda: textfile.read_text_file("endless", "feedback", bounded=True),
 ], ids=["task", "feedback"])
 def test_reading_stops_after_the_limit_and_one_character(monkeypatch, read):

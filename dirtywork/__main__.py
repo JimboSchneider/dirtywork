@@ -53,7 +53,7 @@ from .builtin_tools import default_registry
 from .transcript import Transcript
 from .resume import (ResumeError, build_resume_task, check_resumable, load_prior_run,
                      preflight_run_worktree, render_transcript_tail, resolve_run_dir)
-from .textfile import MAX_TEXT_CHARS, check_text_length, read_text_file
+from .textfile import MAX_TEXT_CHARS, check_text_length, read_task_file, read_text_file
 from .workspace import (
     WorkspaceError,
     commit_exists,
@@ -872,12 +872,9 @@ def _load_task(args) -> None:
     if args.task_file is None:
         return
     try:
-        text = read_text_file(args.task_file, "task", bounded=True)
-        if not text.strip():
-            raise ValueError(f"task file '{args.task_file}' is empty")
+        args.task = read_task_file(args.task_file)
     except ValueError as e:
         raise _refusal(str(e))
-    args.task = text
 
 
 def _load_resume_target(args) -> dict:
