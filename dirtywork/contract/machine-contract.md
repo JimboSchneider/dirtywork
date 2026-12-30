@@ -760,7 +760,7 @@ SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
   started, then the run ends `interrupted` as above. A signal that arrives
   while the run is already writing its result does not change the result, and a
   second signal after the first changes nothing. Handlers are installed only
-  for signals the platform has, only for `run`, `resume` and `batch` on the main thread,
+  for `run`, `resume` and `batch` on the main thread,
   and a signal the process was started ignoring (as under `nohup`) stays
   ignored. A signal that arrives before the handlers are installed, early in
   process start, ends the process by the signal with no file; the length of that

@@ -400,9 +400,9 @@ and stash before and after a run. dirtywork does not do this today.
 The test suite runs seeded commands under the real `bash` on the PATH of
 the machine that runs it, and checks that a `git push` or an interpreter
 with a pipe on its input that bash really started was refused. The test is
-skipped on Windows and where there is no `bash`. Bash versions differ in
-places: bash 3.2 drops a backslash that is the very last character of a
-command and bash 5.2 keeps it, and the rules read both spellings.
+skipped where there is no `bash`. Bash versions differ in places: bash 3.2
+drops a backslash that is the very last character of a command and bash 5.2
+keeps it, and the rules read both spellings.
 
 ### Reads that are refused
 
