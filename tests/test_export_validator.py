@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import stat as st
 import tarfile
 import time as time_mod
 from pathlib import Path
@@ -8,8 +9,6 @@ from pathlib import Path
 import pytest
 
 from dirtywork.sandbox.export import ExportError, ExportReport, extract_validated
-
-from .platform_helpers import WINDOWS, assert_mode, known_windows_limit
 
 
 def _make_tar(entries: list) -> io.BytesIO:
@@ -90,7 +89,6 @@ def test_extract_validated_normal_files_and_dirs(empty_worktree):
     assert report.escaping_symlinks == []
 
 
-@known_windows_limit
 def test_extract_validated_reports_escaping_absolute_symlink(empty_worktree):
     stream = _make_tar([{"name": "esc", "type": "symlink", "linkname": "/etc/passwd"}])
     report = extract_validated(stream, empty_worktree, max_files=100, max_bytes=1_000_000)
@@ -98,7 +96,6 @@ def test_extract_validated_reports_escaping_absolute_symlink(empty_worktree):
     assert "esc" in report.escaping_symlinks
 
 
-@known_windows_limit
 def test_extract_validated_reports_escaping_relative_symlink(empty_worktree):
     stream = _make_tar([{"name": "rel", "type": "symlink", "linkname": "../../../outside"}])
     report = extract_validated(stream, empty_worktree, max_files=100, max_bytes=1_000_000)
@@ -130,9 +127,7 @@ def test_extract_validated_refuses_write_through_earlier_symlink(empty_worktree)
         {"name": "a", "type": "symlink", "linkname": "/etc"},
         {"name": "a/x", "type": "file", "content": b"pwned"},
     ])
-    # Windows gets the link as a plain file, so the folder of that name cannot be made.
-    refusal = r"export extraction failed: \[WinError 183\]" if WINDOWS else "escapes"
-    with pytest.raises(ExportError, match=refusal):
+    with pytest.raises(ExportError, match="escapes"):
         extract_validated(stream, empty_worktree, max_files=100, max_bytes=1_000_000)
     remaining = list(empty_worktree.iterdir())
     assert len(remaining) == 1 and remaining[0].name == ".git"
@@ -226,9 +221,9 @@ def test_extract_validated_normalizes_modes(empty_worktree):
         {"name": "script.sh", "type": "file", "content": b"#!/bin/sh\n", "mode": 0o755},
     ])
     extract_validated(stream, empty_worktree, max_files=100, max_bytes=1_000_000)
-    assert_mode(empty_worktree / "dir1", 0o755)
-    assert_mode(empty_worktree / "plain.txt", 0o644)
-    assert_mode(empty_worktree / "script.sh", 0o755)
+    assert st.S_IMODE((empty_worktree / "dir1").stat().st_mode) == 0o755
+    assert st.S_IMODE((empty_worktree / "plain.txt").stat().st_mode) == 0o644
+    assert st.S_IMODE((empty_worktree / "script.sh").stat().st_mode) == 0o755
 
 
 def test_extract_validated_ignores_archive_mtime(empty_worktree):

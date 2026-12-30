@@ -37,19 +37,6 @@ def docker_available() -> bool:
     return _docker_available()
 
 
-@pytest.fixture(autouse=True)
-def past_the_windows_stops():
-    """Directly on Windows, let every test reach the code behind the two refusals that stay
-    there (issue #96, tests/platform_helpers.py). Nothing happens on other systems."""
-    if os.name != "nt":
-        yield
-        return
-    from .platform_helpers import pass_the_windows_stops
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        pass_the_windows_stops(monkeypatch)
-        yield
-
-
 def _is_docker_test(item) -> bool:
     """True only for a test that carries the `docker` marker. A parameter id or a
     name that merely contains the word does not count."""

@@ -22,7 +22,7 @@ def dispatch(args) -> int:
     """Called inside signals_cancel_run(), so the gate starts held."""
     from . import __main__ as cli     # lazy: __main__ imports this module
     if os.name == "nt":
-        cli._err(f"dirtywork batch does not run on Windows. {cli.USE_WSL2}")
+        cli._err("dirtywork batch does not run on Windows")
         return 2
     try:
         cancel.release()        # until the runs start, a signal ends the command

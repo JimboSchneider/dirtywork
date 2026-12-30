@@ -1154,7 +1154,7 @@ _HEREDOC_SHAPES = {
 _HEREDOC_SHAPE_CHILD = (
     "import sys, time\n"
     "from dirtywork.firewall.shell import _as_bash_words, command_readings\n"
-    "text = sys.stdin.read()\n"
+    "text = sys.argv[1]\n"
     "for call in (command_readings, _as_bash_words, lambda t: _as_bash_words(t, 'command'),\n"
     "             lambda t: _as_bash_words(t, whole=True), lambda t: _as_bash_words(t, 'line', whole=True)):\n"
     "    t = time.perf_counter()\n"
@@ -1165,8 +1165,7 @@ _HEREDOC_SHAPE_CHILD = (
 
 @pytest.mark.parametrize("name", sorted(_HEREDOC_SHAPES))
 def test_here_document_shapes_are_fast(name: str):
-    # On stdin: Windows cannot take a command line this long.
-    done = subprocess.run([sys.executable, "-c", _HEREDOC_SHAPE_CHILD], input=_HEREDOC_SHAPES[name],
+    done = subprocess.run([sys.executable, "-c", _HEREDOC_SHAPE_CHILD, _HEREDOC_SHAPES[name]],
                           capture_output=True, text=True, timeout=20)
     assert done.returncode == 0, done.stderr
     assert [float(line) < 2.0 for line in done.stdout.split()] == [True] * 5, (name, done.stdout)

@@ -604,7 +604,7 @@ A run that you resume stays in the batch. To add a run by hand, start it with
 The folder of a batch stays until you delete it. It holds the briefs, the results and what
 the runs wrote to stderr, not the work.
 
-`dirtywork batch` does not run directly on Windows. Use dirtywork inside WSL2.
+`dirtywork batch` does not run on Windows.
 
 ## Inspecting, cleaning up and re-exporting runs
 
@@ -828,26 +828,6 @@ of whether the run is still going:
   value that starts with `-` is refused before git starts (exit 2, `error:
   --branch-from must not start with '-': '<value>'`), and the worktree
   command ends git's options before the ref.
-
-### Cleaning up by hand directly on Windows
-
-`runs clean` removes nothing there. It prints
-`skip: '<slug>': cannot confirm on this system who owns run.json, so nothing was removed; --force does not change that`
-and exits 1. That matters only for runs that you started outside WSL2. Look at
-the work first, because these commands do not ask. In PowerShell, from the
-repository, with the slug that `dirtywork runs list` shows:
-
-```
-docker rm -f dw-<slug>
-docker volume rm dw-<slug>-work
-git worktree remove --force .worktrees/dw-<slug>
-git branch -D dirtywork/<slug>
-Remove-Item -Recurse -Force "$HOME\.dirtywork\runs\<slug>"
-```
-
-The two `docker` lines say "No such container" and "no such volume" for a run that
-ended normally: both are gone then. Leave out the branch if you want to keep it.
-These commands have not been tried on a Windows machine.
 
 ## Sizing the context window
 
@@ -1091,15 +1071,7 @@ are not part of the installed package.
 - **`aborted after 3 consecutive unknown_tool failures` on Devstral, with tool names that end in `[TOOL_CALLS]bash`** — 0.10 counted each as an unknown tool. 1.0 (#67) recovers the call: the tool after the last marker runs with the arguments given, the transcript's `tool_result` shows `tool: bash` and the raw name in `tool_raw`, and the model is told once per turn (`nudge` kind `name_recovered`) to emit clean calls. If a name has a marker but no real tool after it, it is still an unknown-tool failure.
 - **exit 2, "Docker is the default sandbox since 0.4..."** — Docker
   Desktop/dockerd isn't running or isn't reachable. Start it, or pass
-  `--sandbox none` to run unsandboxed on the host. Directly on Windows this
-  message and the two below name WSL2 instead, because a run without Docker
-  is refused there.
-- **exit 2, "dirtywork does not run without Docker directly on Windows..."**, or
-  the line `note: dirtywork does not support running directly on Windows.`
-  before a Docker run — use dirtywork inside WSL2; the
-  [README](../README.md#platform-support) says what to get right there. The
-  safety rules of a run without Docker do not read Windows paths, so it is
-  refused before anything is created. A Docker run goes on, untested.
+  `--sandbox none` to run unsandboxed on the host.
 - **exit 2 with "permission denied while trying to connect to the Docker
   daemon socket"** (Linux) — the daemon is up but your user can't talk to
   it. Either add yourself to the `docker` group (`sudo usermod -aG docker

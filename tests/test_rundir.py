@@ -12,8 +12,6 @@ from dirtywork.rundir import (RunDirError, create_run_dir, ensure_bench_dir, ens
                               iter_run_dirs, read_run_json, write_run_json,
                               export_lock)
 
-from .platform_helpers import assert_mode, needs_uid
-
 
 def test_ensure_runs_dir_creates_0700_dirs(tmp_path: Path):
     # ensure_runs_dir only creates its two direct levels (mirroring the real
@@ -24,8 +22,8 @@ def test_ensure_runs_dir_creates_0700_dirs(tmp_path: Path):
     runs = home / ".dirtywork" / "runs"
     result = ensure_runs_dir(runs)
     assert result == runs
-    assert_mode(home / ".dirtywork", 0o700)
-    assert_mode(runs, 0o700)
+    assert stat.S_IMODE((home / ".dirtywork").stat().st_mode) == 0o700
+    assert stat.S_IMODE(runs.stat().st_mode) == 0o700
 
 
 def test_ensure_runs_dir_idempotent(tmp_path: Path):
@@ -47,7 +45,6 @@ def test_ensure_runs_dir_symlink_raises(tmp_path: Path):
         ensure_runs_dir(home / ".dirtywork" / "runs")
 
 
-@needs_uid
 def test_ensure_runs_dir_wrong_owner_raises(tmp_path: Path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
@@ -59,7 +56,7 @@ def test_ensure_runs_dir_wrong_owner_raises(tmp_path: Path, monkeypatch):
         ensure_runs_dir(runs)
 
 
-@needs_uid
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX only")
 def test_ensure_runs_dir_tightens_loose_perms(tmp_path: Path):
     home = tmp_path / "home"
     home.mkdir()
@@ -82,8 +79,8 @@ def test_ensure_bench_dir_creates_0700_dirs(tmp_path: Path):
     bench = home / ".dirtywork" / "bench"
     result = ensure_bench_dir(bench)
     assert result == bench
-    assert_mode(home / ".dirtywork", 0o700)
-    assert_mode(bench, 0o700)
+    assert stat.S_IMODE((home / ".dirtywork").stat().st_mode) == 0o700
+    assert stat.S_IMODE(bench.stat().st_mode) == 0o700
 
 
 def test_ensure_bench_dir_idempotent(tmp_path: Path):
@@ -99,7 +96,7 @@ def test_create_run_dir(tmp_path: Path):
     runs.mkdir()
     run_dir = create_run_dir(runs, "some-slug")
     assert run_dir == runs / "some-slug"
-    assert_mode(run_dir, 0o700)
+    assert stat.S_IMODE(run_dir.stat().st_mode) == 0o700
 
 
 def test_create_run_dir_refuses_existing_dir(tmp_path: Path):
@@ -126,7 +123,8 @@ def test_write_run_json_creates_file_mode_0600(tmp_path: Path):
     write_run_json(run_dir, {"status": "running", "slug": "x"})
     p = run_dir / "run.json"
     assert p.exists()
-    assert_mode(p, 0o600)
+    mode = stat.S_IMODE(os.stat(p).st_mode)
+    assert mode == 0o600
 
 
 def test_write_run_json_then_read_round_trips(tmp_path: Path):

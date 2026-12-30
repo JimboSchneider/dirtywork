@@ -16,7 +16,6 @@ from dirtywork.sandbox.docker import DockerSandbox, docker_cli
 from dirtywork.sandbox import strays
 from dirtywork.sandbox.docker_args import DockerConfig
 from tests.docker_fakes import FakeDocker, FakePopen, _fail, _ok, _rc
-from tests.platform_helpers import known_windows_limit, read_events, write_lf
 
 DockerError = docker_cli.DockerError
 
@@ -2024,28 +2023,27 @@ def test_apply_edits_rollback_never_writes(started):
     assert not [c for c in fake.calls if _is_write_exec(c)]
 
 
-@pytest.mark.parametrize("content,edits", [
-    # The success replaces an existing file on the host, a known limit on Windows.
-    pytest.param("one\ntwo\n", [{"old": "one", "new": "1"}, {"old": "two", "new": "2"}],
-                 marks=known_windows_limit),
-    ("one\ntwo\n", [{"old": "one", "new": "1"}, {"old": "nope", "new": "x"}]),
-    ("one\ntwo\n", [{"old": "", "new": "x"}]),
-    ("aa\naa\n", [{"old": "aa", "new": "b"}]),
-    ("one\ntwo\n", [{"old": "one"}]),           # missing "new" (host+docker parity, M6)
-    ("one\ntwo\n", ["one"]),                     # not a dict at all
-    ("one\ntwo\n", [{"old": "one", "new": 2}]),  # "new" not a string
-])
-def test_apply_edits_matches_the_host_text_for_success_and_every_refusal(started, tmp_path, content, edits):
+def test_apply_edits_matches_the_host_text_for_success_and_every_refusal(started, tmp_path):
     """Spec §1.8: host/docker parity scoped to matching, success and rollback."""
     from dirtywork import tools
     sb, fake, run_dir = started
     wt = tmp_path / "parity"
     wt.mkdir()
-    write_lf(wt / "f.txt", content)
-    host_out = tools.apply_edits(wt, "f.txt", edits)
-    fake.script(["exec"], [_ok(content.encode("utf-8")), _ok()])
-    docker_out = sb.apply_edits("f.txt", edits)
-    assert docker_out == host_out
+    cases = [
+        ("one\ntwo\n", [{"old": "one", "new": "1"}, {"old": "two", "new": "2"}]),
+        ("one\ntwo\n", [{"old": "one", "new": "1"}, {"old": "nope", "new": "x"}]),
+        ("one\ntwo\n", [{"old": "", "new": "x"}]),
+        ("aa\naa\n", [{"old": "aa", "new": "b"}]),
+        ("one\ntwo\n", [{"old": "one"}]),           # missing "new" (host+docker parity, M6)
+        ("one\ntwo\n", ["one"]),                     # not a dict at all
+        ("one\ntwo\n", [{"old": "one", "new": 2}]),  # "new" not a string
+    ]
+    for content, edits in cases:
+        (wt / "f.txt").write_text(content)
+        host_out = tools.apply_edits(wt, "f.txt", edits)
+        fake.script(["exec"], [_ok(content.encode("utf-8")), _ok()])
+        docker_out = sb.apply_edits("f.txt", edits)
+        assert docker_out == host_out
 
 
 def test_transform_result_over_the_write_cap_is_refused(started):
@@ -2374,7 +2372,7 @@ _TOP_WITH_SLEEP = _TOP_TETHER_ONLY + b"501  42  1  0  10:00  ?  00:00:00  sleep 
 
 def _events(run_dir, transcript):
     transcript.close()
-    return read_events(run_dir / "transcript.jsonl")
+    return [json.loads(l) for l in (run_dir / "transcript.jsonl").read_text().splitlines()]
 
 
 def _no_settle(monkeypatch):

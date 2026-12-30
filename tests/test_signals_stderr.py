@@ -118,7 +118,7 @@ def test_the_wrapper_drops_text_for_a_dead_or_absent_stream(inner):
     stream.flush()
 
 
-@pytest.mark.parametrize("exc", [RuntimeError("boom"), cancel.RunCancelled(getattr(signal, "SIGHUP", signal.SIGTERM))],
+@pytest.mark.parametrize("exc", [RuntimeError("boom"), cancel.RunCancelled(signal.SIGHUP)],
                          ids=["runtimeerror", "runcancelled"])
 def test_the_wrapper_lets_every_other_error_out(exc):
     stream = m._TolerantStream(_DeadStderr(exc))

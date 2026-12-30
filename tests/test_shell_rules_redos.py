@@ -70,23 +70,19 @@ patterns += [("shell", r.index, p) for r, p in zip(shell.SHELL_RULES, shell._COM
 def _stop(signum, frame):
     raise TimeoutError
 
-if hasattr(signal, "SIGALRM"):
-    signal.signal(signal.SIGALRM, _stop)
-    alarm = lambda seconds: signal.setitimer(signal.ITIMER_REAL, seconds)
-else:  # Windows: only the timeout of the whole run stops a rule that never ends
-    alarm = lambda seconds: None
+signal.signal(signal.SIGALRM, _stop)
 worst = []
 for table, index, pattern in patterns:
     for name, text in inputs.items():
         text = text[:n]
         start = time.perf_counter()
-        alarm(10)
+        signal.setitimer(signal.ITIMER_REAL, 10)
         try:
             pattern.search(text)
             took = time.perf_counter() - start
         except TimeoutError:
             took = 10.0
-        alarm(0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
         worst.append((took, table, index, name))
         if took > 5:
             break

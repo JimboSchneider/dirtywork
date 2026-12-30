@@ -7,7 +7,6 @@ import re
 from dirtywork import rundir, runs
 
 from .fake_docker import no_docker
-from .platform_helpers import WINDOWS, storable
 
 # ESC ] 52 (clipboard), ESC [ 2 J (clear screen), a bare CR, a C1 byte (CSI as 0x9b).
 EVIL = "a\x1b]52;c;ZXZpbA==\x07b\x1b[2Jc\rd\u009be"
@@ -47,12 +46,11 @@ def test_safe_text_keeps_cr_before_lf_and_shows_a_bare_cr():
 def test_list_table_has_no_raw_control_bytes(tmp_path, monkeypatch, capsys):
     no_docker(monkeypatch)
     _setup(tmp_path, monkeypatch, data={"branch": EVIL, "started": EVIL})
-    folder = tmp_path / "runs" / storable("s\x1b[2J2")
-    folder.mkdir()
-    (folder / "run.json").write_text("{")
+    (tmp_path / "runs" / ("s\x1b[2J" + "2")).mkdir()
+    (tmp_path / "runs" / ("s\x1b[2J" + "2") / "run.json").write_text("{")
     assert runs.cmd_list(argparse.Namespace(json=False)) == 0
     out = capsys.readouterr().out
-    assert "\\x1b]52" in out and ("s\\x9b[2J2" if WINDOWS else "s\\x1b[2J2") in out
+    assert "\\x1b]52" in out and "s\\x1b[2J2" in out
     assert not RAW_CONTROL.search(out)
 
 

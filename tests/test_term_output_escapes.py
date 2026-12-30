@@ -21,7 +21,6 @@ from dirtywork.sandbox.docker_args import DockerConfig
 from dirtywork.workspace import WorkspaceError
 
 from .fake_docker import no_docker
-from .platform_helpers import WINDOWS, storable
 from .provider_doubles import DictProvider, patch_provider, text_body
 from .test_resume import _prior
 
@@ -33,17 +32,12 @@ EVIL = "a\x1b[31mb\x1b]52;c;ZXZpbA==\x07c\rd\u202ee"
 RAW = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202e]|\r(?!\n)")
 SPELLED = ("\\x1b[31m", "\\x1b]52;c;ZXZpbA==\\x07", "\\x0d", "\\u202e")
 WITH_NEWLINE = "x\n" + EVIL + "\ny"
-NAME = storable(WITH_NEWLINE)     # the same, as a file or folder can have it
-# What the terminal shows of NAME, for a message that holds no other hostile text.
-NAME_SPELLED = ("\\x9b[31m", "\\x9b]52;c;ZXZpbA==\\x9b", "\\x9bd", "\\u202e") if WINDOWS else SPELLED
-NAME_BEGINS = "x\\x9b" if WINDOWS else "x\\n"
-FOLDER_SPELLED = ("a\\x9b" if WINDOWS else "a\\x1b") + "[31m\\u202eb"
 
 
 def _assert_spelled(text):
     assert not RAW.search(text), repr(text)
-    for part, of_name in zip(SPELLED, NAME_SPELLED):      # one and the same, except directly on Windows
-        assert part in text or of_name in text, (part, text)
+    for part in SPELLED:
+        assert part in text, (part, text)
 
 
 def test_helpers_are_one_object():
@@ -178,7 +172,7 @@ def _docker_record(tmp_path, monkeypatch, *, worktree="wt", **run_json):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     run_dir = tmp_path / "runs" / "s1"
     run_dir.mkdir(parents=True)
-    wt = tmp_path / worktree.replace(WITH_NEWLINE, NAME)
+    wt = tmp_path / worktree
     wt.mkdir(exist_ok=True)
     (run_dir / "run.json").write_text(json.dumps({
         "status": "completed", "sandbox": "docker", "volume": "v", "worktree": str(wt),
@@ -278,13 +272,13 @@ def test_runs_export_messages_are_spelled_out_on_one_line(stop, tmp_path, monkey
 def test_runs_export_failure_names_the_earlier_content_on_one_line(tmp_path, monkeypatch, capsys):
     args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="export_failed: too big"),
                          worktree=WITH_NEWLINE)
-    runs.stash_dir_for(tmp_path / NAME, "s1").mkdir()
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
     assert runs.cmd_export(args) == 1
     _assert_lines(capsys.readouterr().err, "error: export failed: export_failed: too big", "the volume was kept, ")
 
 
 def _later_run(tmp_path, worktree, name):
-    run_dir = tmp_path / "runs" / storable(name)
+    run_dir = tmp_path / "runs" / name
     run_dir.mkdir()
     (run_dir / "run.json").write_text(json.dumps({"worktree": str(worktree), "started": "2026"}))
 
@@ -293,7 +287,7 @@ def test_runs_export_names_a_later_run_on_one_line(tmp_path, monkeypatch, capsys
     args = _export_setup(tmp_path, monkeypatch, RunArtifacts(export_status="ok"), pristine=False)
     _later_run(tmp_path, tmp_path / "wt", WITH_NEWLINE)
     assert runs.cmd_export(args) == 2
-    _assert_lines(capsys.readouterr().err, "error: run '" + NAME_BEGINS)
+    _assert_lines(capsys.readouterr().err, "error: run 'x\\n")
 
 
 def _snapshot(slug):
@@ -330,7 +324,7 @@ def _resumable(tmp_path, monkeypatch, **run_json):
 @pytest.mark.parametrize("command", COMMANDS)
 def test_a_stash_refusal_is_spelled_out_on_one_line(command, tmp_path, monkeypatch, capsys):
     worktree = _resumable(tmp_path, monkeypatch)
-    runs.stash_dir_for(worktree, NAME).mkdir()
+    runs.stash_dir_for(worktree, WITH_NEWLINE).mkdir()
     assert COMMANDS[command]("s1") == 2
     _assert_lines(capsys.readouterr().err, "error: pre-resume stash with earlier content of ")
 
@@ -355,14 +349,14 @@ def test_resume_names_a_later_run_on_one_line(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("never_started", [False, True])
 def test_the_stash_refusal_of_a_recorded_run_is_one_line(never_started, tmp_path, monkeypatch, capsys):
     worktree = _resumable(tmp_path, monkeypatch)
-    runs.stash_dir_for(worktree, NAME).mkdir()
+    runs.stash_dir_for(worktree, WITH_NEWLINE).mkdir()
     record = {"worktree": str(worktree), "started": "1", "volume": "v"}
     monkeypatch.setattr("dirtywork.resume.run_json_or_none", lambda run_dir: record)
     monkeypatch.setattr("dirtywork.resume.worker_never_started", lambda *a: never_started)
     assert COMMANDS["resume"]("s1") == 2
     err = capsys.readouterr().err
     _assert_lines(err, "error: pre-resume stash with earlier content of ")
-    assert ("keep the one from the stash" if never_started else "Run `dirtywork runs export " + NAME_BEGINS) in err
+    assert ("keep the one from the stash" if never_started else "Run `dirtywork runs export x\\n") in err
 
 
 @pytest.mark.parametrize("command", ["export", "resume"])
@@ -386,7 +380,7 @@ def test_the_kept_volume_note_is_spelled_out_on_one_line(exported, never_started
     if never_started:
         (tmp_path / "transcript.jsonl").touch()
     sandbox = RealDockerSandbox(DockerConfig(), run_dir=tmp_path)
-    sandbox.volume, sandbox._slug, sandbox._worktree = "v", "s1", tmp_path / NAME
+    sandbox.volume, sandbox._slug, sandbox._worktree = "v", "s1", tmp_path / WITH_NEWLINE
     runs.stash_dir_for(sandbox._worktree, "s1").mkdir()
     sandbox.export_pending = True
     sandbox._exported = (RunArtifacts(export_status="ok"), None) if exported else None
@@ -424,8 +418,8 @@ def _clean_dead_run(tmp_path, monkeypatch, exists=lambda name: True, **record):
 
 def _clean_dead_run_without_volume(tmp_path, monkeypatch):
     """Files in the worktree, and a branch that --force would delete."""
-    (tmp_path / NAME).mkdir()
-    (tmp_path / NAME / "file.txt").write_text("work")
+    (tmp_path / WITH_NEWLINE).mkdir()
+    (tmp_path / WITH_NEWLINE / "file.txt").write_text("work")
     monkeypatch.setattr(runs, "_branch_fate", lambda data, fate: ("delete", None))
     monkeypatch.setattr(runs, "_commits_beyond_base", lambda *a: 2)
     return _clean_dead_run(tmp_path, monkeypatch, lambda name: False, worktree=WITH_NEWLINE,
@@ -453,13 +447,13 @@ def _clean_kept_volume(tmp_path, monkeypatch, worktree=WITH_NEWLINE, gone=False,
                    **{"export_status": "export_failed: " + WITH_NEWLINE, **record})
     _own_volume(tmp_path, monkeypatch)
     if gone:
-        (tmp_path / worktree.replace(WITH_NEWLINE, NAME)).rmdir()
+        (tmp_path / worktree).rmdir()
     return _clean()
 
 
 def _clean_all_folder_name(tmp_path, monkeypatch):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
-    run_dir = tmp_path / "runs" / NAME
+    run_dir = tmp_path / "runs" / WITH_NEWLINE
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text("{}")
     return _clean(all=True, slug=None)
@@ -472,14 +466,14 @@ def _clean_resumed_run(tmp_path, monkeypatch):
 
 def _clean_kept_stash(tmp_path, monkeypatch):
     _docker_record(tmp_path, monkeypatch, worktree=WITH_NEWLINE, sandbox="none", volume=None)
-    runs.stash_dir_for(tmp_path / NAME, "s1").mkdir()
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
     monkeypatch.setattr(runs, "_clean_worktree_and_branch", lambda *a: False)
     return _clean(keep_transcript=True)
 
 
 def _clean_occupied_kept_volume(tmp_path, monkeypatch):
     """A first run with files in its worktree, and a stash folder beside it."""
-    worktree = tmp_path / NAME
+    worktree = tmp_path / WITH_NEWLINE
     worktree.mkdir()
     (worktree / "file.txt").write_text("work")
     runs.stash_dir_for(worktree, "s1").mkdir()
@@ -487,7 +481,7 @@ def _clean_occupied_kept_volume(tmp_path, monkeypatch):
 
 
 def _clean_dead_run_with_stash(tmp_path, monkeypatch):
-    runs.stash_dir_for(tmp_path / NAME, "s1").mkdir()
+    runs.stash_dir_for(tmp_path / WITH_NEWLINE, "s1").mkdir()
     _docker_record(tmp_path, monkeypatch, worktree=WITH_NEWLINE, status="running", host_pid=999999,
                    volume=WITH_NEWLINE)
     monkeypatch.setattr(review, "pid_alive", lambda pid: False)
@@ -549,9 +543,9 @@ def _end(tmp_path, monkeypatch, *, events=({"event": "assistant"},), beside=(), 
                                              "worktree": WITH_NEWLINE, **record})
     (tmp_path / "runs" / "s1" / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     for folder in beside:
-        (tmp_path / folder.replace(WITH_NEWLINE, NAME)).mkdir()
+        (tmp_path / folder).mkdir()
     if gone:
-        (tmp_path / NAME).rmdir()
+        (tmp_path / WITH_NEWLINE).rmdir()
     monkeypatch.setattr(review, "pid_alive", lambda pid: False)
     if patch:
         monkeypatch.setattr(*patch)
@@ -574,8 +568,7 @@ END_LINES = {
     "a resume that never started": (
         {"events": [], "resumed_from": WITH_NEWLINE}, 0, ENDED, "in the worktree after run x\\n"),
     "never started, with a stash": (
-        {"events": [], "beside": [WITH_NEWLINE + ".pre-resume-s1"]}, 0, ENDED,
-        ("\\x9b" if WINDOWS else "\\n") + "y.pre-resume-s1"),
+        {"events": [], "beside": [WITH_NEWLINE + ".pre-resume-s1"]}, 0, ENDED, "\\ny.pre-resume-s1"),
     "a field with a wrong type": (
         {"patch": (runs, "worktree_state_and_later", _raises(TypeError(WITH_NEWLINE)))}, 2,
         [ENDED[0], "error: 's1' is ended, but what to do with docker volume x\\n"], "it may hold work: x\\n"),
@@ -587,7 +580,7 @@ END_LINES = {
     "a folder name found by --all": (
         {"all": True, "status": "completed", "beside": ["runs/" + WITH_NEWLINE,
                                                         "runs/" + WITH_NEWLINE + "/run.json"]}, 2,
-        ["error: cannot end '" + NAME_BEGINS], "invalid run slug"),
+        ["error: cannot end 'x\\n"], "invalid run slug"),
     "runs that cannot be listed": (
         {"patch": (runs, "_chosen_slugs", _raises(OSError(WITH_NEWLINE)))}, 2, ["error: cannot list the runs: x\\n"],
         "cannot list"),
@@ -873,7 +866,7 @@ def test_the_line_feed_that_ends_dockers_text_is_not_shown(make, tmp_path, monke
 
 
 def test_the_transcript_and_worktree_lines_are_one_line_each(tmp_path, monkeypatch, capsys):
-    folder = tmp_path / NAME
+    folder = tmp_path / WITH_NEWLINE
     folder.mkdir()
     repo = _docker_run(folder, monkeypatch)
     m.main(["run", "--repo", str(repo), "some task"])
@@ -964,7 +957,7 @@ ASKS_FOR_FORCE = {"dirty": "skip-worktree: ", "dead host process": "skip: 's1': 
 @pytest.mark.parametrize("why", ASKS_FOR_FORCE)
 def test_what_force_removes_is_named_on_the_line_that_asks_for_it(why, tmp_path, monkeypatch, capsys):
     # no line break: git's .git file cannot name a folder that has one
-    folder = tmp_path / storable("a\x1b[31m\u202eb")
+    folder = tmp_path / "a\x1b[31m\u202eb"
     folder.mkdir()
     repo = _repo(folder)
     worktree = repo / ".worktrees" / "dw-s1"
@@ -985,4 +978,4 @@ def test_what_force_removes_is_named_on_the_line_that_asks_for_it(why, tmp_path,
     assert lines.pop() == "" and len(lines) == len(starts) and not RAW.search(out), repr(out)
     assert all(line.startswith(start) for line, start in zip(lines, starts)), out
     assert "it removes the worktree " in lines[0] and "look at it or move it first" in lines[0]
-    assert lines[0].split("it removes")[1].count(FOLDER_SPELLED) == 2, out  # worktree and stash
+    assert lines[0].split("it removes")[1].count("a\\x1b[31m\\u202eb") == 2, out  # worktree and stash

@@ -1320,11 +1320,10 @@ def test_run_end_has_diff_stat_after_writing_tracked_file(tmp_path, monkeypatch)
             if self.calls == 1:
                 return {"choices": [{"message": {
                     "role": "assistant", "content": None,
-                    # bash writes in place; on Windows the file tools cannot replace a file here (#96).
                     "tool_calls": [{"id": "c1", "type": "function",
-                                     "function": {"name": "bash",
+                                     "function": {"name": "write_file",
                                                   "arguments": json.dumps(
-                                                      {"command": "printf 'changed\\n' > existing.txt"})}}],
+                                                      {"path": "existing.txt", "content": "changed\n"})}}],
                 }}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
             return {"choices": [{"message": {"role": "assistant", "content": "done"}}],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1}}

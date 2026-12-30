@@ -8,8 +8,6 @@ import pytest
 
 from dirtywork.budget import DEFAULT_MAX_WORKTREE_FILES, DEFAULT_MAX_WORKTREE_MB, measure_worktree
 
-from .platform_helpers import host_mode_only
-
 
 @pytest.fixture()
 def wt(tmp_path: Path) -> Path:
@@ -45,7 +43,6 @@ def test_measure_over_files_violation(wt: Path):
     assert "entries" in report.violation
 
 
-@host_mode_only
 def test_measure_reports_absolute_escaping_symlink(wt: Path):
     outside = wt.parent / "outside.txt"
     outside.write_text("secret")
@@ -54,7 +51,6 @@ def test_measure_reports_absolute_escaping_symlink(wt: Path):
     assert "esc.txt" in report.escaping_symlinks
 
 
-@host_mode_only
 def test_measure_reports_relative_escaping_symlink(wt: Path):
     outside_dir = wt.parent / "outside_dir"
     outside_dir.mkdir()
@@ -96,7 +92,6 @@ def test_measure_unreadable_dir_is_violation(wt: Path):
         os.chmod(locked, 0o755)
 
 
-@host_mode_only
 def test_measure_does_not_descend_into_symlinked_dir(wt: Path):
     outside_dir = wt.parent / "big_outside"
     outside_dir.mkdir()
@@ -113,7 +108,6 @@ def test_default_constants():
     assert DEFAULT_MAX_WORKTREE_FILES == 200_000
 
 
-@host_mode_only
 def test_measure_worktree_sweeps_only_generated_temps(wt: Path):
     # Spec §2.5: the sweep matches the FULL generated shape, so a worker file
     # that merely starts like one survives.

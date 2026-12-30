@@ -8,8 +8,6 @@ import pytest
 
 from dirtywork.dashboard_data import RunStore
 
-from .platform_helpers import needs_fifo
-
 
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=timezone.utc)
 
@@ -532,8 +530,7 @@ def test_invalid_live_capture_is_explicitly_unavailable(tmp_path, content):
     assert 'unavailable' in result['message'].lower()
 
 
-@pytest.mark.parametrize('kind', ['symlink', pytest.param('fifo', marks=needs_fifo),
-                                  'large_record', 'large_patch'])
+@pytest.mark.parametrize('kind', ['symlink', 'fifo', 'large_record', 'large_patch'])
 def test_live_capture_refuses_unsafe_files_and_bounds_record_and_patch(tmp_path, kind):
     directory = record(tmp_path, 'active', {'status': 'running', 'host_pid': os.getpid()})
     target = directory / 'live_changes.json'

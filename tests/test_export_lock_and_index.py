@@ -12,7 +12,6 @@ import pytest
 
 from dirtywork import resume, rundir, runs, workspace
 from dirtywork.sandbox import RunArtifacts, docker_args, export
-from tests.platform_helpers import write_lf
 from tests.test_runs import FakeCaptured, _docker_run_json, _empty_worktree, _export_args, repo  # noqa: F401
 
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
@@ -151,8 +150,8 @@ def test_cmd_export_leaves_a_correct_git_index_in_a_real_worktree(tmp_path, monk
     real = tmp_path / "realrepo"
     real.mkdir()
     _git(real, "init", "-q", "-b", "main")
-    write_lf(real / "a.txt", "one\n")
-    write_lf(real / "b.txt", "two\n")
+    (real / "a.txt").write_text("one\n")
+    (real / "b.txt").write_text("two\n")
     _git(real, "add", "-A")
     _git(real, "commit", "-q", "-m", "init")
     wt = workspace.create_worktree(real, "slug1", None, no_checkout=True)

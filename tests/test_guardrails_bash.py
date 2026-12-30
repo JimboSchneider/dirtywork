@@ -6,8 +6,6 @@ import pytest
 
 from dirtywork.guardrails import build_env, check_bash_command
 
-from .platform_helpers import WINDOWS, host_mode_only, host_root
-
 BLOCKED = [
     "sudo rm -rf /tmp/x",
     "git push origin main",
@@ -354,9 +352,7 @@ def test_bash_home_is_worktree_not_operator_home(tmp_path):
     # file placed in the fake home IS reachable (proving HOME really moved);
     # the same-named file is absent from the worktree.
     from dirtywork.tools import bash
-    # Git's bash on Windows shows $HOME as /c/..., so ask it for the Windows form there.
-    show_home = 'cygpath -m "$HOME"' if WINDOWS else "echo $HOME"
-    assert bash(tmp_path, show_home).splitlines()[-1] == tmp_path.as_posix()
+    assert bash(tmp_path, "echo $HOME").splitlines()[-1] == str(tmp_path)
     (tmp_path / "id_rsa").write_text("SECRET")
     assert "SECRET" in bash(tmp_path, "cat ~/id_rsa")
 
@@ -393,7 +389,6 @@ def test_cd_worktree_parent_escape_blocked(wt):
     assert check_bash_command(f"cd {wt}/../other", worktree=wt) is not None
 
 
-@host_mode_only
 def test_cd_worktree_prefix_is_not_a_path_boundary_blocked(tmp_path):
     # /tmp/x/wt and /tmp/x/wtevil share a string prefix but are different
     # paths — the rewrite must not treat the latter as "into the worktree".
@@ -408,7 +403,7 @@ def test_cd_absolute_outside_worktree_still_blocked(wt):
 
 def test_cd_into_worktree_blocked_when_worktree_arg_omitted(wt):
     # Old behaviour is preserved when the caller doesn't pass worktree=.
-    assert check_bash_command(f"cd {host_root(str(wt))}") is not None
+    assert check_bash_command(f"cd {wt}") is not None
 
 
 def test_cd_into_worktree_allowed_when_resolve_differs(tmp_path):

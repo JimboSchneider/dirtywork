@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -302,8 +301,7 @@ def test_docker_storage_paths_linux(monkeypatch):
 
 def test_docker_storage_paths_darwin_uses_home(monkeypatch):
     monkeypatch.setattr("dirtywork.sandbox.docker_cli.sys.platform", "darwin")
-    # Only the module's `os`: with os.name itself changed, Path.home() fails on Windows.
-    monkeypatch.setattr(docker_cli, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr("dirtywork.sandbox.docker_cli.os.name", "posix")
 
     def fake_run(argv, *, timeout, stdin=None):
         raise AssertionError("docker info should not be called on darwin")

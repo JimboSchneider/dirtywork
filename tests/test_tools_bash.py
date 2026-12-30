@@ -10,11 +10,6 @@ import pytest
 from dirtywork.guardrails import build_env
 from dirtywork.tools import bash, grep
 
-from .platform_helpers import WINDOWS
-
-# Git's bash on Windows prints C:/... only when asked.
-_PWD = "pwd -W" if WINDOWS else "pwd"
-
 
 @pytest.fixture()
 def wt(tmp_path: Path) -> Path:
@@ -23,9 +18,9 @@ def wt(tmp_path: Path) -> Path:
 
 
 def test_bash_runs_in_worktree_cwd(wt: Path):
-    out = bash(wt, f"{_PWD} && cat hello.txt")
+    out = bash(wt, "pwd && cat hello.txt")
     assert "exit code: 0" in out
-    assert wt.resolve().as_posix() in out
+    assert str(wt.resolve()) in out
     assert "hi" in out
 
 
@@ -63,9 +58,9 @@ def test_bash_timeout_appends_no_partial_output(wt: Path):
 def test_bash_cd_into_worktree_by_absolute_path_allowed(wt: Path):
     # A model cd-ing into the worktree with an absolute path (common local-model
     # behavior) must not be denylisted — only escapes past the worktree root should be.
-    out = bash(wt, f"cd {wt.as_posix()} && {_PWD}")
+    out = bash(wt, f"cd {wt} && pwd")
     assert not out.startswith("BLOCKED")
-    assert wt.resolve().as_posix() in out
+    assert str(wt.resolve()) in out
 
 
 def test_bash_env_is_minimal(wt: Path, monkeypatch):
@@ -117,8 +112,6 @@ def test_bash_popen_failure_returns_error_prefix(wt: Path, monkeypatch):
         raise OSError("boom")
 
     monkeypatch.setattr(dirtywork.procs.subprocess, "Popen", fake_popen)
-    # The Windows spawn took Popen as a default when it was defined.
-    monkeypatch.setitem(dirtywork.procs._spawn_windows.__kwdefaults__, "popen", fake_popen)
     out = bash(wt, "true")
     assert out.startswith("ERROR: bash failed:")
     assert "boom" in out

@@ -12,8 +12,6 @@ from dirtywork import __version__
 from dirtywork import contract
 from dirtywork.workspace import load_repo_context
 
-from .platform_helpers import set_home, write_lf
-
 
 def test_contract_prints_packaged_reference_verbatim(capsys):
     rc = m.main(["contract"])
@@ -101,7 +99,7 @@ def test_endpoint_hint_names_the_flags():
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    set_home(monkeypatch, tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
     return tmp_path
 
 
@@ -158,7 +156,7 @@ def test_init_is_idempotent(home, capsys):
 def test_init_updates_older_stamped_copy(home, capsys):
     path = _user_skill(home)
     path.parent.mkdir(parents=True)
-    write_lf(path, contract.render_skill("0.0.1"))
+    path.write_text(contract.render_skill("0.0.1"), encoding="utf-8")
     rc = m.main(["init"])
     assert rc == 0
     assert capsys.readouterr().out == f"updated: {path} (v0.0.1 -> v{__version__})\n"
@@ -169,7 +167,7 @@ def test_init_skips_locally_modified_without_force(home, capsys):
     m.main(["init"])
     path = _user_skill(home)
     edited = path.read_text(encoding="utf-8") + "\nMy own rule.\n"
-    write_lf(path, edited)
+    path.write_text(edited, encoding="utf-8")
     capsys.readouterr()
     rc = m.main(["init"])
     assert rc == 1
@@ -180,7 +178,7 @@ def test_init_skips_locally_modified_without_force(home, capsys):
 def test_init_force_overwrites_modified(home, capsys):
     m.main(["init"])
     path = _user_skill(home)
-    write_lf(path, path.read_text(encoding="utf-8") + "\nMy own rule.\n")
+    path.write_text(path.read_text(encoding="utf-8") + "\nMy own rule.\n", encoding="utf-8")
     capsys.readouterr()
     rc = m.main(["init", "--force"])
     assert rc == 0
@@ -232,7 +230,7 @@ def test_init_detects_edited_frontmatter(home, capsys):
     head, rest = contract._split_frontmatter(old)
     edited = head.replace("description: ", "description: MINE — ", 1) + rest
     assert edited != old
-    write_lf(path, edited)
+    path.write_text(edited, encoding="utf-8")
     rc = m.main(["init"])
     assert rc == 1
     assert capsys.readouterr().out == f"skipped (locally modified): {path}\n"
@@ -267,7 +265,7 @@ def test_init_same_version_template_change_updates(home, capsys):
     changed_body = body.replace("Rules of thumb", "Rules of thumbs", 1)
     assert changed_body != body
     stamp = f"<!-- dirtywork-skill v{__version__} sha256:{contract._digest(head + changed_body)} -->\n"
-    write_lf(path, head + stamp + changed_body)
+    path.write_text(head + stamp + changed_body, encoding="utf-8")
     rc = m.main(["init"])
     assert rc == 0
     assert capsys.readouterr().out == f"updated: {path}\n"

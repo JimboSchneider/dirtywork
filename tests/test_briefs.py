@@ -10,11 +10,8 @@ import pytest
 from dirtywork.briefs import Brief, BriefError, read_briefs
 from dirtywork.textfile import MAX_TEXT_CHARS
 
-from .platform_helpers import set_home
-
 ALLOWED = {"model", "verify", "max_turns", "temperature", "branch_from"}
 KNOWN = ALLOWED | {"sandbox"}
-refused_on_windows = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 
 
 def _json(tmp_path, data) -> list:
@@ -35,7 +32,7 @@ def _problem(tmp_path, entry) -> str:
     return problems[0][1]
 
 
-@refused_on_windows
+@pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 def test_a_json_list_in_its_order(tmp_path):
     _text(tmp_path, "second.md", "two\n")
     entries = [{"task": "one", "max_turns": 20, "temperature": 0.5, "verify": "true"},
@@ -45,10 +42,9 @@ def test_a_json_list_in_its_order(tmp_path):
         Brief(2, "two\n", {})], [])
 
 
-@refused_on_windows
 def test_a_briefs_file_in_the_home_folder_finds_its_task_files(tmp_path, monkeypatch):
     # Quoted, or started by a program, no shell has replaced the ~.
-    set_home(monkeypatch, tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
     _text(tmp_path, "t.md", "beside it")
     _json(tmp_path, [{"task_file": "t.md"}])
     assert read_briefs([Path("~/briefs.json")], ALLOWED) == ([Brief(1, "beside it", {})], [])

@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from .markers import TOOL_CALLS
-from .platform_helpers import known_windows_limit
 from .tool_scripts import load_tool
 
 
@@ -803,7 +802,6 @@ def test_dry_run_reports_mutual_exclusion_error_inline(tmp_path, driver, bench_t
 # review item 6: _run_one cleans up a staged repo dir even when interrupted
 # --------------------------------------------------------------------------
 
-@known_windows_limit
 def test_run_one_cleans_up_staged_repo_dir_on_keyboard_interrupt(driver, bench_task_dir, monkeypatch):
     # KeyboardInterrupt is a BaseException, not an Exception -- a bare
     # `except Exception` around the subprocess call (the previous shape of
@@ -830,7 +828,6 @@ def test_run_one_cleans_up_staged_repo_dir_on_keyboard_interrupt(driver, bench_t
     assert not staged["dir"].exists()      # ...but was cleaned up despite the interrupt
 
 
-@known_windows_limit
 def test_run_one_cleans_up_staged_repo_dir_on_ordinary_exception(driver, bench_task_dir, monkeypatch):
     staged = {}
     real_stage_repo = driver._stage_repo

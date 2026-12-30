@@ -20,24 +20,17 @@ def _during_volume_rm(tmp_path, monkeypatch, act, *, export=exported):
     """Run to the end, calling `act(data, run_dir)` at the run's `volume rm`;
     docker then says the volume is gone. Returns the run's exit code."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
-    failed = []
 
     def at(argv, calls):
         if not is_volume_rm(argv):
             return None
-        try:
-            data = run_json(tmp_path)
-            assert resume.pid_alive(data["host_pid"])
-            act(data, tmp_path / "runs" / data["slug"])
-        except BaseException as exc:  # the run swallows what is raised at its `volume rm`
-            failed.append(exc)
+        data = run_json(tmp_path)
+        assert resume.pid_alive(data["host_pid"])
+        act(data, tmp_path / "runs" / data["slug"])
         return Captured(1, b"Error: No such volume: x", False, False)
 
     m, argv, _ = docker_run(tmp_path, monkeypatch, at=at, export=export)
-    code = m.main(argv)
-    if failed:
-        raise failed[0]
-    return code
+    return m.main(argv)
 
 
 def _docker_for_clean(monkeypatch, data, removal: bytes):

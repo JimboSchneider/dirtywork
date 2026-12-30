@@ -15,8 +15,6 @@ from dirtywork.firewall.schema import (
     action_identity,
 )
 
-from .platform_helpers import WINDOWS
-
 W = TargetClass.WORKSPACE
 R = TargetClass.REPO_METADATA
 P = TargetClass.PARENT_REF
@@ -75,9 +73,7 @@ def test_symlink_realpath_diverges_from_lexical_normalization(tmp_path):
         pytest.skip("symlinks not supported (e.g. Windows CI without privileges)")
 
     real = os.path.realpath(tmp_path / "link/../target.txt")
-    # Windows drops the ".." before it follows the link, so it never gets into nested/.
-    followed = tmp_path / "target.txt" if WINDOWS else nested / "target.txt"
-    assert real == os.path.realpath(followed)
+    assert real.endswith(os.path.join("nested", "target.txt"))
 
     lexical = posixpath.normpath("link/../target.txt")
     assert lexical == "target.txt"

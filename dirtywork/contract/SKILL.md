@@ -35,9 +35,6 @@ that for the flag or field you need.
   absent (exit 2 with "Build or pull the worker image" means that failed —
   see the contract's `--image` entry). `--sandbox none` runs the worker on
   your host: read the contract's **Security** entry first.
-- On Windows, work inside WSL2, with the repository there too. Directly on
-  Windows dirtywork is unsupported: `--sandbox none` and `batch` exit 2, and
-  `runs clean` removes nothing.
 
 ## The loop
 

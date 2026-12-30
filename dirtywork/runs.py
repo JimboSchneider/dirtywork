@@ -1611,11 +1611,7 @@ def _clean_one(slug: str, *, keep_transcript: bool, force: bool) -> list:
         log.append(("skip", str(e)))
         return log
     if not _run_json_owned_by_current_user(run_dir):
-        # Without user ids, as directly on Windows, nothing was compared: say that instead.
-        why = ("run.json is not owned by the current user" if hasattr(os, "getuid") else
-               "cannot confirm on this system who owns run.json, so nothing was removed; "
-               "--force does not change that")
-        log.append(("skip", f"'{slug}': {why}"))
+        log.append(("skip", f"'{slug}': run.json is not owned by the current user"))
         return log
     try:
         with rundir.export_lock(run_dir):  # a live export owns its container and reads the volume
