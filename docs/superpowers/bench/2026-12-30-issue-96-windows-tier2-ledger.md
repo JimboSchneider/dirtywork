@@ -1,5 +1,9 @@
 # Windows, tier 2 (issue #96), 2026-12-30: run ledger
 
+> **Replaced on 2026-12-30 at 13:54 CST:** direct Windows support is dropped, see
+> [the new design](../specs/2026-12-30-windows-dropped-design.md). What this file describes was built and then
+> taken back; it stays as the record.
+
 Design: `docs/superpowers/specs/2026-12-30-issue-96-windows-tier2-design.md`. Plan and all 15 briefs, word for word: `docs/superpowers/plans/2026-12-30-issue-96-windows-tier2.md`.
 
 `dirtywork==0.16.0` through `pipx run --spec`, `qwen/qwen3.6-35b-a3b` on Bionic, `--reasoning-effort none --max-tokens 16384`, Docker sandbox, gate: the full Python suite and the dashboard tests, at most 100 turns and 1,800 seconds. The wall seconds include the gate. Times are US Central (CST).

@@ -1,5 +1,9 @@
 # Windows, tier 2: send people to WSL2, and make the Windows test job say something (issue #96)
 
+> **Replaced on 2026-12-30 at 13:54 CST:** direct Windows support is dropped, see
+> [the new design](2026-12-30-windows-dropped-design.md). What this file describes was built and then
+> taken back; it stays as the record.
+
 Date: 2026-12-30. Status: approved by the owner on 2026-12-30.
 
 ## Why

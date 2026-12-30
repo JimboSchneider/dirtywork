@@ -1,5 +1,9 @@
 # Windows, tier 2: plan (issue #96)
 
+> **Replaced on 2026-12-30 at 13:54 CST:** direct Windows support is dropped, see
+> [the new design](../specs/2026-12-30-windows-dropped-design.md). What this file describes was built and then
+> taken back; it stays as the record.
+
 Date: 2026-12-30. Spec: `docs/superpowers/specs/2026-12-30-issue-96-windows-tier2-design.md`, approved the same day.
 
 **Goal:** send Windows users to WSL2 before anything is created, and make the Windows test job readable.
