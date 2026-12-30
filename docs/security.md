@@ -10,31 +10,44 @@ dirtywork's containment model — what Docker mode locks down, what it doesn't, 
 > objects). Do not run it on a clone whose history holds secrets you would
 > not show the worker.
 
-> **Windows: designed for Docker Desktop on Windows; not supported until a
-> Windows integration suite passes.** Since 0.9 the unit suite also runs on
-> `windows-latest` in CI as an **advisory (allowed-to-fail) job**: it is a
-> separate job that the release gate does not require, and it publishes a
-> per-file pass/fail/error/skip table (`tools/junit_summary.py`) plus the raw
-> JUnit XML as an artifact, and (since #96) the list of collected test files the
-> run never reached, so a session that dies early cannot read as "measured".
-> That measures the gap. #96 tier 1 closes the three crashes that stopped the
-> unit suite on Windows, each with a Windows branch next to an unchanged POSIX
-> one: `osfs.open_nofollow` replaces `O_NOFOLLOW` (`CreateFileW` with
-> `FILE_FLAG_OPEN_REPARSE_POINT`, the attribute read from the handle we hold,
-> `ELOOP` on a symlink — no check-then-open window); `procs.run_capped` contains
-> the worker's process tree in a Job Object the child is assigned to while still
-> suspended, so nothing escapes it; `resume.pid_alive` uses `OpenProcess`
-> instead of `os.kill(pid, 0)`, which on Windows is a console-wide Ctrl-C.
-> **What degrades on Windows, and only there:** `0o600` create modes are advisory
-> (the file inherits its directory's ACL); any reparse point at the final
-> component is refused, not just symlinks; directories, junctions and directory
-> symlinks are refused with `EACCES` rather than `EISDIR`/`ELOOP`; `O_NONBLOCK`
-> is a no-op (no filesystem FIFOs); a kill that cannot be confirmed is reported
-> in the tool result — never silently assumed; Windows 7 / Server 2008 R2 (no
-> nested jobs) fail loudly at job assignment. Docker mode on Windows is untested.
-> Items that still need real Windows testing: Git for Windows paths and `\\?\`
-> handling, `docker` CLI behavior, uid `1000:1000`, symlink-as-file export,
-> case-insensitivity, long paths, `core.symlinks=false`, `core.longpaths`.
+> **Windows: use dirtywork inside WSL2. Directly on Windows it is not
+> supported.** Two refusals protect you there, and no flag switches them off:
+>
+> - **A run without Docker** (`--sandbox none`) and a resume of one are refused
+>   before anything is created. The safety rules of such a run do not read
+>   Windows paths: they would stop `rm -rf /etc/x` and let `rm -rf C:/Users/me`
+>   pass.
+> - **`runs clean` removes nothing.** It deletes a run only when the current user
+>   owns its `run.json`, and Python has no user ids there to compare.
+>   [Cleaning up by hand](operating.md#cleaning-up-by-hand-directly-on-windows)
+>   says what to do instead.
+>
+> A Docker run goes on after one line of advice. Docker mode there is untested,
+> and two things are known to be missing:
+>
+> - A symlink that points out of the worktree arrives as a text file that holds
+>   its target. No link is made, so nothing leaves the worktree, but
+>   `escaping_symlinks` does not list it.
+> - `runs snapshot` drops the executable bit of a file, and probably records a
+>   symlink as a plain file.
+>
+> The unit suite also runs on `windows-latest` in CI, as an **advisory
+> (allowed-to-fail) job** that the release gate does not require. It publishes a
+> per-file table (`tools/junit_summary.py`), the raw JUnit XML, and the list of
+> collected test files that the run never reached. In that job a fixture takes the
+> tests past the two refusals, to measure the code behind them; the refusals have
+> tests of their own on every system. So a test that passes there does **not** mean
+> that dirtywork works directly on Windows.
+>
+> What is there for Windows, each with a branch next to an unchanged POSIX one:
+> `osfs.open_nofollow` replaces `O_NOFOLLOW` (`CreateFileW` with
+> `FILE_FLAG_OPEN_REPARSE_POINT`, the attribute read from the handle we hold);
+> `procs.run_capped` keeps the process tree in a Job Object that the child joins
+> while still suspended; `resume.pid_alive` uses `OpenProcess`, because
+> `os.kill(pid, 0)` is a console-wide Ctrl-C there. `0o600` create modes are only
+> advisory (a file inherits the ACL of its directory). Still to be tested on a real
+> Windows: the `docker` CLI, uid `1000:1000`, `\\?\` and long paths,
+> case-insensitivity, `core.symlinks=false`, `core.longpaths`.
 
 **Docker is the default sandbox as of 0.4 — a breaking change from 0.2.**
 Every tool call (`read_file`/`write_file`/`append_file`/`edit_file`/`apply_edits`/

@@ -72,12 +72,13 @@ Full model, known exposures and the host-mode caveats:
 |---|---|---|
 | Developed & benchmarked | macOS on Apple Silicon (M-series, unified memory) with LM Studio | all worker/bench numbers and model-sizing guidance in `docs/superpowers/bench/` were measured here |
 | CI-tested | Linux x86_64 (Ubuntu, Python 3.11 + 3.13) and macOS | unit suite on every push; the Docker sandbox live tests run on Linux in CI |
-| Unsupported | Windows | the unit suite runs on `windows-latest` in CI as an advisory (allowed-to-fail) job with a per-file pass/fail/error/skip table and, since #96 tier 1, runs to completion — the three POSIX-only crashes (`killpg`, `O_NOFOLLOW`, `os.kill(pid, 0)`) have Windows branches; Windows remains unsupported until an integration suite passes (Docker mode there is untested) (see the note in [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)); the plan is [#96](https://github.com/JimboSchneider/dirtywork/issues/96); **WSL2 is the way in — note below** |
-**Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Native
-Windows no longer crashes on the three POSIX-only calls (0.13.0, #96 tier 1), but the unit suite
-still fails there in 702 places (CI, 2026-12-30) — the tier-2 list on
-[#96](https://github.com/JimboSchneider/dirtywork/issues/96) — so it stays unsupported. Inside
-WSL2 it's the CI-tested Linux path. What to get right — the first report hit the third and fourth:
+| Unsupported | Windows, outside WSL2 | a run without Docker is refused, `runs clean` removes nothing, and Docker mode is untested there: **use WSL2, note below**. The unit suite runs on `windows-latest` in CI as an advisory job, only to show what breaks (see [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)) |
+
+**Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Inside
+WSL2 it's the CI-tested Linux path. Directly on Windows dirtywork is not supported, and it says so:
+its safety rules do not read Windows paths, so it refuses to run a worker there without Docker. The
+known limits are on [#96](https://github.com/JimboSchneider/dirtywork/issues/96). What to get
+right in WSL2 — the first report hit the third and fourth:
 
 - Keep the repo and `~/.dirtywork` on the distro's own filesystem (`~/repos/…`), not `/mnt/c/…`
   — drvfs is slow for git and its permission and symlink semantics differ.
@@ -120,7 +121,7 @@ tool calls are unverified on Ollama. The Ollama models tried so far are
 - **Docker Desktop or dockerd** (default sandbox as of 0.4) — `docker
   version` must succeed. Missing/unreachable Docker is a preflight error
   with a hint; pass `--sandbox none` to skip this requirement and run
-  unsandboxed on the host instead. The worker image
+  unsandboxed on the host instead (not directly on Windows). The worker image
   (`ghcr.io/jimboschneider/dirtywork-worker:0.13`, pulled on the first run)
   ships git, bash, Python 3, Node 22 with npm, .NET SDK 8 and 10, ripgrep, jq,
   curl and shellcheck. Nothing can be installed at run time — the sandbox is
