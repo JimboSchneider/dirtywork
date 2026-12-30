@@ -21,6 +21,8 @@ from dirtywork.workspace import (
     worktree_base_commit,
 )
 
+from .platform_helpers import WINDOWS, needs_fifo
+
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
@@ -112,7 +114,7 @@ def test_create_worktree_puts_terminator_before_the_ref(repo: Path, monkeypatch)
     monkeypatch.setattr(ws, "_git", lambda r, *a, **k: seen.append(a) or real(r, *a, **k))
     create_worktree(repo, "term-08141109", "main")
     add = next(a for a in seen if a[:2] == ("worktree", "add"))
-    assert add[-3:] == ("--", ".worktrees/dw-term-08141109", "main")
+    assert add[-3:] == ("--", str(Path(".worktrees/dw-term-08141109")), "main")
 
 
 def test_create_worktree_dash_ref_is_a_ref_not_an_option(repo: Path):
@@ -529,6 +531,36 @@ def _snapshot_repo(tmp_path: Path):
     return repo, wt
 
 
+def _put_file(monkeypatch, wt: Path, name: str) -> None:
+    """A file called `name` in `wt`. Windows cannot hold such a name, so there the walk reports it."""
+    if not WINDOWS:
+        (wt / name).write_text("x")
+        return
+    import dirtywork.workspace as ws
+    real = ws._walk_worktree
+
+    def walk(worktree):
+        files, *rest = real(worktree)
+        return (files + [(name, False)], *rest)
+
+    monkeypatch.setattr(ws, "_walk_worktree", walk)
+
+
+def _lock_dir(monkeypatch, blocked: Path) -> None:
+    """Make `blocked` unlistable. chmod cannot do that on Windows, so there os.scandir refuses it."""
+    if not WINDOWS:
+        blocked.chmod(0o000)
+        return
+    real, refused = os.scandir, str(blocked.resolve())
+
+    def scandir(path="."):
+        if str(path) == refused:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
 def test_snapshot_worktree_commits_raw_content_without_filters_or_hooks(tmp_path: Path):
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
@@ -543,9 +575,10 @@ def test_snapshot_worktree_commits_raw_content_without_filters_or_hooks(tmp_path
     assert set(entries) == {".gitattributes", "keep.txt", "raw.txt", "script.sh", "link"}
     assert "gone.txt" not in entries                 # a deletion is part of the snapshot
     assert entries["keep.txt"][0] == "100644"
-    assert entries["script.sh"][0] == "100755"       # executable bit preserved
+    # Windows has no executable bit to preserve: a known limit, listed on issue #96.
+    assert entries["script.sh"][0] == ("100644" if WINDOWS else "100755")
     assert entries["link"][0] == "120000"            # symlink, recorded not followed
-    assert _git(repo, "cat-file", "-p", entries["link"][1]) == "/etc/passwd"
+    assert _git(repo, "cat-file", "-p", entries["link"][1]) == os.readlink(wt / "link")
     # the clean filter never ran: the blob holds the raw bytes
     assert _git(repo, "cat-file", "-p", entries["raw.txt"][1]) == "RAW content\n"
     # the pre-commit hook never ran
@@ -566,36 +599,36 @@ def test_snapshot_worktree_returns_none_when_the_tree_is_unchanged(tmp_path: Pat
     assert _git(repo, "rev-parse", "dirtywork/snap").strip() == first
 
 
-def test_snapshot_worktree_refuses_a_path_containing_a_newline(tmp_path: Path):
+def test_snapshot_worktree_refuses_a_path_containing_a_newline(tmp_path: Path, monkeypatch):
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
-    (wt / "we\nird.txt").write_text("x")
+    _put_file(monkeypatch, wt, "we\nird.txt")
     with pytest.raises(WorkspaceError) as excinfo:
         snapshot_worktree(wt, "dirtywork/snap", "wip: newline")
     assert "control character" in str(excinfo.value)
 
 
-def test_snapshot_worktree_refuses_a_path_containing_a_carriage_return(tmp_path: Path):
+def test_snapshot_worktree_refuses_a_path_containing_a_carriage_return(tmp_path: Path, monkeypatch):
     # `hash-object --stdin-paths` strips a trailing \r from a line before
     # opening the file, so a name ending in \r would hash a DIFFERENT path (or
     # fail outright) rather than the file that was actually walked — refused
     # for the same reason as \n, by the same control-character guard.
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
-    (wt / "weird\rname.txt").write_text("x")
+    _put_file(monkeypatch, wt, "weird\rname.txt")
     with pytest.raises(WorkspaceError) as excinfo:
         snapshot_worktree(wt, "dirtywork/snap", "wip: carriage return")
     assert "control character" in str(excinfo.value)
 
 
-def test_snapshot_worktree_refuses_a_path_ending_in_a_carriage_return(tmp_path: Path):
+def test_snapshot_worktree_refuses_a_path_ending_in_a_carriage_return(tmp_path: Path, monkeypatch):
     # The exploitable shape the docstring above describes: `hash-object
     # --stdin-paths` strips a TRAILING \r from a line before opening the
     # file, so a name ENDING in \r (not just containing one) would hash a
     # different path than the one _walk_worktree actually recorded.
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
-    (wt / "trailing\r").write_text("x")
+    _put_file(monkeypatch, wt, "trailing\r")
     with pytest.raises(WorkspaceError) as excinfo:
         snapshot_worktree(wt, "dirtywork/snap", "wip: trailing cr")
     assert "control character" in str(excinfo.value)
@@ -609,7 +642,8 @@ def test_snapshot_worktree_refuses_an_undecodable_filename(tmp_path: Path):
     # itself (not a WorkspaceError) instead of a clean refusal.
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
-    bad_name = os.fsdecode(b"bad\xffname.txt")
+    # What os.fsdecode makes of b"bad\xffname.txt"; on Windows it cannot decode that byte.
+    bad_name = "bad\udcffname.txt"
     try:
         (wt / bad_name).write_bytes(b"x")
     except (OSError, UnicodeEncodeError):
@@ -628,7 +662,8 @@ def test_snapshot_worktree_records_a_literal_quote_and_escape_in_a_filename(tmp_
     # (a different file) must be unaffected.
     from dirtywork.workspace import snapshot_worktree
     repo, wt = _snapshot_repo(tmp_path)
-    weird_name = '"src\\057main.py"'
+    # Windows holds no `"` or `\` in a name, so no name there can be C-unquoted.
+    weird_name = "'src;057main.py'" if WINDOWS else '"src\\057main.py"'
     (wt / weird_name).write_text("quoted name content\n")
     (wt / "src").mkdir()
     (wt / "src" / "main.py").write_text("real main\n")
@@ -692,6 +727,7 @@ def test_snapshot_worktree_refuses_to_commit_an_empty_tree_over_a_nonempty_head(
     assert _git(repo, "rev-parse", "dirtywork/snap2").strip() == orig  # ref untouched
 
 
+@needs_fifo
 def test_snapshot_worktree_reports_skipped_non_regular_entries(tmp_path: Path):
     import os
     from dirtywork.workspace import snapshot_worktree
@@ -742,6 +778,7 @@ def test_snapshot_worktree_and_dirty_check_agree_when_only_ignored_files_changed
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.email", "t@t")
     _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "core.autocrlf", "false")   # the neutral reads convert no line ends
     (repo / ".gitignore").write_text("*.log\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init")
@@ -781,20 +818,20 @@ def test_snapshot_worktree_excludes_an_entire_ignored_directory(tmp_path: Path):
     assert "keep.txt" in names
 
 
-def test_walk_worktree_raises_loudly_on_an_unreadable_directory(tmp_path: Path):
+def test_walk_worktree_raises_loudly_on_an_unreadable_directory(tmp_path: Path, monkeypatch):
     # Fix item 2: os.walk's default onerror silently skips a directory it
     # cannot list, which would make the snapshot commit that directory's
     # files as DELETED. A directory dirtywork cannot read must fail the
     # whole snapshot loudly instead.
     from dirtywork.workspace import snapshot_worktree
-    if os.geteuid() == 0:
+    if getattr(os, "geteuid", lambda: -1)() == 0:
         pytest.skip("root can read a chmod 000 directory")
     repo, wt = _snapshot_repo(tmp_path)
     orig = _git(repo, "rev-parse", "dirtywork/snap").strip()
     blocked = wt / "blocked"
     blocked.mkdir()
     (blocked / "secret.txt").write_text("nope\n")
-    blocked.chmod(0o000)
+    _lock_dir(monkeypatch, blocked)
     try:
         with pytest.raises(WorkspaceError) as excinfo:
             snapshot_worktree(wt, "dirtywork/snap", "wip: blocked dir")
@@ -804,7 +841,7 @@ def test_walk_worktree_raises_loudly_on_an_unreadable_directory(tmp_path: Path):
     assert _git(repo, "rev-parse", "dirtywork/snap").strip() == orig  # ref untouched
 
 
-def test_snapshot_worktree_succeeds_when_an_unreadable_directory_is_ignored(tmp_path: Path):
+def test_snapshot_worktree_succeeds_when_an_unreadable_directory_is_ignored(tmp_path: Path, monkeypatch):
     # Round 2 fix: an unreadable directory that turns out to be IGNORED
     # (e.g. a root-owned dir inside a docker run's `.venv/`, or `build/sub`
     # under a `build/` gitignore pattern) must NOT hard-fail the snapshot --
@@ -812,7 +849,7 @@ def test_snapshot_worktree_succeeds_when_an_unreadable_directory_is_ignored(tmp_
     # dir's path rides through the same check-ignore batch as everything
     # else; only an unreadable dir that is NOT ignored still raises.
     from dirtywork.workspace import snapshot_worktree
-    if os.geteuid() == 0:
+    if getattr(os, "geteuid", lambda: -1)() == 0:
         pytest.skip("root can read a chmod 000 directory")
     repo = tmp_path / "repo8"
     repo.mkdir()
@@ -829,7 +866,7 @@ def test_snapshot_worktree_succeeds_when_an_unreadable_directory_is_ignored(tmp_
     blocked.mkdir()
     (blocked / "secret.txt").write_text("nope\n")
     (wt / "keep.txt").write_text("keep\n")
-    blocked.chmod(0o000)
+    _lock_dir(monkeypatch, blocked)
     try:
         sha = snapshot_worktree(wt, "dirtywork/snap8", "wip: unreadable but ignored")
     finally:
@@ -960,7 +997,7 @@ def test_snapshot_worktree_computes_the_empty_tree_id_per_invocation(tmp_path: P
     assert snapshot_worktree(wt, "dirtywork/snapE", "wip: nothing") is None
 
 
-def test_snapshot_worktree_prunes_an_ignored_directory_before_descending(tmp_path: Path):
+def test_snapshot_worktree_prunes_an_ignored_directory_before_descending(tmp_path: Path, monkeypatch):
     # Spec §4.4: the ignore check happens per DEPTH, before the walk descends.
     # The proof is a file whose name holds a newline: reaching it at all would
     # raise WorkspaceError from the control-character guard.
@@ -976,14 +1013,18 @@ def test_snapshot_worktree_prunes_an_ignored_directory_before_descending(tmp_pat
     wt = tmp_path / "wt_prune"
     _git(repo, "worktree", "add", "-b", "dirtywork/snapP", str(wt))
     (wt / "build").mkdir()
-    (wt / "build" / "we\nird.o").write_text("junk\n")
+    (wt / "build" / ("junk.o" if WINDOWS else "we\nird.o")).write_text("junk\n")
     (wt / "keep.txt").write_text("keep\n")
+
+    listed, real_scandir = [], os.scandir
+    monkeypatch.setattr(os, "scandir", lambda path=".": listed.append(path) or real_scandir(path))
 
     sha = snapshot_worktree(wt, "dirtywork/snapP", "wip: pruned")
     assert sha is not None
     names = _git(repo, "ls-tree", "-r", "--name-only", sha).splitlines()
     assert "keep.txt" in names
     assert not any(n.startswith("build/") for n in names)
+    assert str(wt.resolve()) in listed and str(wt.resolve() / "build") not in listed
 
 
 def test_snapshot_worktree_keeps_a_tracked_file_inside_an_ignored_directory(tmp_path: Path):
