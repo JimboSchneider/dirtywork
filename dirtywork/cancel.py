@@ -1,4 +1,4 @@
-"""Cancellation by signal for `dirtywork run` and `dirtywork resume` (issue #211).
+"""Cancellation by signal for `dirtywork run`, `resume` and `batch` (issue #211).
 
 SIGTERM, and SIGHUP where the platform has it, become RunCancelled, a
 KeyboardInterrupt, so every path that already handles Ctrl-C (the runner loop,
@@ -19,6 +19,8 @@ when the export has finished and the run's end is being recorded, it is only
 counted. Once the end is recorded the first one stops the clean-up
 (first_interrupt_raises) and the second one ends the command
 (release_second_interrupt), as RunCancelled with exit code 130.
+The loop of `batch` runs with it counted: at the first one stop_requested() is
+true and the runs are told to stop, and the second one ends the command.
 
 The run consumes the signal. A caller that runs main() in-process and has its
 own reason to react to it (run_once, for `dirtywork bench`) calls
@@ -149,12 +151,36 @@ def hold_interrupts() -> None:
         gate.first_raises = False
 
 
+def stop_requested() -> bool:
+    """Whether a cancel signal or a counted Ctrl-C has arrived: for a loop that stops
+    by itself while the gate holds them (`dirtywork batch`)."""
+    gate = _gate()
+    return gate is not None and (gate.first is not None or bool(gate.interrupts))
+
+
 def release_second_interrupt() -> None:
     """From now on the second Ctrl-C since hold_interrupts() raises
     RunCancelled, here if it has already come. For after the record of the
-    run's end, and where a volume that may be left still gets named."""
+    run's end, where a volume that may be left still gets named, and for the loop of
+    `dirtywork batch`."""
     gate = _gate()
     if gate is not None and gate.interrupts is not None:
+        gate.second_raises = True
+        gate.raise_due_interrupt()
+
+
+@contextmanager
+def second_interrupt_held():
+    """Inside this block the second Ctrl-C does not raise; one that is due raises on leaving.
+    For a step of `dirtywork batch` that must not stop half way. Nothing in it may block."""
+    gate = _gate()
+    if gate is None or not gate.second_raises:
+        yield
+        return
+    gate.second_raises = False
+    try:
+        yield
+    finally:
         gate.second_raises = True
         gate.raise_due_interrupt()
 

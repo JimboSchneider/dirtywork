@@ -15,6 +15,7 @@ from .osfs import open_nofollow
 DIRTYWORK_HOME = Path.home() / ".dirtywork"
 RUNS_DIR = DIRTYWORK_HOME / "runs"
 BENCH_HOME = DIRTYWORK_HOME / "bench"
+BATCHES_DIR = DIRTYWORK_HOME / "batches"
 
 
 class RunDirError(Exception):
@@ -62,15 +63,19 @@ def ensure_bench_dir(bench_home: Path = BENCH_HOME) -> Path:
     return bench_home
 
 
-def create_run_dir(runs_dir: Path, slug: str) -> Path:
-    run_dir = Path(runs_dir) / slug
+def _create_new_dir(path: Path, taken: str) -> Path:
+    """A private folder that was not there before; `taken` says why an existing one is refused."""
     try:
-        os.mkdir(run_dir, mode=0o700)
+        os.mkdir(path, mode=0o700)
     except FileExistsError:
-        raise RunDirError(f"{run_dir} already exists — slug collision")
+        raise RunDirError(f"{path} already exists{taken}")
     except OSError as e:
-        raise RunDirError(f"cannot create {run_dir}: {e}")
-    return run_dir
+        raise RunDirError(f"cannot create {path}: {e}")
+    return path
+
+
+def create_run_dir(runs_dir: Path, slug: str) -> Path:
+    return _create_new_dir(Path(runs_dir) / slug, " — slug collision")
 
 
 # Spec §4.1. A slug arrives from the command line (`runs show <slug>`,
@@ -133,6 +138,20 @@ def run_json_or_none(run_dir: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def batch_name_taken(name: str) -> bool:
+    """Whether a batch folder or a run record already has this name."""
+    if os.path.lexists(BATCHES_DIR / name):
+        return True
+    return any(recorded_batch(run_json_or_none(run_dir) or {}) == name
+               for run_dir in iter_run_dirs(RUNS_DIR))
+
+
+def create_batch_dir(name: str) -> Path:
+    """A new folder for one batch, private like the run folders; an existing one is refused."""
+    ensure_runs_dir(BATCHES_DIR)
+    return _create_new_dir(BATCHES_DIR / name, ": a batch name is used once")
 
 
 class RunJsonConflict(OSError):

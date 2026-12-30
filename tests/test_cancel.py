@@ -10,6 +10,8 @@ import pytest
 
 from dirtywork import cancel
 
+from .shared_helpers import ctrl_c                                # noqa: F401  (a fixture)
+
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 
@@ -267,17 +269,8 @@ def test_a_signal_while_the_handlers_are_put_back_is_only_remembered(sentinel, m
 
 # ---- Ctrl-C (SIGINT): raised as always until the run's end is being recorded ----
 
-@pytest.fixture
-def ctrl_c():
-    """Send SIGINT, with Python's own handler installed for the test (a
-    background start or a test runner may have SIGINT ignored)."""
-    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
-    yield lambda *_args, **_kwargs: signal.raise_signal(signal.SIGINT)
-    signal.signal(signal.SIGINT, previous)
-
-
 @no_escape
-def test_ctrl_c_raises_as_always_before_the_hold(sentinel, ctrl_c):
+def test_ctrl_c_raises_as_always_before_the_hold(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         for _ in range(2):
             with pytest.raises(KeyboardInterrupt) as caught:
@@ -286,7 +279,7 @@ def test_ctrl_c_raises_as_always_before_the_hold(sentinel, ctrl_c):
 
 
 @no_escape
-def test_held_ctrl_c_is_counted_then_raised_in_the_block(sentinel, ctrl_c):
+def test_held_ctrl_c_is_counted_then_raised_in_the_block(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         ctrl_c()
@@ -296,7 +289,7 @@ def test_held_ctrl_c_is_counted_then_raised_in_the_block(sentinel, ctrl_c):
 
 
 @no_escape
-def test_the_first_raises_once_and_only_inside_the_block(sentinel, ctrl_c):
+def test_the_first_raises_once_and_only_inside_the_block(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         with pytest.raises(KeyboardInterrupt):
@@ -313,7 +306,7 @@ def test_the_first_raises_once_and_only_inside_the_block(sentinel, ctrl_c):
 
 
 @no_escape
-def test_a_hold_inside_the_block_ends_it(sentinel, ctrl_c):
+def test_a_hold_inside_the_block_ends_it(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         with cancel.first_interrupt_raises():
@@ -322,7 +315,7 @@ def test_a_hold_inside_the_block_ends_it(sentinel, ctrl_c):
 
 
 @no_escape
-def test_the_second_ends_the_command(sentinel, ctrl_c):
+def test_the_second_ends_the_command(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         cancel.release_second_interrupt()
@@ -334,7 +327,7 @@ def test_the_second_ends_the_command(sentinel, ctrl_c):
 
 
 @no_escape
-def test_two_held_ctrl_c_raise_at_the_release(sentinel, ctrl_c):
+def test_two_held_ctrl_c_raise_at_the_release(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         ctrl_c()
@@ -344,7 +337,7 @@ def test_two_held_ctrl_c_raise_at_the_release(sentinel, ctrl_c):
 
 
 @no_escape
-def test_the_second_wins_while_the_first_unwinds(sentinel, ctrl_c):
+def test_the_second_wins_while_the_first_unwinds(sentinel, ctrl_c):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         cancel.release_second_interrupt()
@@ -357,7 +350,7 @@ def test_the_second_wins_while_the_first_unwinds(sentinel, ctrl_c):
 
 
 @no_escape
-def test_a_ctrl_c_while_the_handlers_are_put_back_is_ignored(sentinel, ctrl_c, monkeypatch):
+def test_a_ctrl_c_while_the_handlers_are_put_back_is_ignored(sentinel, ctrl_c, monkeypatch):  # noqa: F811
     real = signal.signal
 
     def restoring(signum, handler):
@@ -374,7 +367,7 @@ def test_a_ctrl_c_while_the_handlers_are_put_back_is_ignored(sentinel, ctrl_c, m
 
 @pytest.mark.parametrize("handler", [signal.SIG_IGN, lambda *_: None], ids=["ignored", "foreign"])
 @no_escape
-def test_a_foreign_or_ignored_sigint_handler_is_left_alone(sentinel, ctrl_c, handler):
+def test_a_foreign_or_ignored_sigint_handler_is_left_alone(sentinel, ctrl_c, handler):  # noqa: F811
     signal.signal(signal.SIGINT, handler)       # ctrl_c puts the old one back
     with cancel.signals_cancel_run():
         assert signal.getsignal(signal.SIGINT) is handler
@@ -383,7 +376,7 @@ def test_a_foreign_or_ignored_sigint_handler_is_left_alone(sentinel, ctrl_c, han
 
 @pytest.mark.parametrize("presses", [1, 2])
 @no_escape
-def test_redeliver_hands_on_only_a_second_ctrl_c(sentinel, ctrl_c, presses):
+def test_redeliver_hands_on_only_a_second_ctrl_c(sentinel, ctrl_c, presses):  # noqa: F811
     with cancel.signals_cancel_run():
         cancel.hold_interrupts()
         cancel.release_second_interrupt()
@@ -398,7 +391,7 @@ def test_redeliver_hands_on_only_a_second_ctrl_c(sentinel, ctrl_c, presses):
 
 
 @no_escape
-def test_interrupt_functions_do_nothing_off_the_main_thread(sentinel, ctrl_c):
+def test_interrupt_functions_do_nothing_off_the_main_thread(sentinel, ctrl_c):  # noqa: F811
     errors = []
 
     def use():

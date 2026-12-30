@@ -1,8 +1,11 @@
 """Small helpers that several test files need (no test_ prefix: imported, never collected)."""
 from __future__ import annotations
 
+import signal
 import subprocess
 import time
+
+import pytest
 
 
 # A worker's shell writes down its id, which says that it works, and waits for the file `go`
@@ -23,3 +26,12 @@ def wait_until(ready, details=lambda: ""):
         if time.monotonic() > deadline:
             raise AssertionError("timed out: " + details())
         time.sleep(0.05)
+
+
+@pytest.fixture
+def ctrl_c():
+    """Send SIGINT, with Python's own handler installed for the test: a background start or a
+    test runner may have SIGINT ignored, and a child process would inherit that."""
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield lambda *_args, **_kwargs: signal.raise_signal(signal.SIGINT)
+    signal.signal(signal.SIGINT, previous)
