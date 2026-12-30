@@ -7,6 +7,8 @@ import pytest
 from dirtywork.sandbox import RunArtifacts, SandboxError
 from dirtywork.sandbox.host import HostSandbox
 
+from .platform_helpers import host_mode_only, known_windows_limit
+
 
 @pytest.fixture()
 def wt(tmp_path: Path) -> Path:
@@ -35,6 +37,7 @@ def test_host_sandbox_start_is_noop_and_read_file_works(wt: Path):
     assert "hi" in sb.read_file("hello.txt")
 
 
+@known_windows_limit
 def test_host_sandbox_write_edit_list_grep_bash(wt: Path):
     sb = HostSandbox(wt)
     sb.start(wt, wt, "slug", "deadbeef")
@@ -91,6 +94,7 @@ def test_host_sandbox_bash_raises_budget_exceeded_over_cap(wt: Path):
         sb.bash("dd if=/dev/zero of=big2.bin bs=1M count=5 2>/dev/null")
 
 
+@known_windows_limit
 def test_host_sandbox_insert_before_and_after(wt: Path):
     sb = HostSandbox(wt)
     sb.start(wt, wt, "slug", "deadbeef")
@@ -99,6 +103,7 @@ def test_host_sandbox_insert_before_and_after(wt: Path):
     assert (wt / "hello.txt").read_text() == "hi\nbefore-there\nthere\n"
 
 
+@known_windows_limit
 def test_host_sandbox_apply_edits(wt: Path):
     sb = HostSandbox(wt)
     sb.start(wt, wt, "slug", "deadbeef")
@@ -109,6 +114,7 @@ def test_host_sandbox_apply_edits(wt: Path):
     assert (wt / "batch.txt").read_text() == "1\n2\n"
 
 
+@known_windows_limit
 def test_host_sandbox_append_file(wt: Path):
     sb = HostSandbox(wt)
     sb.start(wt, wt, "slug", "deadbeef")
@@ -119,6 +125,7 @@ def test_host_sandbox_append_file(wt: Path):
         "write_file first")
 
 
+@host_mode_only
 def test_host_sandbox_start_sweeps_a_leftover_temp_and_says_so(wt: Path, capsys):
     # Spec §2.5: only a KILL can leave one behind, and a resume is where it
     # shows up. Never silent.
@@ -131,6 +138,7 @@ def test_host_sandbox_start_sweeps_a_leftover_temp_and_says_so(wt: Path, capsys)
     assert "swept 1 stale temp file" in capsys.readouterr().err
 
 
+@host_mode_only
 def test_host_sandbox_finalize_sweeps_and_reports(wt: Path, capsys):
     from dirtywork import tools
     sb = HostSandbox(wt)
