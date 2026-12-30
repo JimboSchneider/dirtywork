@@ -1,8 +1,9 @@
-# Set up Claude Code as your dirtywork orchestrator
+# Set up a frontier agent as your dirtywork orchestrator
 
-Here is the idea in one breath: Claude Code does the thinking — picks the
-task, writes the brief, reviews the result — and a local model on your own
-machine does the typing, inside a sandbox, for free. You review the diff and
+Here is the idea in one breath: a frontier coding agent (Claude Code, Codex
+CLI or Grok Build, say) does the thinking — picks the task, writes the brief,
+reviews the result — and a local model on your own machine does the typing,
+inside a sandbox, for free. You review the diff and
 merge what survives. This page gets you there. It is the setup I use to build
 dirtywork itself.
 
@@ -17,12 +18,14 @@ Outside WSL2, dirtywork is not supported.
 
 ## You need three things
 
-**A local model.** Install [LM Studio](https://lmstudio.ai) or
-[Ollama](https://ollama.com), pull a model that can call tools, and have it
-serving. dirtywork talks to LM Studio on `localhost:1234` unless you say
-otherwise: `--provider ollama` for Ollama, `--base-url <url>` for any other
-OpenAI-compatible server. I use `qwen/qwen3-coder-next` on LM Studio;
-`mistralai/devstral-small-2-2512` is the other one I test with. Load one
+**A local model.** Install [LM Studio](https://lmstudio.ai), its newer agent
+app [Bionic](https://lmstudio.ai/docs/bionic), or [Ollama](https://ollama.com),
+pull a model that can call tools, and have it serving. dirtywork talks to
+`localhost:1234`, where LM Studio and Bionic serve, unless you say otherwise:
+`--provider ollama` for Ollama, `--base-url <url>` for any other
+OpenAI-compatible server (or a Bionic that opened another port). I run
+`qwen/qwen3.6-35b-a3b` on Bionic; `qwen/qwen3-coder-next` (dirtywork's
+default) and `mistralai/devstral-small-2-2512` are the others I test with. Load one
 model with as much context as your machine can hold rather than two small
 ones — the difference is measured in
 [the operating guide](operating.md#sizing-the-context-window).
@@ -40,32 +43,37 @@ worker image downloads itself the first time you run.
 If the second line says `command not found`, run `pipx ensurepath` and open a
 new terminal.
 
-Quick check that all three are awake (the first line is LM Studio's; on
-Ollama it is `ollama ps`):
+Quick check that all three are awake (the first line is for LM Studio and
+Bionic; on Ollama it is `ollama ps`):
 
     curl -s http://localhost:1234/v1/models
     docker info
     dirtywork --version
 
-## Teach Claude the loop
+## Teach your agent the loop
 
-Go to a project and run:
+Go to a project and run the line for your agent:
 
     cd ~/repos/yourproject
-    dirtywork init --repo .
+    dirtywork init --repo .                 # Claude Code (the default)
+    dirtywork init --agent codex --repo .   # Codex CLI, Grok Build and the rest
 
-You'll see two lines:
+You'll see two lines. For Claude Code:
 
     wrote: /Users/you/.claude/skills/dirtywork/SKILL.md
     wrote: /Users/you/repos/yourproject/.claude/skills/dirtywork/SKILL.md
 
-That file is a Claude Code *skill* — a short set of instructions Claude picks
-up on its own when a task looks like "hand this to dirtywork". The home copy
-follows you into every project; the project copy travels with the repo.
-Commit the project copy, and everyone who clones the repo gets a Claude that
-already knows how to drive.
+For the others, the same two files under `.agents/skills/` instead of
+`.claude/skills/`.
 
-The skill tells Claude to check that your model server and Docker are up, read
+That file is a *skill* — a short set of instructions, in the
+[Agent Skills](https://agentskills.io) layout, that your agent reads when a
+task looks like "hand this to dirtywork". The home copy follows you into
+every project; the project copy travels with the repo. Commit the project
+copy, and everyone who clones the repo gets an agent that already knows how
+to drive.
+
+The skill tells the agent to check that your model server and Docker are up, read
 `dirtywork contract` (the full flag reference for the version you installed)
 instead of guessing, write a brief that names files and tests, run, read the
 result, review the diff, send the worker back with feedback if it's close,
@@ -78,23 +86,18 @@ inherits your conventions. That's the place for "we use pytest, four-space
 indents, no new dependencies" — not for orchestrator instructions. Leave the
 driving to the skill.
 
-## Other orchestrators
+## Which agents read it
 
-Codex CLI, Gemini CLI, Cursor, GitHub Copilot and Grok Build read the same kind
-of file Claude Code does — a `SKILL.md` in the [Agent Skills](https://agentskills.io)
-layout — and all five look in one shared directory. So it's one command, not
-five:
-
-    dirtywork init --agent codex --repo .
-
-    wrote: /Users/you/.agents/skills/dirtywork/SKILL.md
-    wrote: /Users/you/repos/yourproject/.agents/skills/dirtywork/SKILL.md
-
+Claude Code reads the skill from `.claude/skills/`. Codex CLI, Gemini CLI,
+Cursor, GitHub Copilot and Grok Build all look in one shared directory,
+`.agents/skills/`, so one `dirtywork init --agent codex` covers all five.
 `--agent gemini`, `--agent cursor`, `--agent copilot` and `--agent grok` write
 those same two files (`init` will say `up to date:`). The file is byte-for-byte what
 `--agent claude` writes; only the directory differs. What each tool does with
 it:
 
+- **Claude Code** picks it up on its own when a request matches the
+  description.
 - **Codex CLI** lists it as `$dirtywork` and picks it on its own when a
   request matches the description.
 - **Gemini CLI** asks you to confirm the first time it activates the skill —
@@ -106,7 +109,8 @@ it:
   `.claude/skills` too; with a copy in both places, it used the shared one, so
   keep that one up to date.
 
-Codex CLI and Grok Build are the ones I've watched do it. Codex CLI (one run,
+I drive dirtywork with Claude Code day to day. Of the others, Codex CLI and
+Grok Build are the ones I've watched do it. Codex CLI (one run,
 2026-08-29) picked the skill up from `.agents/skills`, wrote the brief, ran,
 checked the result on the host and recorded the verdict. Grok Build (two small
 test projects, 2026-12-29) did the same, and it turned down a run whose tests
@@ -119,14 +123,14 @@ The rule is the same everywhere: the skill never goes into `AGENTS.md` or
 
 ## Try it
 
-Open Claude Code in the repo and ask for something small:
+Open your agent in the repo and ask for something small:
 
 > Use dirtywork to add a unit test for `parse_duration` in `tests/test_config.py`.
 
-Here is what should happen. Claude checks the prerequisites, writes a brief
+Here is what should happen. The agent checks the prerequisites, writes a brief
 that names the file and the test, and calls `dirtywork run`. You'll see a
 transcript path on the terminal; `tail -f` it if you want to watch the local
-model work. A few minutes later Claude reads the result, looks at the diff,
+model work. A few minutes later the agent reads the result, looks at the diff,
 runs your tests, and either sends the worker back with a note ("the test
 doesn't cover the negative case") or tells you it's done and there's a
 `dirtywork/<slug>` branch to look at.
@@ -157,7 +161,7 @@ None of this is required, but it's what makes the setup stick for me.
 
 - **Upgrades.** After `pipx upgrade dirtywork`, run `dirtywork init` again.
   The upgrade replaces the wheel, not the skill file it wrote, so until you
-  do, Claude is driving the new release with the old release's instructions.
+  do, your agent is driving the new release with the old release's instructions.
   `init` refreshes a copy you haven't touched, leaves a current one alone, and
   won't overwrite one you edited unless you pass `--force`. It tells you
   which happened, one line per file.
@@ -180,8 +184,9 @@ None of this is required, but it's what makes the setup stick for me.
   paragraph tells a worker to ignore it. That's a polite request, not a
   wall; hiding it from the worker for real is
   [#84](https://github.com/JimboSchneider/dirtywork/issues/84).
-- **Claude doesn't seem to know about dirtywork.** Check that
-  `~/.claude/skills/dirtywork/SKILL.md` exists, then start a fresh Claude Code
+- **Your agent doesn't seem to know about dirtywork.** Check that the skill
+  file exists (`~/.claude/skills/dirtywork/SKILL.md` for Claude Code,
+  `~/.agents/skills/dirtywork/SKILL.md` for the others), then start a fresh
   session and ask it to delegate something.
 - Everything else: the [operating guide](operating.md).
 

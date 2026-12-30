@@ -919,9 +919,9 @@ without being cut.
 
 ## Setting up an orchestrator
 
-`dirtywork init` writes the Claude Code skill that teaches an agent to drive dirtywork to
-`~/.claude/skills/dirtywork/SKILL.md`; `--repo PATH` writes a project copy too (commit it so the
-whole team's Claude gets it); `--no-user` skips the home copy;
+`dirtywork init` writes the skill that teaches your orchestrating agent to drive dirtywork. By
+default that is Claude Code's copy, at `~/.claude/skills/dirtywork/SKILL.md`; `--repo PATH` writes a
+project copy too (commit it so the whole team's agent gets it); `--no-user` skips the home copy;
 `--agent codex` (or `gemini`, `cursor`, `copilot`, `grok`) writes the same file to `.agents/skills/` instead —
 the directory those five tools share. The file is stamped, so re-running
 `init` after an upgrade refreshes an unmodified copy and leaves one you edited alone unless you pass
@@ -969,7 +969,7 @@ are not part of the installed package.
 
 - **exit 2, "Is the OpenAI-compatible server running?" / "Is Ollama
   running?"** — the model server is not up. LM Studio: `lms ps`, then
-  `curl -s localhost:1234/v1/models`; Ollama: `ollama ps`; another server:
+  `curl -s localhost:1234/v1/models`; Bionic: the same `curl`; Ollama: `ollama ps`; another server:
   curl the `--base-url` you pass. If you meant a different provider, the hint
   says which flag: `--provider ollama`, or `--base-url <url>`.
 - **exit 2, "model not loaded"** (Ollama says "not available") — LM Studio:

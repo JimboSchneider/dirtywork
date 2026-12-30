@@ -1,6 +1,7 @@
 # Machine contract
 
-`dirtywork` is built to be driven by another agent (Claude Code) rather than
+`dirtywork` is built to be driven by another agent (a frontier coding agent
+such as Claude Code, Codex CLI or Grok Build) rather than
 read by a human — the primary consumer parses stdout, not the terminal.
 
 This is the reference. How a run, its review, a verdict, `resume` and

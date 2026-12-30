@@ -269,7 +269,7 @@
   </p>
   <p class="install"><span class="p">$</span> pipx install dirtywork<span class="caret"></span></p>
   <p class="sub-install">Installs the newest release, including <a href="#observatory-heading">Worker Observatory</a>. This page shows 0.16.0; to get exactly that version, run <code>pipx install dirtywork==0.16.0</code>.</p>
-  <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; on Windows use WSL2) · needs LM&nbsp;Studio (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up Claude Code as the orchestrator</a> with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
+  <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; on Windows use WSL2) · needs LM&nbsp;Studio or its Bionic app (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up a frontier agent as the orchestrator</a> (Claude Code, Codex CLI or Grok Build) with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
 </header>
 
 <p class="flip">Most of the ecosystem is racing to <strong>replace</strong> frontier
@@ -349,7 +349,8 @@ dirtywork dashboard --open</code></pre></div>
 
 <div class="beta-strip">
   <strong>0.16.0 is a beta.</strong> It works on my setup — Bionic serving
-  Qwen3.6, driven by Claude Code as the orchestrator — and it is
+  Qwen3.6, driven by Claude Code as the orchestrator (Codex CLI and Grok
+  Build have driven it in smaller tests) — and it is
   young everywhere else. Flags and output may shift. If it breaks on yours,
   <a href="https://github.com/JimboSchneider/dirtywork/issues">tell me what happened</a>.
 </div>
