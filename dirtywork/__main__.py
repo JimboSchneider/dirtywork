@@ -1530,6 +1530,9 @@ def run_once(argv: list) -> dict:
 
 def main(argv: list | None = None) -> int:
     args = _parse_args(argv)
+    if os.name == "nt":     # every command: what they rely on (process groups, user ids) is not there
+        _err("dirtywork does not run directly on Windows. Use dirtywork inside WSL2.")
+        return 2
     if args.cmd == "dashboard":
         from . import dashboard
         return dashboard.dispatch(args)
