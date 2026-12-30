@@ -16,7 +16,7 @@ Design: `docs/superpowers/specs/2026-12-30-windows-dropped-design.md`. Plan and 
 - Full suite on macOS with Python 3.12, with the new docs: 5,560 passed, 9 skipped. Dashboard tests: 211 passed.
 - Free memory 0.78 to 1.83 GB, inactive 19.63 to 20.10 GB. Sampler: `2026-12-30-windows-dropped-refuse-sampler.csv`.
 - "words" corrects one docstring after the review, 14:06:53 to 14:07:53, also byte-identical. Free memory 1.75 to 2.93 GB, inactive 18.32 to 18.76 GB. Sampler: `2026-12-30-windows-dropped-words-sampler.csv`. Some other tests ran on the Mac at the same time.
-- The last Windows job (run 52831797860, commit `7997f95`): all 12 tests of `tests/test_windows_refused.py` passed on a real Windows. Of the others 4,455 passed, 846 failed, 2 had errors, 242 were skipped. That was expected: commands are refused there, and the work that had made the suite readable is taken back.
+- The Windows job of the last commit before the merge (run 52831797860, commit `7997f95`): all 12 tests of `tests/test_windows_refused.py` passed on a real Windows. Of the others 4,455 passed, 846 failed, 2 had errors, 242 were skipped. That was expected: commands are refused there, and the work that had made the suite readable is taken back.
 
 ## Second step: the code that only Windows used goes
 
@@ -36,6 +36,6 @@ Plan and briefs, word for word: `docs/superpowers/plans/2026-12-30-drop-windows-
 - The batch took 181 seconds, 14:21:18 to 14:24:19. Its seven runs add up to 645 seconds. "osfs" ran from 14:24:53 to 14:26:01.
 - All eight were right on the first try and byte-identical to a version that was built and tested first.
 - The one tool error: in "job" the worker mistyped a block of 43 lines, was told that it was not found, read the file and sent it again.
-- Whole blocks of 25 lines and more were deleted by one exact command at the start of a brief, so that the worker did not have to type them again only to remove them.
+- In "procs", "program" and "osfs", whole blocks of 25 lines and more were deleted by one exact command at the start of the brief, so that the worker did not have to type them again only to remove them. In "job" the command deleted only the two files: the worker had to type the lines of the CI job, and that is the block it mistyped.
 - Full suite on macOS with Python 3.12: 5,504 passed, 1 skipped. Dashboard tests: 211 passed.
 - Free memory in the batch 0.12 to 1.34 GB (median 0.60), inactive 14.36 to 18.92 GB; in "osfs" 0.12 to 1.15 GB and 14.81 to 15.60 GB. Samplers: `2026-12-30-windows-code-goes-sampler.csv`, `2026-12-30-windows-code-goes-osfs-sampler.csv`.
