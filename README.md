@@ -170,11 +170,13 @@ you don't have pipx, see the
 installs the `dirtywork` skill for Claude Code — in your home (`~/.claude/skills/dirtywork/`) and,
 with `--repo`, in the project — so Claude knows how to brief a run, read its JSON, review the
 worktree, resume with feedback and record a verdict. Ask it to delegate a task to dirtywork. Codex
-CLI, Gemini CLI, Cursor and Copilot read the same file from one shared directory:
+CLI, Gemini CLI, Cursor, Copilot and Grok Build read the same file from one shared directory:
 `dirtywork init --agent codex --repo .` writes it to `.agents/skills/dirtywork/` (home and project),
 and `--agent gemini|cursor|copilot` write those same two files. Codex CLI has driven a real run this
 way *(one report, 2026-08-29: brief → run → host verify → verdict on a Vite project; the worker image
-needed Node 22 for it, hence 0.13)*. Gemini CLI, Cursor and Copilot read the same file — not yet
+needed Node 22 for it, hence 0.13)*. So has Grok Build, in two small test projects *(2026-12-29: it
+also turned down a run whose tests passed but whose result was wrong, and sent it back with
+feedback)*. Gemini CLI, Cursor and Copilot read the same file — not yet
 tried here; reports welcome. The full reference is `dirtywork contract`. The skill's run template
 carries `--provider`/`--base-url`, so Ollama and other endpoints need no hand edits. The
 walkthrough, from LM Studio to the first delegated task:

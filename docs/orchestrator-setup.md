@@ -75,10 +75,10 @@ driving to the skill.
 
 ## Other orchestrators
 
-Codex CLI, Gemini CLI, Cursor and GitHub Copilot read the same kind of file
-Claude Code does — a `SKILL.md` in the [Agent Skills](https://agentskills.io)
-layout — and all four look in one shared directory. So it's one command, not
-four:
+Codex CLI, Gemini CLI, Cursor, GitHub Copilot and Grok Build read the same kind
+of file Claude Code does — a `SKILL.md` in the [Agent Skills](https://agentskills.io)
+layout — and all five look in one shared directory. So it's one command, not
+five:
 
     dirtywork init --agent codex --repo .
 
@@ -97,11 +97,16 @@ it:
 - **Cursor** and **Copilot** show it in the `/` menu and can pick it on their
   own. For Copilot that means the CLI or VS Code's agent mode; the cloud agent
   runs on GitHub's machines and can't reach your model server or Docker.
+- **Grok Build** read it as soon as I asked for dirtywork by name. It looks in
+  `.claude/skills` too; with a copy in both places, it used the shared one, so
+  keep that one up to date.
 
-Codex CLI is the one I've watched do it (one run, 2026-08-29): it picked the
-skill up from `.agents/skills`, wrote the brief, ran, checked the result on
-the host and recorded the verdict. The other three read the same file; I
-haven't run them.
+Codex CLI and Grok Build are the ones I've watched do it. Codex CLI (one run,
+2026-08-29) picked the skill up from `.agents/skills`, wrote the brief, ran,
+checked the result on the host and recorded the verdict. Grok Build (two small
+test projects, 2026-12-29) did the same, and it turned down a run whose tests
+passed but whose result was wrong, sent it back with feedback, and checked the
+second try. The other three read the same file; I haven't run them.
 
 The rule is the same everywhere: the skill never goes into `AGENTS.md` or
 `CLAUDE.md`, because dirtywork hands those to the *worker* on every run.
