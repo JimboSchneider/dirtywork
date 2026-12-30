@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from dirtywork import review, rundir, runs
+from dirtywork.__main__ import _build_parser
 from dirtywork.budget import DEFAULT_MAX_WORKTREE_FILES, DEFAULT_MAX_WORKTREE_MB
 from dirtywork.changes import UNCHANGED_PLAIN, UNCHANGED_REQUIRED
 from dirtywork.resume import stash_dir_for
@@ -102,6 +103,59 @@ def test_cmd_list_no_runs(tmp_path, monkeypatch, capsys):
     assert "no runs found" in capsys.readouterr().out
 
 
+def _list(capsys, repo, *flags):
+    """(stdout, stderr) of `runs list --repo`."""
+    assert runs.cmd_list(_build_parser().parse_args(["runs", "list", "--repo", str(repo), *flags])) == 0
+    return capsys.readouterr()
+
+
+def _listed(capsys, repo) -> list:
+    return [(row["slug"], row["repo"]) for row in json.loads(_list(capsys, repo, "--json").out)]
+
+
+def test_cmd_list_repo_shows_only_the_runs_of_that_repository(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    here, link, gone = (tmp_path / name for name in ("here", "link", "gone"))
+    here.mkdir()
+    link.symlink_to(here)       # as after a move that left a link behind
+    for slug, recorded in (("aaa-here", str(here)), ("bbb-gone", str(gone)), ("ccc-number", 0),
+                           ("ddd-none", None), ("fff-nul", "a\0b"), ("ggg-moved", str(link))):
+        _write_run(tmp_path / "runs", slug, {"status": "completed", "repo": recorded})
+    broken = _write_run(tmp_path / "runs", "eee-broken", {})
+    (broken / "run.json").write_text("{")
+
+    for path in (here, link, "here", f"{here}/../here/"):
+        assert _listed(capsys, path) == [("aaa-here", str(here)), ("ggg-moved", str(link))]
+    # A repository that was deleted still has its runs.
+    for path in (gone, "gone/", "~/gone"):
+        assert _listed(capsys, path) == [("bbb-gone", str(gone))]
+    table = _list(capsys, here)
+    assert "aaa-here" in table.out and "bbb-gone" not in table.out and table.err == ""
+
+
+def test_cmd_list_says_when_a_path_has_no_runs(tmp_path, monkeypatch, capsys):
+    """A wrong path must not look like a repository without runs, in the JSON neither."""
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
+    said = f"no runs found for {tmp_path}/a\\x1b[2Jb\n"
+    assert _list(capsys, tmp_path / "a\x1b[2Jb") == (said, "")
+    assert _list(capsys, tmp_path / "a\x1b[2Jb", "--json") == ("[]\n", said)
+
+
+def test_cmd_list_without_repo_shows_every_run_with_its_repository(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    no_docker(monkeypatch)
+    _write_run(tmp_path / "runs", "aaa", {"status": "completed", "repo": "/one"})
+    broken = _write_run(tmp_path / "runs", "bbb", {})
+    (broken / "run.json").write_text("{")
+    assert runs.cmd_list(argparse.Namespace(json=True)) == 0
+    assert [(r["slug"], r["repo"]) for r in json.loads(capsys.readouterr().out)] == [
+        ("aaa", "/one"), ("bbb", None)]
+
+
 def test_cmd_list_worktree_present_detection(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     no_docker(monkeypatch)
@@ -176,6 +230,7 @@ def test_cmd_show_prints_summary_run_json_and_timeline(tmp_path, monkeypatch, ca
         "status": "stalled", "slug": "slug1", "task": "fix the bug",
         "model": "qwen/qwen3-coder-next", "provider": "openai", "turns": 12,
         "resumed_from": "older-run", "resumed_by": None, "sandbox": "docker",
+        "reasoning_effort": "none",
     })
     (run_dir / "transcript.jsonl").write_text(
         json.dumps({"ts": "t1", "event": "run_start", "model": "qwen/qwen3-coder-next"}) + "\n"
@@ -190,6 +245,7 @@ def test_cmd_show_prints_summary_run_json_and_timeline(tmp_path, monkeypatch, ca
     assert "task: fix the bug" in out
     assert "model: qwen/qwen3-coder-next" in out
     assert "provider: openai" in out
+    assert "\nreasoning_effort: none\n" in out
     assert "turns: 12" in out
     assert "resumed_from: older-run" in out
     assert "resumed_by: -" in out
@@ -1103,6 +1159,7 @@ def _markdown_run(tmp_path, **over):
     data = {
         "status": "completed", "slug": "md1", "task": "fix the off-by-one",
         "model": "qwen/qwen3-coder-next", "provider": "openai", "turns": 2,
+        "reasoning_effort": "none",
         "sandbox": "docker", "base_commit": "abc1234", "branch": "dirtywork/md1",
         "worktree": "/repo/.worktrees/dw-md1", "resumed_from": None, "resumed_by": None,
         "diff_stat": " x.py | 2 +-\n 1 file changed", "export_status": "ok",
@@ -1144,6 +1201,7 @@ def test_cmd_show_markdown_renders_document(tmp_path, monkeypatch, capsys):
     assert "## Task\n" in out and "(full text below)" not in out
     assert "- **model:** qwen/qwen3-coder-next" in out
     assert "- **provider:** openai" in out
+    assert "- **reasoning_effort:** none" in out
     assert "- **base_commit:** abc1234" in out
     assert "- **branch:** dirtywork/md1" in out
     assert "- **prompt_tokens:** 1234" in out

@@ -3,6 +3,10 @@
 `dirtywork` is built to be driven by another agent (Claude Code) rather than
 read by a human — the primary consumer parses stdout, not the terminal.
 
+This is the reference. How a run, its review, a verdict, `resume` and
+`--branch-from @<slug>` follow each other is in the skill:
+`dirtywork init --stdout` prints it.
+
 **Flags:**
 
 ```
@@ -112,7 +116,11 @@ and an empty text is accepted and stores an empty note. A later verdict that
 brings no `--note` keeps the note. The dashboard applies the same length rule
 to its review notes.
 
-`dirtywork runs list --json` prints a JSON array with one object per run. Each has a `status` and
+`dirtywork runs list --json` prints a JSON array with one object per run. New after 0.15.1: each
+object names its `repo` (null when `run.json` cannot be read), and `--repo PATH` keeps only the
+runs of the repository at that path, without those whose `run.json` cannot be read. PATH is the
+folder that was given to `run --repo`: a subfolder or a linked worktree is listed under its own
+path. When no run belongs to PATH, stderr says so. Each has a `status` and
 an `activity_state` (new in 0.15): `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
 Both come from the reader the dashboard uses. A run whose `run.json` says
 `running` but whose host process is gone keeps `status: running` with
@@ -166,6 +174,10 @@ dirtywork resume <slug | run-dir>     # same flags as run, minus --repo/--branch
     [--feedback "<text>"]             # reviewer instructions; REQUIRED to resume a `completed` run
     [--feedback-file <path>]          # same, read from a UTF-8 file (max 64000 chars)
 ```
+
+A flag that `resume` does not take over from the earlier run, such as
+`--max-turns` or `--allow-network`, goes back to its default; section 4 of the
+skill lists which are taken over.
 
 `--tmp-size`/`--gitdir-size`/`--home-size` default to the earlier run's
 recorded values too (1.0). A run recorded before 1.0 has no `tmp_size`/

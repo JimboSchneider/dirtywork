@@ -1271,7 +1271,8 @@ def test_run_start_has_all_provenance_fields(tmp_path, monkeypatch):
     assert run_start["provider"] == "openai"
 
 
-def test_run_start_records_reasoning_effort(tmp_path, monkeypatch):
+@pytest.mark.parametrize("flag, recorded", [([], None), (["--reasoning-effort", "none"], "none")])
+def test_reasoning_effort_is_recorded(tmp_path, monkeypatch, flag, recorded):
     import subprocess
     import json
     import dirtywork.__main__ as m
@@ -1291,12 +1292,14 @@ def test_run_start_records_reasoning_effort(tmp_path, monkeypatch):
 
     patch_provider(monkeypatch, m, ImmediateDoneClient)
 
-    rc = m.main(["run", "--repo", str(repo), "--sandbox", "none", "--reasoning-effort", "none", "some task"])
+    rc = m.main(["run", "--repo", str(repo), "--sandbox", "none", *flag, "some task"])
     assert rc == 0
     transcript_files = list((tmp_path / "runs").rglob("transcript.jsonl"))
     events = [json.loads(l) for l in transcript_files[0].read_text().splitlines()]
     run_start = next(e for e in events if e["event"] == "run_start")
-    assert run_start["reasoning_effort"] == "none"
+    assert run_start["reasoning_effort"] == recorded
+    run_json = json.loads((transcript_files[0].parent / "run.json").read_text())
+    assert run_json["reasoning_effort"] == recorded
 
 
 def test_run_end_has_diff_stat_after_writing_tracked_file(tmp_path, monkeypatch):

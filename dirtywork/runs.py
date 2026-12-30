@@ -38,7 +38,7 @@ COLUMN_GAP = "  "
 LIST_COLUMNS = ("slug", "status", "activity_state", "started", "resumed", "branch", "worktree",
                 "container", "volume")
 SHOW_FIELDS = ("slug", "status", "sandbox", "task", "model", "provider",
-               "context_window", "turns",
+               "context_window", "reasoning_effort", "turns",
                "resumed_from", "resumed_by", "branch", "worktree", "started", "ended",
                "stuck_on", "files_changed", "verify", "trimmed_turns", "timeouts")
 TASK_PREVIEW_CHARS = 200
@@ -155,7 +155,20 @@ def _resumed_mark(data: dict) -> str:
     return ", ".join(marks) if marks else "-"
 
 
+def _same_repo(recorded, wanted: str) -> bool:
+    """Whether a run's `repo` is the folder `wanted`, also through a link or in other letter case."""
+    if not isinstance(recorded, str):
+        return False
+    try:
+        return os.path.samefile(recorded, wanted)
+    except (OSError, ValueError):
+        return recorded == wanted       # the folder is gone, its runs are not
+
+
 def cmd_list(args) -> int:
+    wanted = getattr(args, "repo", None)
+    if wanted is not None:
+        wanted = os.path.realpath(os.path.expanduser(wanted))
     containers, volumes = _docker_state()
     rows = []
     for run_dir in rundir.iter_run_dirs(rundir.RUNS_DIR):
@@ -165,9 +178,12 @@ def cmd_list(args) -> int:
             if not isinstance(data, dict):
                 raise ValueError("run.json is not a JSON object")
         except (OSError, ValueError) as e:
-            rows.append({"slug": slug, "status": "?", "activity_state": "unknown", "started": "?", "resumed": "?",
-                         "branch": "?", "worktree": "?", "container": "?", "volume": "?",
-                         "error": f"unreadable run.json: {e}"})
+            if wanted is None:      # whose run this was cannot be read either
+                rows.append({"slug": slug, "status": "?", "activity_state": "unknown", "started": "?",
+                             "resumed": "?", "repo": None, "branch": "?", "worktree": "?",
+                             "container": "?", "volume": "?", "error": f"unreadable run.json: {e}"})
+            continue
+        if wanted is not None and not _same_repo(data.get("repo"), wanted):
             continue
         present = _worktree_present(data.get("repo", ""), data.get("worktree", ""))
         container_name = data.get("container")
@@ -181,16 +197,20 @@ def cmd_list(args) -> int:
             "resumed": _resumed_mark(data),
             "resumed_from": data.get("resumed_from"),
             "resumed_by": data.get("resumed_by"),
+            "repo": data.get("repo"),
             "branch": data.get("branch", "?"),
             "worktree": "?" if present is None else ("yes" if present else "no"),
             "container": containers.get(container_name, "-") if container_name else "-",
             "volume": ("present" if volume_name in volumes else "absent") if volume_name else "-",
         })
+    none_found = "no runs found" + (f" for {_safe_line(wanted)}" if wanted else "")
     if getattr(args, "json", False):
+        if wanted and not rows:
+            _tell(none_found)
         print(json.dumps(rows, indent=2))
         return 0
     if not rows:
-        print("no runs found")
+        print(none_found)
         return 0
     print(format_table(LIST_COLUMNS, [{c: _safe_line(str(r.get(c, ""))) for c in LIST_COLUMNS} for r in rows]))
     return 0
@@ -334,9 +354,9 @@ def _timeline_line(event: dict) -> str:
     return f"{ts}  {name}"
 
 
-MD_HEADER_FIELDS = ("status", "task", "model", "provider", "context_window", "sandbox",
-                    "turns", "base_commit", "branch", "worktree", "resumed_from",
-                    "resumed_by")
+MD_HEADER_FIELDS = ("status", "task", "model", "provider", "context_window",
+                    "reasoning_effort", "sandbox", "turns", "base_commit", "branch",
+                    "worktree", "resumed_from", "resumed_by")
 MD_VERDICT_FIELDS = ("verdict", "note")
 # `trimmed_turns` and `timeouts` (0.9) are ints that are meaningful at 0, and
 # _md_result's loop prints anything not None/"" -- so they render "0" rather

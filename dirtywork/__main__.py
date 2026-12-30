@@ -545,6 +545,7 @@ def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
         "context_window": ctx.context_window,
         "context_window_source": ctx.context_window_source,
         "max_tokens": getattr(args, "max_tokens", DEFAULT_MAX_TOKENS),
+        "reasoning_effort": args.reasoning_effort,
         "branch_from_run": ctx.branch_from_run,
         "feedback": ctx.feedback,
         "resumed_from": ctx.resumed_from,
@@ -1198,6 +1199,8 @@ def _add_runs_parsers(sub) -> None:
 
     list_p = runs_sub.add_parser("list", help="list every run under ~/.dirtywork/runs")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
+    list_p.add_argument("--repo", default=None, metavar="PATH",
+                        help="only the runs of the repository at PATH")
 
     show_p = runs_sub.add_parser("show", help="show one run's summary, run.json and timeline")
     show_p.add_argument("slug")
