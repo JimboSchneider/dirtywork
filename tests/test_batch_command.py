@@ -5,15 +5,11 @@ import json
 import os
 import stat
 
-import pytest
-
 from dirtywork import batch as batch_module
 from dirtywork import batch_plan, launch
 
 from .batch_helpers import SHELL, WAIT, batch                     # noqa: F401  (a fixture)
 from .shared_helpers import git
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 
 
 def test_the_report_in_the_order_of_the_briefs(batch):

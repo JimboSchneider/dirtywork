@@ -1,7 +1,6 @@
 """A signal at the two moments where a batch could leave something behind (issue #110)."""
 from __future__ import annotations
 
-import os
 import signal
 
 import pytest
@@ -11,8 +10,7 @@ from dirtywork import batch, batch_plan, cancel, rundir
 
 from .shared_helpers import ctrl_c                                # noqa: F401  (a fixture)
 
-pytestmark = [pytest.mark.skipif(os.name == "nt", reason="POSIX signals"),
-              pytest.mark.usefixtures("ctrl_c")]
+pytestmark = pytest.mark.usefixtures("ctrl_c")
 
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name)

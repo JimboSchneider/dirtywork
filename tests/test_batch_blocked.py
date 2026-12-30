@@ -12,8 +12,7 @@ import pytest
 from .batch_helpers import WAIT, batch      # noqa: F401  (a fixture)
 from .shared_helpers import ctrl_c                                # noqa: F401  (a fixture)
 
-pytestmark = [pytest.mark.skipif(os.name == "nt", reason="POSIX signals and pipes"),
-              pytest.mark.usefixtures("ctrl_c")]
+pytestmark = pytest.mark.usefixtures("ctrl_c")
 
 
 @pytest.fixture

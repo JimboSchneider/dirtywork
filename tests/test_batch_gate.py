@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import signal
 import stat
 
@@ -12,14 +11,11 @@ from dirtywork import cancel, rundir
 
 from .shared_helpers import ctrl_c                                # noqa: F401  (a fixture)
 
-posix = pytest.mark.skipif(os.name == "nt", reason="POSIX signals and modes")
-
 
 def test_without_a_gate_nothing_asks_for_a_stop():
     assert not cancel.stop_requested()
 
 
-@posix
 def test_a_held_sigterm_asks_for_a_stop():
     with cancel.signals_cancel_run():
         assert not cancel.stop_requested()
@@ -27,7 +23,6 @@ def test_a_held_sigterm_asks_for_a_stop():
         assert cancel.stop_requested()
 
 
-@posix
 @pytest.mark.usefixtures("ctrl_c")
 def test_a_held_ctrl_c_asks_for_a_stop():
     with cancel.signals_cancel_run():
@@ -37,7 +32,6 @@ def test_a_held_ctrl_c_asks_for_a_stop():
         assert cancel.stop_requested()
 
 
-@posix
 @pytest.mark.usefixtures("ctrl_c")
 def test_a_second_ctrl_c_that_is_held_raises_on_leaving():
     with cancel.signals_cancel_run():
@@ -60,7 +54,6 @@ def home(tmp_path, monkeypatch):
     return tmp_path / "home"
 
 
-@posix
 def test_a_batch_folder_is_private_and_used_once(home):
     assert not rundir.batch_name_taken("links")
     folder = rundir.create_batch_dir("links")
@@ -85,7 +78,6 @@ def test_a_name_that_a_run_record_has_is_taken(home):
     assert not rundir.batch_name_taken("other")
 
 
-@posix
 def test_a_link_that_leads_nowhere_takes_its_name(home):
     (home / "batches").mkdir()
     (home / "batches" / "links").symlink_to(home / "nowhere")
