@@ -7,7 +7,7 @@ directly on Windows alive.
 ## Why
 
 People on Windows are told to use WSL2, where dirtywork runs on the Linux path that CI tests. Directly
-on Windows the program still had about 240 lines of its own code, some of it in files that keep the
+on Windows the program still had about 340 lines of its own code, some of it in files that keep the
 worker away from the host. Nobody here can try that code on a real Windows machine, and every new test
 had to be kept working there, for a way of running that the docs advise against.
 
