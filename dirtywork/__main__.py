@@ -1389,6 +1389,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
     run_p = sub.add_parser("run", help="run one task in an isolated worktree")
     _add_run_command(run_p)
+    batch_p = sub.add_parser("batch", help="run several briefs at once and report on them together")
+    _add_batch_command(batch_p)
     resume_p = sub.add_parser("resume", help="continue an earlier run on its worktree")
     resume_p.add_argument("run", help="run slug (under ~/.dirtywork/runs) or a run directory path")
     resume_p.add_argument("--feedback", default=None, metavar="TEXT",
@@ -1539,10 +1541,16 @@ def main(argv: list | None = None) -> int:
         from . import bench as bench_mod
         return bench_mod.dispatch(args)
     # A run survives SIGHUP (issue #211), so on a terminal that is gone every
-    # stderr write raises: for the whole of run and resume the stream is tolerant.
+    # stderr write raises: for the whole of run, resume and batch the stream is tolerant.
     with contextlib.redirect_stderr(_TolerantStream(sys.stderr)):
         try:
             with cancel.signals_cancel_run():
+                if args.cmd == "batch":
+                    try:
+                        from . import batch
+                        return batch.dispatch(args)
+                    except KeyboardInterrupt as e:   # a signal that ended the checks or set up
+                        return getattr(e, "exit_code", 130)
                 return _with_result_file(args)
         except cancel.RunCancelled as e:
             # Last resort: the signal landed in one of the few-instruction windows

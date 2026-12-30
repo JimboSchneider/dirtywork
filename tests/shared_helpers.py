@@ -1,6 +1,7 @@
 """Small helpers that several test files need (no test_ prefix: imported, never collected)."""
 from __future__ import annotations
 
+import json
 import signal
 import subprocess
 import time
@@ -26,6 +27,16 @@ def wait_until(ready, details=lambda: ""):
         if time.monotonic() > deadline:
             raise AssertionError("timed out: " + details())
         time.sleep(0.05)
+
+
+def send_json(handler, data) -> None:
+    """A stand-in model server's reply."""
+    body = json.dumps(data).encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
 
 
 @pytest.fixture
