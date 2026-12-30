@@ -1,0 +1,31 @@
+name: Website
+
+# GitHub Pages builds docs/ after a push to main, so a broken page cannot stop
+# a pull request. This run fails right after the merge instead.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: read
+
+# A newer push brings a newer build, and the older one may never finish.
+concurrency:
+  group: website
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    name: every page of the sitemap loads
+    if: github.repository == 'JimboSchneider/dirtywork'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Wait for the Pages build of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/site_check.py build "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+      - name: Request every page
+        run: python3 tools/site_check.py pages

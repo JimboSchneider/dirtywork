@@ -51,7 +51,8 @@ pipx run --spec 'dirtywork==<latest>' dirtywork run "<task>" \
 ### Approvals
 
 Never merge a PR or cut a release without an explicit per-action go-ahead.
-Change the version on the website only after PyPI has the release, so that the
-page never names a version that people cannot install yet.
-After any `docs/` merge, verify the Pages build succeeded and the sitemap
-URLs return 200 before calling a post live (Pages is not a PR check).
+Change the version on the website only after PyPI has the release: CI fails
+otherwise (`tools/site_check.py version`).
+After any `docs/` merge, wait for the `Website` workflow on `main` to pass
+before calling a post live: it checks the Pages build and every sitemap URL
+(Pages is not a PR check).

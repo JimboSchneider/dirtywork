@@ -151,11 +151,27 @@ jobs:
       - run: |
           smoke/bin/dirtywork --version > version.txt && grep -q '^dirtywork ' version.txt
 
+  website:
+    # The website must not name a version that people cannot install yet.
+    # This asks PyPI, so it is a job of its own and not part of the unit suite.
+    name: website (PyPI has the version it names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: python3 tools/site_check.py version
+
   gate:
     # Single stable name for branch protection to require, regardless of
     # how the matrix above evolves. This is also the release gate: it now
     # requires docker-live, not just the FakeDocker-only unit suite.
-    needs: [test, docker-live, wheel-smoke]
+    needs: [test, docker-live, wheel-smoke, website]
+    # Without this line a failed job above skips the gate, and GitHub can take
+    # a skipped check for a passed one.
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: echo "all matrix legs green"
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

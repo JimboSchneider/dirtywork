@@ -8,7 +8,6 @@ tools/junit_summary.py.
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 from pathlib import Path
@@ -16,30 +15,22 @@ from pathlib import Path
 import pytest
 
 from .markers import TOOL_CALLS
-
-TOOLS = Path(__file__).resolve().parent.parent / "tools"
-
-
-def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from .tool_scripts import load_tool
 
 
 @pytest.fixture()
 def harvest():
-    return _load("soak_harvest")
+    return load_tool("soak_harvest")
 
 
 @pytest.fixture()
 def driver():
-    return _load("soak_driver")
+    return load_tool("soak_driver")
 
 
 @pytest.fixture()
 def common():
-    return _load("soak_common")
+    return load_tool("soak_common")
 
 
 # --------------------------------------------------------------------------
@@ -954,16 +945,14 @@ def test_load_jsonl_and_read_transcript_delegate_to_the_package(common):
     assert "runs.read_transcript_events" in inspect.getsource(common.read_transcript)
 
 
-def test_detect_features_f10_feedback_resume():
-    from soak_harvest import detect_features
-    assert "F10" in detect_features({"feedback": "reviewer: continue"}, [])
-    assert "F10" not in detect_features({"feedback": None}, [])
+def test_detect_features_f10_feedback_resume(harvest):
+    assert "F10" in harvest.detect_features({"feedback": "reviewer: continue"}, [])
+    assert "F10" not in harvest.detect_features({"feedback": None}, [])
 
 
-def test_f5_path_from_truncated_call_result_text_when_args_are_capped():
+def test_f5_path_from_truncated_call_result_text_when_args_are_capped(harvest):
     """runner.truncated_call_result names the recovered path in its ERROR text;
     tool_result.args is capped at 500 chars and may have lost the key."""
-    from soak_harvest import _event_path, detect_features
     from dirtywork.runner import truncated_call_result
     raw = '{"text": "' + "q" * 600 + '", "path": "bonus/lost.txt"}'
     trunc = dict(cap=1024, cap_chars=4096, received=3000, cut_chars=3000, cut_lines=55,
@@ -971,20 +960,19 @@ def test_f5_path_from_truncated_call_result_text_when_args_are_capped():
     err = truncated_call_result("write_file", raw, trunc)
     assert "'bonus/lost.txt'" in err
     ev = {"event": "tool_result", "tool": "write_file", "args": raw[:500], "result": err}
-    assert _event_path(ev) == "bonus/lost.txt"
+    assert harvest._event_path(ev) == "bonus/lost.txt"
     events = [
         {"event": "assistant", "finish_reason": "length", "tool_calls": [{"name": "write_file", "arguments": raw[:500]}]},
         ev,
         {"event": "assistant", "finish_reason": "tool_calls", "tool_calls": [{"name": "append_file", "arguments": raw[:500]}]},
         {"event": "tool_result", "tool": "append_file", "args": raw[:500], "result": "Appended to bonus/lost.txt: +5 -0"},
     ]
-    assert "F5" in detect_features({}, events)
+    assert "F5" in harvest.detect_features({}, events)
 
 
-def test_f5_ignores_a_write_file_that_comes_after_the_append():
+def test_f5_ignores_a_write_file_that_comes_after_the_append(harvest):
     """A later write_file must not retroactively vouch for an earlier append
     (PR #62 review round 2): the write is not the file the append extended."""
-    from soak_harvest import detect_features
     def a(**kw): return {"event": "assistant", "tool_calls": [], **kw}
     def r(tool, result, path):
         return {"event": "tool_result", "tool": tool, "args": '{"path": "%s"}' % path, "result": result}
@@ -996,10 +984,10 @@ def test_f5_ignores_a_write_file_that_comes_after_the_append():
         a(finish_reason="tool_calls"),
     ]
     write_after = common + [r("write_file", "Wrote 12 bytes to out.csv (new file, 1 line)", "out.csv")]
-    assert "F5" not in detect_features({}, write_after)
+    assert "F5" not in harvest.detect_features({}, write_after)
     write_before = [a(finish_reason="tool_calls"),
                     r("write_file", "Wrote 12 bytes to out.csv (new file, 1 line)", "out.csv")] + common
-    assert "F5" in detect_features({}, write_before)
+    assert "F5" in harvest.detect_features({}, write_before)
 
 
 def test_f5_fires_on_the_new_generic_truncation_wording(harvest):
