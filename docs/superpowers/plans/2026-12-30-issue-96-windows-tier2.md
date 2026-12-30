@@ -79,7 +79,7 @@ Checked before the briefs were written:
 
 Found on the way. None of it is changed here:
 
-- With `core.autocrlf=true` in the user's git settings, a worktree of a host run looks changed from the start, and a snapshot of it commits CRLF. The wrong answer was reproduced on macOS; the commit is known from reading. Docker runs check nothing out on the host and are not affected.
+- When git turns line ends into CRLF on checkout, a snapshot commits CRLF for files that nobody touched. `core.autocrlf=true` does that in host runs, a `text eol=crlf` rule in `.gitattributes` in Docker runs too. Reproduced on macOS, issue #274.
 - Directly on Windows the size check of a host run follows links. A link that Windows cannot follow ends the run as `budget_exceeded` before its first turn. Known from reading and from twelve tracebacks. Host runs are refused there, so no user meets it.
 - When `run.json` disappears just before `runs clean` looks at its owner, the text says that somebody else owns it. Nothing is removed. Reproduced on macOS.
 
