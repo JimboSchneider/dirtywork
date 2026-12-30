@@ -21,7 +21,8 @@ Day-to-day usage once dirtywork is installed: running a task, reviewing and resu
   `reasoning_effort` on every request (`none`, `low`, `medium`, `high` are
   typical; the value is passed through unvalidated and omitted when unset).
   The openai and ollama providers send it, anthropic ignores it. It is recorded
-  on `run_start`, and `resume` does not inherit it, like `--temperature`.
+  on `run_start` and, after 0.15.1, in `run.json`, so `dirtywork runs show`
+  prints it. `resume` does not inherit it, like `--temperature`.
 
   > **The worker cannot install dependencies in docker mode** (`--network none`,
   > no host directories mounted); it can only run what the image ships — git,
@@ -493,7 +494,9 @@ Every run leaves a directory under `~/.dirtywork/runs/<slug>/` (`run.json`,
 work from that directory (plus best-effort docker/git lookups) independently
 of whether the run is still going:
 
-- `dirtywork runs list [--json]` — every run under `~/.dirtywork/runs`: slug,
+- `dirtywork runs list [--repo PATH] [--json]` — every run under
+  `~/.dirtywork/runs`, or with `--repo` (new after 0.15.1) only those of the
+  repository at that path, also when it was deleted since: slug,
   status, an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended` or
   `unknown`), when it started, its place in a resume chain, branch, whether the
   worktree still exists, and container/volume state. A run whose `run.json` says

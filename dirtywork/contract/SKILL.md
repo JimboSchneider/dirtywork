@@ -15,7 +15,9 @@ worker never merges anything; you do.
 
 **Reference:** `dirtywork contract` prints every flag, the stdout JSON schema,
 exit codes and transcript events for the installed version. Run it before your
-first `run` in a session. Do not guess flags.
+first `run` in a session. Do not guess flags. It is long (about 50 KB): if your
+terminal tool cuts long output, write it to a file outside the repo and search
+that for the flag or field you need.
 
 ## Before the first run
 
@@ -63,7 +65,7 @@ automatically: put worker-facing conventions there, not in every brief.
 - `--provider`/`--base-url`: omit both for LM Studio on `localhost:1234` (the
   default). Use `--provider ollama` for Ollama; for another OpenAI-compatible
   server, pass `--base-url <url>`. `resume` inherits `--provider`, but it does
-  not restore a custom `--base-url` — repeat that custom URL on every resume.
+  not restore a custom `--base-url` — section 4 says which flags to repeat.
 - `--verify` runs your gate in the sandbox after the worker finishes and feeds
   failures back for up to `--verify-rounds` further attempts.
 - Progress is on **stderr**: transcript path, worktree path, `error:` lines.
@@ -109,17 +111,34 @@ automatically: put worker-facing conventions there, not in every brief.
 - Judge the work, not the status: `completed` with a wrong change is a reject;
   `max_turns` with a correct change is salvageable.
 
-### 4. Resume with feedback, or re-brief
+### 4. Decide what happens next
 
-If the work is close: `dirtywork resume <slug> --feedback "<exactly what to
-change>"` — same worktree, same branch; the worker is told to inspect its
-earlier work and apply your feedback. A resume is a **new run** with its own
-slug and `run_dir`; its JSON's `resumed_from` names the run it continued while
-`branch` and `worktree` still carry the original slug. From here on use the
-newest slug for `runs verdict` and `runs clean` — cleaning an earlier slug in
-the chain leaves the worktree and branch in place. Two resumes without
-convergence means the brief was wrong: reject, rewrite the brief, run again
-from a clean base.
+| What you found | Do this |
+|---|---|
+| the work is not in the worktree (`export_failed`, or `resume` or `runs clean` says that there is no finished export) | `dirtywork runs export <slug>`, then review. Never clean with `--force` before that: the docker volume can hold the only copy of the work |
+| the run was cut short (`interrupted`, `model_error`, `sandbox_error`) | put right what `final_message` names (it is empty when nothing but a stop ended the run), then `dirtywork resume <slug>` |
+| the work is right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
+| it is right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
+| it is close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
+| it is wrong, or still not right after two resumes | usually the brief was wrong: record `reject`, clean up as in section 5, rewrite the brief, run again from a clean base |
+
+- A **verdict** closes the review of one run. It moves no code, and it does not
+  stop you from resuming that run or building on it.
+- A **resume** is a new run with its own slug and `run_dir`, in the same worktree
+  and on the same branch; the worker is told to inspect its earlier work and
+  apply your feedback. Its JSON's `resumed_from` names the run it continued,
+  while `branch` and `worktree` still carry the original slug. From here on use
+  the newest slug for everything: the next `resume`, `runs verdict` and `runs
+  clean`. The earlier run takes no verdict any more (exit 2), so if you want a
+  `reject` on record for the first try, record it before you resume.
+- A resume takes over the provider, model, image, `--verify` with its limits,
+  `--max-tokens`, `--allow-commit` and the three tmpfs sizes. Repeat every other
+  flag you passed, such as `--base-url`, `--reasoning-effort`, `--max-turns`,
+  `--timeout`, `--memory` and `--allow-network`.
+- **`--branch-from @<slug>`** makes a new worktree and a new branch that start
+  from that run's work. What is not committed there yet is first committed on
+  that run's own branch, as `wip: dirtywork run <slug>`. Do it before you clean
+  that run, because cleaning can remove its branch.
 
 ### 5. Verdict and cleanup
 
@@ -127,15 +146,14 @@ from a clean base.
   decision and stops a started review timer in the run's `run.json`.
   `--review-seconds <seconds>` overrides the timer with an explicit duration. A
   run that already has a verdict is refused.
-- Accept: commit or PR the `dirtywork/<slug>` branch as you would any
-  contributor's work.
-- Reject: record it, then discard the work but not the record —
+- After a `reject`, discard the work but not the record:
   `dirtywork runs clean <slug> --force --keep-transcript`. `--force` because a
   rejected worktree has uncommitted changes and `clean` refuses to delete
   those otherwise; `--keep-transcript` keeps `run.json` and the transcript and
   removes the container, volume, worktree and branch. Plain `runs clean <slug>`
   deletes the receipts too.
-- `dirtywork runs list` and `dirtywork runs show <slug>` inspect earlier runs.
+- `dirtywork runs list --repo <path>` lists the runs of one repo, `dirtywork runs
+  show <slug>` prints one run with its settings and its timeline.
 
 ## Rules of thumb
 

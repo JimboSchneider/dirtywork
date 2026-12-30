@@ -349,6 +349,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `provider` | start | `"openai"` \| `"anthropic"` \| `"ollama"` |
 | `context_window` | start | resolved tokens |
 | `max_tokens` | start | 0.10: `--max-tokens`, the per-reply output cap. `dirtywork resume` inherits it; a `run.json` written before 0.10 has no such key, and the resume falls back to the 8192 default |
+| `reasoning_effort` | start | after 0.15.1: `--reasoning-effort` as given, or null. `dirtywork resume` does not inherit it. A `run.json` written before has no such key; for runs of 0.14.1 to 0.15.1 `run_start.reasoning_effort` has the value |
 | `context_window_source` | start, end | 0.9: `flag` \| `env` \| `provider:<name>:server` \| `provider:<name>` \| `default` — which precedence step produced `context_window`. Written at start and repeated at end (including on the two failure paths) so the plain `dirtywork runs show`, which reads only `run.json`, never shows `-` |
 | `resumed_from` | start | slug of the run this one continues, or null |
 | `resumed_by` | — | written onto the **prior** run's `run.json` when a resume starts |
