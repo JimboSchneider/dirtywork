@@ -10,6 +10,7 @@ import pytest
 from dirtywork import runs
 from dirtywork.resume import find_stashes, finish_by_hand_note, occupied_ways_on, stash_dir_for
 from dirtywork.sandbox import RunArtifacts, docker_args
+from tests.platform_helpers import storable
 from tests.test_clean_keeps_unexported_volume import _args, _setup
 from tests.test_export_finishes_interrupted_resume import _exporting, _prior
 from tests.test_export_lock_and_index import _env
@@ -318,7 +319,7 @@ def test_the_volume_is_looked_into_with_the_runs_own_image(tmp_path, repo, monke
 @pytest.mark.parametrize("name,like", [("dw-[a]", "dw-a"), ("dw-a?", "dw-ab"), ("dw-a*", "dw-abc"),
                                        ("a[31m]*?", "a3xx")])
 def test_stashes_are_found_beside_a_worktree_with_such_a_name(tmp_path, name, like):
-    worktree = tmp_path / name
+    worktree = tmp_path / storable(name)
     stash = stash_dir_for(worktree, "s1")
     stash.mkdir()
     stash_dir_for(tmp_path / like, "s1").mkdir()  # another worktree's, which the pattern would take
