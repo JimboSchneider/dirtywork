@@ -1,0 +1,4 @@
+# Plain line ends in every checkout, also on Windows: some tests compare files byte by byte.
+* text=auto eol=lf
+# The one file that is stored with Windows line ends.
+docs/superpowers/bench/2026-08-17-sp3-frontier-vs-local.csv -text
