@@ -71,6 +71,7 @@ from .workspace import (
 
 DEFAULT_MODEL = "qwen/qwen3-coder-next"
 DOCKER_WORKDIR = "/work"
+USE_WSL2 = "Use dirtywork inside WSL2."
 # Spec §2.1: a brief past this fraction of the window earns one stderr line.
 # 20% is where SP3's 1,084-line brief started thrashing the prompt cache on a
 # 65k window: every turn re-sent a task that large, the per-turn trim
@@ -262,6 +263,33 @@ def _refusal_with_hint(message: str, hint: str) -> PreflightFailure:
     return PreflightFailure(f"{safe_line(message.strip())}\n{hint}")
 
 
+def _host_rules_read(repo: Path) -> bool:
+    """Whether a host run can work here: its safety rules read no Windows path (issue #96). This
+    asks the firewall, not the operating system, so the advice cannot disagree with the refusal."""
+    try:
+        policy_context_for("none", repo)
+    except ValueError:
+        return False
+    return True
+
+
+def _or_host_run(hint: str, repo: Path, way: str = "pass --sandbox none") -> str:
+    """`hint` and the way around Docker: a host run, or WSL2 where host runs are refused."""
+    if _host_rules_read(repo):
+        return f"{hint}, or {way} to run unsandboxed on the host."
+    return f"{hint}. {USE_WSL2}"
+
+
+def _check_system(args, repo: Path) -> None:
+    """Directly on Windows: refuse a host run, and say one line before a Docker run."""
+    if _host_rules_read(repo):
+        return
+    if args.sandbox != "docker":
+        raise PreflightFailure("dirtywork does not run without Docker directly on Windows: its safety "
+                               f"rules do not read Windows paths. {USE_WSL2}")
+    tell(f"note: dirtywork does not support running directly on Windows. {USE_WSL2}")
+
+
 def _preflight_llm(args):
     """Resolve --base-url against the chosen provider's default (recorded on
     args so run_start/run.json report the endpoint actually used), then prove
@@ -312,7 +340,7 @@ def _resolve_context_window(args, provider=None) -> tuple:
     return window, source
 
 
-def _resolve_allow_commit(args) -> None:
+def _resolve_allow_commit(args, repo: Path) -> None:
     """Normalize `--allow-commit` to a real bool on args and refuse the
     combination that cannot work. The docker export builds a tree with
     `git add -A` and streams `git archive` through a validator that refuses
@@ -320,9 +348,10 @@ def _resolve_allow_commit(args) -> None:
     reach the host, so honouring the flag there would change the prompt and
     then silently discard the history it produced."""
     if args.allow_commit and args.sandbox == "docker":
-        raise PreflightFailure(
-            "--allow-commit requires --sandbox none (host mode): docker export "
-            "carries files, not commits")
+        why = "docker export carries files, not commits"
+        if not _host_rules_read(repo):
+            raise PreflightFailure(f"--allow-commit needs a run without Docker: {why}. {USE_WSL2}")
+        raise PreflightFailure(f"--allow-commit requires --sandbox none (host mode): {why}")
     args.allow_commit = bool(args.allow_commit)
 
 
@@ -491,16 +520,14 @@ def _docker_preflight_or_fail(repo: Path, image: str):
         return _docker_preflight(repo, image)
     except DockerError as e:
         if getattr(e, "preflight_step", "daemon") == "daemon":
-            raise _refusal_with_hint(
-                str(e), "Docker is the default sandbox since 0.4. Start Docker Desktop / dockerd, "
-                        "or pass --sandbox none to run unsandboxed on the host.")
-        raise _refusal_with_hint(
-            str(e), "Build or pull the worker image (see docker/README.md) or pass --image <ref> to "
-                    "use a different one, or --sandbox none to run unsandboxed on the host.")
+            raise _refusal_with_hint(str(e), _or_host_run(
+                "Docker is the default sandbox since 0.4. Start Docker Desktop / dockerd", repo))
+        raise _refusal_with_hint(str(e), _or_host_run(
+            "Build or pull the worker image (see docker/README.md) or pass --image <ref> to "
+            "use a different one", repo, "--sandbox none"))
     except WorkspaceError as e:
-        raise _refusal_with_hint(
-            str(e), "Check that the repository's git object store is valid, or pass "
-                    "--sandbox none to run unsandboxed on the host.")
+        raise _refusal_with_hint(str(e), _or_host_run(
+            "Check that the repository's git object store is valid", repo))
 
 
 def _make_sandbox(args, ctx: RunContext, *, run_dir: Path, transcript):
@@ -1562,13 +1589,14 @@ def main(argv: list | None = None) -> int:
 
 
 def _preflight(args, repo: Path) -> tuple:
-    """The checks that create nothing, in order: repo, allow-commit, model server, model,
+    """The checks that create nothing, in order: system, repo, allow-commit, model server, model,
     context window. Returns (client, context_window, window_source)."""
+    _check_system(args, repo)
     try:
         preflight_repo(repo)
     except WorkspaceError as e:
         raise _refusal(str(e))      # on a resume the path comes from run.json
-    _resolve_allow_commit(args)
+    _resolve_allow_commit(args, repo)
     client = _preflight_llm(args)
     context_window, window_source = _resolve_context_window(args, client)
     return client, context_window, window_source
