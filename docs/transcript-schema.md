@@ -289,6 +289,7 @@ run-level fields that are known even when the agent loop never started).
 | `verify` | | ✓ | object \| null | 0.8: `{command, exit_code, output_tail, rounds, passed}` for the LAST `--verify` execution (`output_tail` capped at 4000 chars); `null` when `--verify` was not given |
 | `trimmed_turns` | | ✓ | integer | **always** — 0.9: the number of turns on which the runner had to replace at least one tool result with `[result trimmed — re-run the tool if needed]` to fit the char budget. A result already trimmed is never recounted, and the final failing trim (the one that ends the run `context_exhausted`) counts if it trimmed anything. `0` on a run that never trimmed, and on the two failure paths where the runner never returned |
 | `context_window_source` | | ✓ | string | **always** — 0.9: the same value as `run_start.context_window_source`, repeated at the end so a consumer that reads only the last line still knows where the window came from |
+| `batch` | | ✓ | string \| null | only on the CLI failure paths. `run.json` and the stdout JSON name the batch of every run |
 | `timeouts` | | ✓ | integer | **always** — 0.9: how many `bash` TOOL CALLS timed out during the run (per call, not per turn). `grep` timeouts and the `--verify` command are excluded. `0` on a run where nothing timed out, and on the two failure paths where the runner never returned |
 | `truncations` | | ✓ | integer | **always** — 1.0 (#65): how many TURNS produced a truncation message — a `truncated` nudge or a cut-off tool call's `ERROR: … cut off at the --max-tokens cap …` result (once per turn however many calls were cut). Never reset within a run; the sixth ends the run `model_error` with `aborted after 6 cut-off replies at --max-tokens N: …`. `0` when none, and on the two failure paths |
 | `firewall_denials` | | ✓ | integer | **always** — issue #138: how many `DENY` outcomes the Firewall applied, including request-stage rejections and internal errors. `0` on a run with none, and on the two failure paths where the runner never returned (unless a `runner` instance is available, in which case the CLI's failure path overwrites the zero seed from it) |
@@ -324,7 +325,7 @@ run-level fields that are known even when the agent loop never started).
 `watchdog_violation_kind`, `stuck_on`, `files_changed`,
 `files_changed_truncated`, `last_tool_result`, `last_assistant_text`, `verify`,
 `trimmed_turns`, `timeouts`, `context_window_source`, `truncations`, `changed` (1.0, #65/#66;
-`changed_reason` rides along when present), `firewall_denials`, `firewall_internal_errors`,
+`changed_reason` rides along when present), `firewall_denials`, `firewall_internal_errors`, `batch`,
 and `export_status` on the exception-recovery path.
 Per this project's compatibility rule the stdout JSON may only gain fields,
 never lose or rename `status`, `worktree`, `branch`, `transcript`, `turns`,
@@ -352,6 +353,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `reasoning_effort` | start | after 0.15.1: `--reasoning-effort` as given, or null. `dirtywork resume` does not inherit it. A `run.json` written before has no such key; for runs of 0.14.1 to 0.15.1 `run_start.reasoning_effort` has the value |
 | `context_window_source` | start, end | 0.9: `flag` \| `env` \| `provider:<name>:server` \| `provider:<name>` \| `default` — which precedence step produced `context_window`. Written at start and repeated at end (including on the two failure paths) so the plain `dirtywork runs show`, which reads only `run.json`, never shows `-` |
 | `resumed_from` | start | slug of the run this one continues, or null |
+| `batch` | start, end | the name given with `run --batch`, or null; `dirtywork resume` takes it over |
 | `resumed_by` | — | written onto the **prior** run's `run.json` when a resume starts |
 | `branch_from_run` | start | 0.8: the slug `--branch-from @<slug>` named, or null. The resolved branch itself is `run_start.branch_from` |
 | `feedback` | start | 0.8: `resume --feedback`/`--feedback-file` text, or null |

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from .osfs import open_nofollow
 DIRTYWORK_HOME = Path.home() / ".dirtywork"
 RUNS_DIR = DIRTYWORK_HOME / "runs"
 BENCH_HOME = DIRTYWORK_HOME / "bench"
+BATCHES_DIR = DIRTYWORK_HOME / "batches"
 
 
 class RunDirError(Exception):
@@ -61,15 +63,19 @@ def ensure_bench_dir(bench_home: Path = BENCH_HOME) -> Path:
     return bench_home
 
 
-def create_run_dir(runs_dir: Path, slug: str) -> Path:
-    run_dir = Path(runs_dir) / slug
+def _create_new_dir(path: Path, taken: str) -> Path:
+    """A private folder that was not there before; `taken` says why an existing one is refused."""
     try:
-        os.mkdir(run_dir, mode=0o700)
+        os.mkdir(path, mode=0o700)
     except FileExistsError:
-        raise RunDirError(f"{run_dir} already exists — slug collision")
+        raise RunDirError(f"{path} already exists{taken}")
     except OSError as e:
-        raise RunDirError(f"cannot create {run_dir}: {e}")
-    return run_dir
+        raise RunDirError(f"cannot create {path}: {e}")
+    return path
+
+
+def create_run_dir(runs_dir: Path, slug: str) -> Path:
+    return _create_new_dir(Path(runs_dir) / slug, " — slug collision")
 
 
 # Spec §4.1. A slug arrives from the command line (`runs show <slug>`,
@@ -111,6 +117,43 @@ def run_dir_for(slug: str, runs_dir: Path) -> Path:
     return run_dir
 
 
+BATCH_NAME_RULE = "lower-case letters, digits and hyphens, starting with a letter or digit, at most 64 characters"
+_BATCH_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def valid_batch_name(name) -> bool:
+    return isinstance(name, str) and _BATCH_NAME_RE.fullmatch(name) is not None
+
+
+def recorded_batch(data: dict) -> str | None:
+    """The batch a run record names. A record can be edited by hand, so only a valid name counts."""
+    name = data.get("batch")
+    return name if valid_batch_name(name) else None
+
+
+def run_json_or_none(run_dir: Path) -> dict | None:
+    """run.json as a dict; None when it cannot be read or is not one."""
+    try:
+        data = read_run_json(run_dir)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def batch_name_taken(name: str) -> bool:
+    """Whether a batch folder or a run record already has this name."""
+    if os.path.lexists(BATCHES_DIR / name):
+        return True
+    return any(recorded_batch(run_json_or_none(run_dir) or {}) == name
+               for run_dir in iter_run_dirs(RUNS_DIR))
+
+
+def create_batch_dir(name: str) -> Path:
+    """A new folder for one batch, private like the run folders; an existing one is refused."""
+    ensure_runs_dir(BATCHES_DIR)
+    return _create_new_dir(BATCHES_DIR / name, ": a batch name is used once")
+
+
 class RunJsonConflict(OSError):
     """The run changed after the caller read it."""
 
@@ -124,8 +167,15 @@ class ExportInProgress(OSError):
     """A `runs export` or `runs clean` of this run holds the export lock."""
 
 
+# What an attempt to lock raises when another holds the lock (Windows says EACCES or EDEADLK).
+_LOCK_HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
+
+
 @contextmanager
-def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
+def file_lock(lock: Path, wait: float, busy_exc, busy_msg: str, *, on_wait=None):
+    """An exclusive OS lock on the file `lock`, made if need be. Waits up to `wait` seconds for
+    another holder and calls `on_wait` before each new attempt, then raises `busy_exc`. A file
+    that cannot be locked at all raises OSError at once."""
     # Keep the inode in place: unlinking a lock lets a second writer lock a
     # different inode. OS locks are released even if the process is killed.
     fd = open_nofollow(lock, os.O_RDWR | os.O_CREAT, 0o600, cloexec=True)
@@ -152,9 +202,13 @@ def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
             try:
                 acquire()
                 break
-            except OSError:
+            except OSError as e:
+                if e.errno not in _LOCK_HELD:
+                    raise
                 if time.monotonic() >= deadline:
                     raise busy_exc(f"{busy_msg}: {lock}")
+                if on_wait is not None:
+                    on_wait()
                 time.sleep(0.01)
         try:
             yield
@@ -165,7 +219,7 @@ def _file_lock(lock: Path, wait: float, busy_exc, busy_msg: str):
 
 
 def _run_json_lock(run_dir: Path):
-    return _file_lock(run_dir / ".run.json.lock", 5, OSError, "run metadata is busy")
+    return file_lock(run_dir / ".run.json.lock", 5, OSError, "run metadata is busy")
 
 
 def export_lock(run_dir: Path):
@@ -173,7 +227,7 @@ def export_lock(run_dir: Path):
     that `runs end`, which only asks whether it is held, does not make another command refuse.
     A different file from the run.json lock, which update_run_json takes while
     this one is held."""
-    return _file_lock(run_dir / ".export.lock", 0.2, ExportInProgress, "export is in progress")
+    return file_lock(run_dir / ".export.lock", 0.2, ExportInProgress, "export is in progress")
 
 
 def export_busy_text(slug: str) -> str:

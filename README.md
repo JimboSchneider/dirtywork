@@ -22,8 +22,9 @@ and reviews, the free local model grinds. Humans watch with `tail -f`.
 File edits go through path confinement into an isolated git worktree, and nothing
 the worker produces merges without your review. But the worker can run `bash`, and
 a shell is a shell — read [Security & trust](#security--trust) before pointing this
-at a model or repo you don't trust. Parallelism comes from launching multiple
-processes — LM Studio serves 4 concurrent requests per model.
+at a model or repo you don't trust. Parallelism comes from separate processes:
+start several runs yourself, or let [`dirtywork batch`](#several-briefs-at-once)
+do it. LM Studio serves 4 concurrent requests per model.
 
 Developed and benchmarked on macOS/Apple Silicon; CI-tested on Linux and
 macOS (Windows unsupported — see below).
@@ -281,6 +282,32 @@ folders and metric definitions, see the [dashboard operating guide](https://gith
   branch by hand, without a full resume.
 - `--verify "<cmd>"` — make your gate the harness's gate; a failing command
   comes back to the worker as a fix round before the run ends.
+
+### Several briefs at once
+
+`dirtywork batch` (new after 0.15.1) starts many small, independent jobs in one
+repository, keeps four of them working at a time, and gives you one report:
+
+    dirtywork batch briefs.json --repo ~/repos/site --name footer-links --verify "node --test"
+
+`briefs.json` is a list. A brief can bring its own check, model or limits:
+
+```json
+[
+  {"task": "In about.html add the privacy link to the footer ..."},
+  {"task_file": "briefs/sitemap.md", "verify": "node scripts/check-sitemap.js"}
+]
+```
+
+- **Nothing starts when a brief is wrong.** Each wrong brief is listed by its
+  number, with its first problem.
+- **Each brief is an ordinary run** in its own worktree. You review, resume and
+  judge it like any other. `dirtywork runs list --batch footer-links` shows them
+  together.
+- **Ctrl-C stops the whole batch** and still gives you the report.
+
+How to write the briefs and how many to run at once:
+[Running several briefs at once](https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md#running-several-briefs-at-once).
 
 ### When a run is stopped partway
 

@@ -43,8 +43,12 @@ dirtywork run --repo <path> "<task>"
     [--keep-volume]                   # docker mode only; skip volume cleanup
     [--max-patch-mb 10]               # docker mode only; diff.patch cap
     [--allow-commit]                  # host mode only; worker commits its own work
+    [--batch NAME]                    # mark the run as part of a batch; see "dirtywork batch" below
+    [--task-file PATH]                # read the task from a UTF-8 file in place of "<task>" (max 64000 chars)
     [--run-info-file PATH]            # write the run's identity as JSON to PATH; see below
     [--result-file PATH]              # write the exit code and stdout as JSON to PATH; see below
+dirtywork batch FILE [FILE ...] --repo <path> [--name NAME] [--jobs 4] [the flags of run]
+                                            # several briefs at once, one report; see "dirtywork batch" below
 dirtywork contract                          # print this document (the installed version's) to stdout; exit 0
 dirtywork init [--agent claude|codex|gemini|cursor|copilot|grok] [--repo <path>] [--no-user] [--force] [--stdout]
                                             # install the orchestrator skill — see "init" below
@@ -86,6 +90,108 @@ has ended: the container and the volume are removed after the end is recorded,
 and that can take minutes when Docker does not answer. Wait for the process to
 end or for this file, not for `run.json`.
 
+`--batch NAME` and `--task-file PATH` (on `run`, new after 0.15.1). `--batch` records
+a batch name with the run, for `runs list --batch`; `resume` takes it over. A name has
+lower-case letters, digits and hyphens, starts with a letter or digit, and is at most 64
+characters long. `--task-file` reads the task from a file; give either the file or
+`<task>`. A file that cannot be read, is empty or is over the limit exits 2.
+
+**`dirtywork batch`** (new after 0.15.1) starts one `dirtywork run` for each brief, keeps
+`--jobs` of them working (default 4), and prints one report. All briefs work in one
+repository. It takes every flag of `run` except `--batch`, `--task-file`,
+`--run-info-file` and `--result-file`, and passes them to each run. `--model` may be
+given more than once: the briefs without a model of their own take turns.
+
+FILE is either one `.json` file or one or more text files with one brief each. The JSON
+file holds a list with at least one object:
+
+- Exactly one of `task` (the text) and `task_file` (a path that starts at the folder of
+  the JSON file). A `task_file` must be a regular file in that folder or below it, links
+  followed, and not hidden: no part of its path there starts with a dot.
+- Optional keys, each with the value of the `run` flag of that name, as text or a
+  number: `model`, `reasoning_effort`, `temperature`, `context_window`, `max_tokens`,
+  `branch_from`, `max_turns`, `timeout`, `stall_turns`, `stuck_repeats`, `verify`,
+  `verify_rounds`, `verify_timeout`. Any other key is refused, and so is a key that is
+  given twice. With `--sandbox none`, `verify` is refused as well.
+
+Everything is checked before anything starts, with the checks of `run`. When something is
+wrong, the command exits 2 with an empty stdout, and no run, worktree, branch or folder
+is created. stderr names the first problem of each wrong brief, in one `error:` line for
+the briefs that share it (`error: brief 3: …`, `error: briefs 2, 5: …`); a problem of the
+whole batch, such as a taken name, has no number. Docker and the image are checked last,
+and a missing worker image may have been pulled.
+Without `--branch-from`, or with a branch or tag, the commit is looked up once, and each
+run gets that commit, so all start at the same one. With `@<slug>` each run takes the
+branch as it is when the run starts, and records `branch_from_run` as usual.
+
+`--name` follows the rule for `--batch`. A name that a batch folder or a run record already
+has is refused. Without `--name` it is made from the date, the time and a random part.
+The folder `~/.dirtywork/batches/<name>/` holds `report.json` and, for each brief, a folder with
+its number. That one holds `task.md` and, as far as the run got, `stderr.txt`,
+`run-info.json` and `result.json`.
+
+stderr gets one line when a brief starts and one when it ends. At the end stdout is one
+JSON object, the same as `report.json`:
+
+```json
+{
+  "schema_version": 1,
+  "batch": "footer-links",
+  "repo": "/path/to/repo",
+  "batch_dir": "/home/you/.dirtywork/batches/footer-links",
+  "counts": {"completed": 9, "verify_failed": 1},
+  "runs": [
+    {
+      "brief": 1,
+      "task": "In about.html add the privacy link to the footer ...",
+      "model": "qwen/qwen3.6-35b-a3b",
+      "status": "completed",
+      "exit_code": 0,
+      "slug": "<slug>",
+      "branch": "dirtywork/<slug>",
+      "worktree": "/path/to/repo/.worktrees/dw-<slug>",
+      "base_commit": "abc123...",
+      "files_changed": ["about.html"],
+      "verify_passed": true,
+      "turns": 4,
+      "message": "Added the link before the closing body tag.",
+      "error": null,
+      "result_file": "/home/you/.dirtywork/batches/footer-links/1/result.json"
+    }
+  ]
+}
+```
+
+- `runs` has one entry for each brief, in the order of the briefs. What is not known is
+  `null`.
+- `status` is the status of the run, or one of two values that exist only here:
+  `not_started` (the batch was stopped first) and `failed_to_start` (the brief never became
+  a run; `error` says why).
+- `task` is the first line of the brief, at most 100 characters. `message` is what the
+  worker said last, and `error` is dirtywork's own reason why the run did not end well,
+  each at most 500 characters. `error` is `null` when the status says it all: for
+  `max_turns`, `timeout`, `verify_failed` and most `interrupted` runs. So go by `status`,
+  not by `error`.
+- `verify_passed` is `null` when the run had no check or did not get that far.
+- `result_file` has the form that `--result-file` writes. It is `null` when the run left
+  none, because it was killed for example. The status then comes from `run.json`, by the
+  rule of `runs end`: a run still recorded as `running` gets the end that its transcript
+  records, else `interrupted`.
+
+Exit codes of `batch`: `0` when every brief is `completed`, `1` when any is not, `2` when the
+batch was refused. After the first Ctrl-C, SIGTERM or SIGHUP while runs work, no new brief
+starts and each working run gets one SIGTERM; the report and its exit code follow as usual,
+so `1` unless every brief is `completed` all the same. Pressing Ctrl-C twice
+exits `130` at once without a report, and the runs end by themselves. A signal during the
+checks ends the command with `130` or `128 + N`, and nothing was started. After a SIGKILL of
+the command its working runs carry on to their normal end. It exits 2 on Windows.
+
+Read stdout and stderr of a batch while it works, or send them to files. When a pipe is
+full and nobody reads it, the command waits, and SIGTERM, SIGHUP and the first Ctrl-C are
+acted on only once somebody reads again. The second Ctrl-C ends it all the same. When the
+reader of stdout is gone, the exit status can be `120`. `report.json` is written before
+stdout, so it is whole when only stdout is stuck or gone.
+
 `dirtywork runs review-start <slug>` starts review timing for a non-running run
 without a verdict (exit 0). Repeating it preserves the original start. Invalid
 timers, running runs, existing verdicts and missing runs exit 2 without writes.
@@ -120,7 +226,9 @@ to its review notes.
 object names its `repo` (null when `run.json` cannot be read), and `--repo PATH` keeps only the
 runs of the repository at that path, without those whose `run.json` cannot be read. PATH is the
 folder that was given to `run --repo`: a subfolder or a linked worktree is listed under its own
-path. When no run belongs to PATH, stderr says so. Each has a `status` and
+path. When no run belongs to PATH, stderr says so. Each object also names its `batch` (or null),
+and `--batch NAME` keeps only the runs of that batch, again without those whose `run.json`
+cannot be read; it can be combined with `--repo`. Each has a `status` and
 an `activity_state` (new in 0.15): `running`, `inactive`, `unconfirmed`, `ended` or `unknown`.
 Both come from the reader the dashboard uses. A run whose `run.json` says
 `running` but whose host process is gone keeps `status: running` with
@@ -169,7 +277,7 @@ overwrite a different saved verdict. The API has no tool, merge, cleanup, delete
 or remote binding controls. See the operating guide's Dashboard section for metric denominators.
 
 ```
-dirtywork resume <slug | run-dir>     # same flags as run, minus --repo/--branch-from/--sandbox/<task>;
+dirtywork resume <slug | run-dir>     # same flags as run, minus --repo/--branch-from/--sandbox/--batch/--task-file/<task>;
     [--model <m>]                     # defaults to the earlier run's model; --image defaults to its image
     [--feedback "<text>"]             # reviewer instructions; REQUIRED to resume a `completed` run
     [--feedback-file <path>]          # same, read from a UTF-8 file (max 64000 chars)
@@ -521,7 +629,8 @@ printed to stdout (nothing else goes to stdout):
   "truncations": 0,
   "changed": true,
   "firewall_denials": 0,
-  "firewall_internal_errors": 0
+  "firewall_internal_errors": 0,
+  "batch": null
 }
 ```
 
@@ -568,6 +677,8 @@ signal, and `sandbox_error` for a sandbox that fails to start.
 `base_commit` and `provider` (`"openai"`, `"anthropic"`, or `"ollama"`) are present on
 every post-preflight payload. `resumed_from` is
 the slug of the run this one continued, or `null` if this was a fresh run.
+`batch` (new after 0.15.1) is the batch name of the run, or `null`; it is on every
+payload too.
 `finalize_error`, `watchdog_violation` and `watchdog_violation_kind` are
 added on the normal end-of-run path — i.e. whenever `runner.run()` returns a
 result, `completed` or not — normally `null`; see `run_end` below for what
@@ -645,7 +756,7 @@ SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
   started, then the run ends `interrupted` as above. A signal that arrives
   while the run is already writing its result does not change the result, and a
   second signal after the first changes nothing. Handlers are installed only
-  for signals the platform has, only for `run` and `resume` on the main thread,
+  for signals the platform has, only for `run`, `resume` and `batch` on the main thread,
   and a signal the process was started ignoring (as under `nohup`) stays
   ignored. A signal that arrives before the handlers are installed, early in
   process start, ends the process by the signal with no file; the length of that
@@ -655,7 +766,7 @@ SIGHUP, are new in 0.15; before, those signals ended the process with no JSON):
   loaded, `--repo` not a git repo, etc.); nothing is created, except the
   `--result-file` when one was asked for.
 
-If stderr cannot be written (a hung-up terminal), `run` and `resume` carry on:
+If stderr cannot be written (a hung-up terminal), `run`, `resume` and `batch` carry on:
 every stderr write goes to a stream that ignores a failed write. The run is
 still recorded and finished, the JSON goes to stdout, the result file holds the
 result and, in Docker mode, a hang-up in the runner loop still exports the

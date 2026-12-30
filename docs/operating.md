@@ -36,6 +36,9 @@ Day-to-day usage once dirtywork is installed: running a task, reviewing and resu
   > as an untracked path. If the gate needs a tool the image lacks, build a
   > derived image (see the recipe next to `--image` in [Machine
   > contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md#machine-contract)).
+- **A long task:** `--task-file PATH` (new after 0.15.1) reads it from a UTF-8 file, in
+  place of the text on the command line. The limit is 64,000 characters.
+- **Many small tasks:** see [Running several briefs at once](#running-several-briefs-at-once).
 - **Clean up a run:** `dirtywork runs clean <slug>` — see
   [Inspecting, cleaning up and re-exporting runs](#inspecting-cleaning-up-and-re-exporting-runs)
   for the safety rules and the rest of the `runs` subcommands.
@@ -487,6 +490,111 @@ commits, so a resumed docker worker sees the earlier work as uncommitted
 changes against the base commit — not as its old commit history. Host mode
 (`--sandbox none`) keeps the real commits.
 
+## Running several briefs at once
+
+`dirtywork batch` (new after 0.15.1) is for many small jobs that do not depend on
+each other, all in one repository. It starts an ordinary `dirtywork run` for each,
+keeps four working at a time, and ends with one report.
+
+    dirtywork batch briefs.json --repo ~/repos/site --name footer-links --verify "node --test"
+    dirtywork batch briefs/*.md --repo ~/repos/site --name footer-links
+
+It does not order the briefs or merge their results. A brief that needs the work of
+another belongs in a later batch, or in a run with `--branch-from @<slug>`.
+
+**The briefs.** Either text files with one brief each, or one `.json` file with a list:
+
+```json
+[
+  {"task": "In about.html add the privacy link to the footer ..."},
+  {"task_file": "briefs/sitemap.md", "verify": "node scripts/check-sitemap.js", "max_turns": 20}
+]
+```
+
+Each entry has either `task` or `task_file`. The path of a `task_file` starts at the
+folder of the JSON file. The other keys replace the batch's value for that one brief:
+`model`, `reasoning_effort`, `temperature`, `context_window`, `max_tokens`,
+`branch_from`, `max_turns`, `timeout`, `stall_turns`, `stuck_repeats`, `verify`,
+`verify_rounds` and `verify_timeout`. Everything else, such as the server address, the
+sandbox and the memory, is set on the command line for the whole batch, because a
+briefs file may come from someone else. [Security](security.md#a-briefs-file-from-someone-else)
+says what such a file can and cannot do.
+
+**Before anything starts**, every brief is checked the way `run` checks its own task: the
+flags, the repository, the start commit and the model, and then Docker and the image. If
+something is wrong, the command exits 2 and leaves nothing behind. It lists each wrong
+brief by its number, with the first problem of that brief:
+
+    error: brief 2: 'base_url' cannot be set by a brief
+    error: briefs 4, 7: task file 'briefs/empty.md' is empty
+
+**The start commit** is looked up once. All briefs start from it, also when someone
+commits while the batch works. Only with `--branch-from @<slug>` does each run take that
+run's branch as it is when the run starts.
+
+**Two models.** Give `--model` more than once, and the briefs without a model of their own
+take turns. If the models need different flags, put the model and its flags into the
+brief instead.
+
+### How many at once
+
+`--jobs` is 4 by default. Two things limit it:
+
+- **The model server.** Keep `--jobs` at or below the number of requests that the server
+  works on at the same time. `--timeout` counts the time a run waits for the model, so
+  too many jobs can end runs that did nothing wrong.
+- **Memory.** Each Docker run may use up to `--memory`, 4 GB by default, and dirtywork does
+  not add these up. `docker info --format '{{.MemTotal}}'` prints what Docker has, in
+  bytes.
+
+Measured on 2026-12-30 on one Mac, with `qwen/qwen3.6-35b-a3b` on Bionic: ten small edits
+took 40 seconds one at a time and 14 seconds four at a time. Four runs that each ran
+dirtywork's own test suite, with `--cpus 3 --memory 6g` and 12 cores for Docker, took 214
+seconds one after another and 57 seconds side by side.
+
+### While it works, and how to stop it
+
+stderr gets one line when a brief starts and one when it ends. To look into a run, use
+`dirtywork runs list --batch <name>` or the dashboard.
+
+- **Ctrl-C once, `kill`, or a closed terminal:** no new brief starts, and the working runs
+  are asked to stop. Their work so far is saved, and you still get the report.
+- **Ctrl-C twice:** the command ends at once, with exit 130 and no report. The runs still
+  end by themselves.
+- **`kill -9`:** the working runs carry on to their normal end, and the other briefs never
+  start.
+
+### The report
+
+stdout is one JSON object, and `report.json` in `~/.dirtywork/batches/<name>/` holds the
+same. It has one short entry for each brief, in the order you gave them, with the
+status, the branch, the changed files, whether the check passed, and the worker's last
+words. `result_file` names the file with the full result. The fields are in the
+[Machine contract](https://github.com/JimboSchneider/dirtywork/blob/main/dirtywork/contract/machine-contract.md#machine-contract).
+
+The exit code is 0 when every brief is `completed`, 1 when one is not, and 2 when the
+batch was refused.
+
+> **`completed` is not `correct`.** It means that the worker finished and the check
+> passed, if there was one. A worker can make up something that it could not find, and a
+> weak check lets that through
+> ([issue #258](https://github.com/JimboSchneider/dirtywork/issues/258)). Among ten good
+> results that is easy to miss, so give each brief a check that fails when the work is
+> wrong, and read each diff.
+
+### Reviewing a batch
+
+There is no verdict for a batch: each run gets its own, as in
+[Inspecting, cleaning up and re-exporting runs](#inspecting-cleaning-up-and-re-exporting-runs).
+A run that you resume stays in the batch. To add a run by hand, start it with
+`dirtywork run --batch <name>`. A batch name can be used for one batch only; without
+`--name`, dirtywork makes one from the date and the time.
+
+The folder of a batch stays until you delete it. It holds the briefs, the results and what
+the runs wrote to stderr, not the work.
+
+`dirtywork batch` does not run on Windows.
+
 ## Inspecting, cleaning up and re-exporting runs
 
 Every run leaves a directory under `~/.dirtywork/runs/<slug>/` (`run.json`,
@@ -494,9 +602,10 @@ Every run leaves a directory under `~/.dirtywork/runs/<slug>/` (`run.json`,
 work from that directory (plus best-effort docker/git lookups) independently
 of whether the run is still going:
 
-- `dirtywork runs list [--repo PATH] [--json]` — every run under
+- `dirtywork runs list [--repo PATH] [--batch NAME] [--json]` — every run under
   `~/.dirtywork/runs`, or with `--repo` (new after 0.15.1) only those of the
-  repository at that path, also when it was deleted since: slug,
+  repository at that path, also when it was deleted since, or with `--batch`
+  (new after 0.15.1) only those of that batch: slug,
   status, an `activity_state` (`running`, `inactive`, `unconfirmed`, `ended` or
   `unknown`), when it started, its place in a resume chain, branch, whether the
   worktree still exists, and container/volume state. A run whose `run.json` says

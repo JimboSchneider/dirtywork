@@ -14,6 +14,7 @@ import pytest
 
 from dirtywork.__main__ import DEFAULT_MODEL
 from tests.docker_live_helpers import _call, _make_live_repo as _make_repo, _resp
+from tests.shared_helpers import send_json
 
 
 class _ScriptedHandler(http.server.BaseHTTPRequestHandler):
@@ -25,12 +26,7 @@ class _ScriptedHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/v1/models"):
-            body = json.dumps({"data": [{"id": self.server.model}]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            send_json(self, {"data": [{"id": self.server.model}]})
         else:
             self.send_response(404)
             self.end_headers()
@@ -43,12 +39,7 @@ class _ScriptedHandler(http.server.BaseHTTPRequestHandler):
         else:
             resp = {"choices": [{"message": {"role": "assistant", "content": "done"}}],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-        body = json.dumps(resp).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        send_json(self, resp)
 
 
 def _start_fake_llm_server(model: str, responses: list):
