@@ -7,7 +7,6 @@ are sent with signal.raise_signal from a faked step."""
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -26,8 +25,6 @@ from .test_signals import (_DEAD, _DeadStderr, _assert_ended_interrupted, _asser
                            _branches, _ctrl_c, _ctrl_c_noting_worktrees, _docker_fakes,
                            _host_argv, _signal_once, _signal_then, _start_failure,
                            _stderr_gone)
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 
 # ---- the held window ends in an error: the error keeps its outcome --------

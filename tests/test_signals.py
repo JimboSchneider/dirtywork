@@ -6,7 +6,6 @@ from a faked step."""
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import sys
@@ -23,8 +22,6 @@ from .provider_doubles import text_body, tool_call_body
 from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
 from .test_main import (_ScriptedClient, _docker_mode_scaffold, _fake_docker_sandbox_class,
                         _first_run, _host_repo, _install_host_harness, _read_only_run_json)
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 BOTH = [("SIGTERM", 143), ("SIGHUP", 129)]
 

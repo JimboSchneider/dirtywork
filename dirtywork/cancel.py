@@ -1,6 +1,6 @@
 """Cancellation by signal for `dirtywork run`, `resume` and `batch` (issue #211).
 
-SIGTERM, and SIGHUP where the platform has it, become RunCancelled, a
+SIGTERM and SIGHUP become RunCancelled, a
 KeyboardInterrupt, so every path that already handles Ctrl-C (the runner loop,
 subprocess.run's child cleanup) handles a cancel the same way. A gate decides
 when the handler may raise:
@@ -226,8 +226,8 @@ def signals_cancel_run():
     previous = {}
     try:
         for name in SIGNAL_NAMES:
-            signum = getattr(signal, name, None)
-            if signum is None or signal.getsignal(signum) is signal.SIG_IGN:
+            signum = getattr(signal, name)
+            if signal.getsignal(signum) is signal.SIG_IGN:
                 continue
             previous[signum] = signal.signal(signum, gate.on_signal)
         if signal.getsignal(signal.SIGINT) is signal.default_int_handler:

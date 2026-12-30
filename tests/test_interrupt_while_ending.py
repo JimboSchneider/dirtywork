@@ -3,7 +3,6 @@ second one ends the command with 130, the record complete."""
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import signal
 import sys
@@ -22,8 +21,6 @@ from dirtywork.transcript import Transcript
 from .ending_doubles import OK, docker_run, is_container_rm, is_volume_rm, left_line, run_json
 from .test_cancel import ctrl_c, no_escape, sentinel  # noqa: F401  (fixtures)
 from .test_main import _host_repo, _install_host_harness
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 PACKAGE = str(Path(cancel.__file__).parent)
 

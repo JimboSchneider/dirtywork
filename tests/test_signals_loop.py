@@ -7,7 +7,6 @@ which sends SIGTERM from outside."""
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import threading
@@ -28,8 +27,6 @@ from .test_main import (_ScriptedClient, _docker_mode_scaffold, _host_repo,
 from .test_result_file import REPO_ROOT, _real_run_argv, _real_run_env
 from .test_signals import (_assert_handlers_restored, _assert_interrupted, _docker_fakes,
                            _host_argv, _signal_once, _signal_then, _start_failure, _stderr_gone)
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 
 def _client_that_signals(monkeypatch, m, name="SIGTERM"):
