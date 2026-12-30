@@ -53,6 +53,7 @@ from .provider_doubles import FingerprintSandbox
 from .provider_doubles import assert_strict_template_legal
 from .provider_doubles import TimeoutThenFailingVerifySandbox as _TimeoutThenFailingVerifySandbox
 from .markers import TOOL_CALL_OPEN, TOOL_CALL_CLOSE, TOOL_CALLS
+from .platform_helpers import WINDOWS, host_mode_only, known_windows_limit, read_events, write_lf
 from .firewall_cases import PATH_KINDS, READ_PATH_KINDS, WRITE_PATH_KINDS, file_args, handoff_args
 
 # Spec #138 §3: docker mode's empty-roots context, passed explicitly at
@@ -154,7 +155,7 @@ def git_parts(tmp_path: Path):
 
 
 def _events(tmp_path: Path):
-    return [json.loads(l) for l in (tmp_path / "t.jsonl").read_text().splitlines()]
+    return read_events(tmp_path / "t.jsonl")
 
 
 def test_two_turn_run(parts):
@@ -607,6 +608,7 @@ def test_length_truncated_but_parseable_call_still_dispatches(parts):
     assert "cut off at the token limit" not in results[0]
 
 
+@known_windows_limit
 def test_an_append_only_turn_counts_as_progress_and_does_not_stall(parts):
     # Spec §6: _MUTATING_TOOLS is what ProgressTracker reads, and append_file
     # is in it -- a run whose only work is appending must not be called stalled.
@@ -2055,9 +2057,10 @@ def test_recovered_name_nudge_orders_after_timeout(parts):
 
 def test_recovered_finish_that_completes_writes_no_nudge(git_parts):
     # A write_file turn (so guard accepts), then a polluted finish completes.
+    # A new file: a host run on Windows cannot replace one that it holds open (issue #96).
     wt, registry, sandbox, transcript, tmp = git_parts
     provider = FakeProvider([
-        _resp(tool_calls=[_call("w1", "write_file", {"path": "f.txt", "content": "new\n"})]),
+        _resp(tool_calls=[_call("w1", "write_file", {"path": "new.txt", "content": "new\n"})]),
         _resp(tool_calls=[_call("f1", "prose" + TOOL_CALLS + "finish", {"summary": "done"})]),
     ])
     r = Runner(provider, registry, sandbox, transcript, model="m")
@@ -2135,7 +2138,7 @@ def test_recovered_finish_on_a_verify_feedback_turn_gets_the_nudge(git_parts):
     # Build Runner with verify="echo boom; exit 3", verify_rounds=1
     wt, registry, sandbox, transcript, tmp = git_parts
     provider = FakeProvider([
-        _resp(tool_calls=[_call("w1", "write_file", {"path": "f.txt", "content": "new\n"})]),
+        _resp(tool_calls=[_call("w1", "write_file", {"path": "new.txt", "content": "new\n"})]),
         _resp(tool_calls=[_call("f1", "prose" + TOOL_CALLS + "finish", {"summary": "done"})]),
         _resp(content="ok now"),
     ])
@@ -4465,7 +4468,7 @@ def test_no_change_nudge_since_start(parts):
 
     assert result.status == "unchanged"
 
-    events = [json.loads(l) for l in (tmp / "t.jsonl").read_text().splitlines()]
+    events = _events(tmp)
     # Find the no_change nudge on turn 3
     no_change_nudges = [e for e in events if e["event"] == "nudge" and e["kind"] == "no_change"]
     assert len(no_change_nudges) == 1
@@ -4514,7 +4517,7 @@ def test_no_change_nudge_recent_after_a_change(parts):
     transcript2.close()
 
     assert result2.status == "completed"
-    events2 = [json.loads(l) for l in (tmp / "t2.jsonl").read_text().splitlines()]
+    events2 = read_events(tmp / "t2.jsonl")
     no_change_nudges2 = [e for e in events2 if e["event"] == "nudge" and e["kind"] == "no_change"]
     assert len(no_change_nudges2) == 1
     tool_results_with_followup2 = [e for e in events2 if e["event"] == "tool_result" and e.get("follow_up")]
@@ -4550,7 +4553,7 @@ def test_no_change_check_skips(parts):
     transcript_a.close()
 
     assert result_a.status == "max_turns"
-    events_a = [json.loads(l) for l in (tmp_a / "t.jsonl").read_text().splitlines()]
+    events_a = _events(tmp_a)
     # No nudge at turn 3 (measurement failed)
     no_change_nudges_a = [e for e in events_a if e["event"] == "nudge" and e["kind"] == "no_change"]
     # turn 6 measures "a" == the start baseline -> nudge with since-start text
@@ -4788,7 +4791,7 @@ def test_polluted_bash_name_is_recovered_and_dispatched(parts):
 
     assert result.status == "completed"
 
-    events = [json.loads(l) for l in (tmp / "t.jsonl").read_text().splitlines()]
+    events = _events(tmp)
     tool_results = [e for e in events if e["event"] == "tool_result"]
     # find the bash result (not finish)
     bash_tr = next(tr for tr in tool_results if tr["tool"] == "bash")
@@ -4856,7 +4859,7 @@ def test_recorded_names_are_capped_head_and_tail(parts):
 
     assert result.status == "completed"
 
-    events = [json.loads(l) for l in (tmp / "t.jsonl").read_text().splitlines()]
+    events = _events(tmp)
     assistants = [e for e in events if e["event"] == "assistant"]
     tool_results = [e for e in events if e["event"] == "tool_result"]
 
@@ -5275,7 +5278,11 @@ def test_gate_symlink_escape_refused_by_tool_after_allow(parts, kind):
     assert sorted(p.name for p in outside.iterdir()) == ["x"]
 
 
-@pytest.mark.parametrize("path", ["glink/pre-commit", "glink/../config"])
+@pytest.mark.parametrize("path", [
+    "glink/pre-commit",
+    # Windows drops `glink/..` before it follows the link: there this names <worktree>/config.
+    pytest.param("glink/../config", marks=host_mode_only),
+])
 @pytest.mark.parametrize("kind", WRITE_PATH_KINDS)
 def test_gate_symlink_into_git_write_refused_by_tool_after_allow(parts, kind, path):
     # `glink -> .git/hooks`: lexically innocent, so the gate allows; the tool's
@@ -5283,7 +5290,7 @@ def test_gate_symlink_into_git_write_refused_by_tool_after_allow(parts, kind, pa
     # spelling whose lexical collapse (`config`) differs from the physical one.
     wt, registry, sandbox, transcript, tmp = parts
     _make_git_dir(wt)
-    os.symlink(".git/hooks", wt / "glink")
+    os.symlink(os.path.join(".git", "hooks"), wt / "glink")   # Windows cannot follow a target with "/"
     config = (wt / ".git" / "config").read_bytes()
     hooks = sorted(os.listdir(wt / ".git" / "hooks"))
     entries = sorted(p.name for p in wt.iterdir())
@@ -5303,7 +5310,7 @@ def test_gate_final_symlink_refused_by_tool_after_allow(parts, kind):
     # open in the tool. An outside-target link is refused earlier by
     # containment (see the symlink escape test) and never reaches O_NOFOLLOW.
     wt, registry, sandbox, transcript, tmp = parts
-    (wt / "real.txt").write_text(_REAL_TEXT)
+    write_lf(wt / "real.txt", _REAL_TEXT)
     os.symlink("real.txt", wt / "link.txt")
     box = _AllMethodsSandbox(wt)
     call = _call("c1", kind, file_args(kind, "link.txt"))
@@ -5328,7 +5335,10 @@ def test_gate_final_directory_symlink_refused_by_tool_after_allow(parts, kind):
     call = _call("c1", kind, file_args(kind, "dlink"))
     result, events, provider = _gate_run(tmp, box, [[call]])
     text = _assert_tool_refused(box, events, kind)
-    if kind in _PLAIN_WRITERS:
+    if WINDOWS:   # a link to a folder is refused as a folder there
+        opened = wt.resolve() / ("dlink" if kind in _PLAIN_WRITERS else "sub")
+        assert text == _folder_refused_on_windows(kind, "dlink", opened)
+    elif kind in _PLAIN_WRITERS:
         assert text.startswith("ERROR: 'dlink' is a symlink; writing through a symlink")
     else:
         assert text.startswith("ERROR: cannot read 'dlink'")
@@ -5348,6 +5358,12 @@ def test_gate_readers_follow_in_worktree_final_symlink(parts, kind):
     result, events, provider = _gate_run(tmp, box, [[call]])
     text = _assert_tool_refused(box, events, kind)
     assert "xb" in text and not text.startswith("ERROR:")
+
+
+def _folder_refused_on_windows(kind, name, opened):
+    """The tools' whole text for a folder on Windows, where CreateFileW opens none."""
+    lead = {"write_file": "write", "append_file": "append to"}.get(kind, "read")
+    return f"ERROR: cannot {lead} '{name}': [Errno 13] CreateFileW: [WinError 5] Access is denied.: {str(opened)!r}"
 
 
 def _non_regular_expectation(kind, target):
@@ -5378,6 +5394,8 @@ def test_gate_non_regular_target_refused_by_tool_after_allow(parts, kind, target
     result, events, provider = _gate_run_guarded(tmp, box, [[call]])
     text = _assert_tool_refused(box, events, kind)
     prefix, suffix = _non_regular_expectation(kind, target)
+    if WINDOWS and target == "adir":
+        prefix = suffix = _folder_refused_on_windows(kind, "adir", wt.resolve() / "adir")
     assert text.startswith(prefix) and text.endswith(suffix)
     mode = os.lstat(wt / target).st_mode
     assert (stat.S_ISDIR(mode) if target == "adir" else stat.S_ISFIFO(mode))
