@@ -1,5 +1,11 @@
 # dirtywork — working rules for Claude
 
+## Checks
+
+`bash scripts/check.sh` runs the unit suite and the dashboard tests, the same as
+CI. It takes a few minutes and needs no model and no Docker. On Python 3.14 one
+test in `tests/test_result_file.py` fails; use `PYTHON=python3.12` there.
+
 ## Dogfood rule: dirtywork builds dirtywork
 
 Every code change to this repo (roadmap items, features, fixes) is implemented
@@ -40,17 +46,44 @@ pipx run --spec 'dirtywork==<latest>' dirtywork run "<task>" \
 
 1. Spec → plan (`docs/superpowers/specs/`, `docs/superpowers/plans/`),
    worker briefs written verbatim into the plan.
-2. Metrics sampler on for every run (`tools/soak_sampler.sh`); a per-run row
-   (status, turns, wall, tokens, tok/s, nudges, verdict) goes into the ledger
-   under `docs/superpowers/bench/`.
+2. Metrics sampler on for every run (`tools/soak_sampler.sh`), because its
+   numbers can't be collected afterwards; a per-run row (status, turns, wall,
+   tokens, tok/s, nudges, verdict) goes into the ledger under
+   `docs/superpowers/bench/`.
 3. Claude reviews the produced `dirtywork/<slug>` branch and runs the full
    suite on the host before opening the PR.
 4. Fall back to a Claude implementer only after the worker fails a
    resume-with-feedback — and say so explicitly in the PR.
 
+### In a cloud session (`CLAUDE_CODE_REMOTE=true`)
+
+The worker model runs on Jim's Mac, so a cloud session can't follow the dogfood
+rule. It does the planning half instead:
+
+- Write the spec, the plan, the worker briefs and the acceptance tests, all as
+  text under `docs/superpowers/`. Leave the code and `tests/` alone, because
+  dirtywork builds them from the briefs afterwards.
+- `gh pr` and `gh issue` don't work there (GraphQL is blocked). Use
+  `gh api repos/JimboSchneider/dirtywork/...`.
+- If a check is wrong or something can't be reached, say so in the PR and stop.
+  A workaround would hide the problem from the review.
+
+### Risky paths
+
+Name every change to these at the top of the PR description, so that it gets
+read first:
+
+- `dirtywork/firewall/`, `dirtywork/firewall_gate.py`, `dirtywork/sandbox/` and
+  `docker/` keep the worker away from the host. A gap there can pass every test.
+- `.github/workflows/`, `scripts/check.sh` and `.claude/` decide what passes and
+  what gets published.
+- `docs/` is the public website, specs and plans included.
+
 ### Approvals
 
-Never merge a PR or cut a release without an explicit per-action go-ahead.
+Never merge a PR or cut a release without an explicit per-action go-ahead: a
+version on PyPI can't be replaced, and a merge that touches `docs/` is live on
+dirtywork.run right away.
 Change the version on the website only after PyPI has the release: CI fails
 otherwise (`tools/site_check.py version`).
 After any `docs/` merge, wait for the `Website` workflow on `main` to pass
