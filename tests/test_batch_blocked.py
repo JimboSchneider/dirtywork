@@ -34,15 +34,20 @@ def _fill(write):
     os.set_blocking(write, True)
 
 
-def _interrupt_until_it_ends(batch, every=1.0) -> int:
-    """Ctrl-C every `every` seconds: one is counted, and the next must end the command."""
+def _interrupt_until_it_ends(batch, every=1.0, sent=0) -> int:
+    """Ctrl-C every `every` seconds: one is counted, and the next must end the command. `sent`
+    says how many it got before. Returns its exit code."""
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         batch.process.send_signal(signal.SIGINT)
+        sent += 1
         try:
-            return batch.process.wait(timeout=every)
+            code = batch.process.wait(timeout=every)
         except subprocess.TimeoutExpired:
-            pass
+            continue
+        # A third can meet Python on its way out, when the handlers of the command are gone. The
+        # process then ends by the signal itself, and a shell says 130 for that as well.
+        return 130 if code == -signal.SIGINT and sent > 2 else code
     pytest.fail("the batch did not end: " + batch.stderr())
 
 
@@ -77,7 +82,7 @@ def test_the_runs_are_told_before_a_reader_who_is_not_there(batch, pipe):     # 
     _fill(pipe)
     batch.process.send_signal(signal.SIGINT)
     _all_interrupted(batch)
-    assert _interrupt_until_it_ends(batch) == 130
+    assert _interrupt_until_it_ends(batch, sent=1) == 130
 
 
 @pytest.mark.parametrize("blocked", [False, True], ids=["read", "blocked"])
@@ -89,5 +94,5 @@ def test_two_quick_ctrl_c_leave_no_run_at_work(batch, pipe, blocked):     # noqa
     time.sleep(0.01)
     # Two that are close can arrive as one, so Ctrl-C goes on until the end; a further one
     # must not disturb the stopping.
-    assert _interrupt_until_it_ends(batch, 0.01) == 130, batch.stderr()
+    assert _interrupt_until_it_ends(batch, 0.01, sent=1) == 130, batch.stderr()
     _all_interrupted(batch)
