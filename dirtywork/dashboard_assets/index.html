@@ -53,6 +53,7 @@
             <button id="filter-review" type="button" aria-pressed="false">Needs review <span id="filter-count-review">0</span></button>
             <button id="filter-all" type="button" aria-pressed="true">All <span id="filter-count-all">0</span></button>
           </div>
+          <div id="batch-control" hidden><label class="run-search-label" for="batch">Batch</label><select id="batch" class="run-search"></select></div>
           <label class="run-search-label" for="run-search">Find runs</label><input id="run-search" class="run-search" type="search" placeholder="Task, slug, model, repository…">
           <div class="run-jump-control"><label class="run-search-label" for="run-jump">Select a run</label><select id="run-jump"><option value="">Loading runs…</option></select></div>
           <div id="run-list" class="run-list"></div><p id="no-matches" class="secondary" hidden>No matching runs.</p><button id="more-runs" class="secondary-button" hidden type="button">Show more runs</button>
@@ -67,6 +68,7 @@
             <div class="run-location-row"><dt>Repository</dt><dd id="run-repository">Not recorded</dd></div>
             <div class="run-location-row"><dt>Worktree</dt><dd id="run-worktree">Not recorded</dd></div>
             <div class="run-location-row"><dt>Branch</dt><dd id="run-branch">Not recorded</dd></div>
+            <div class="run-location-row" id="run-batch-row" hidden><dt>Batch</dt><dd id="run-batch"></dd></div>
           </dl>
           <div class="stages" id="stages" aria-label="Recorded run stages"><div><span id="stage-start"></span>Started</div><div><span id="stage-work"></span>Activity</div><div><span id="stage-verify"></span>Verify</div><div><span id="stage-review"></span>Review</div></div>
           <div class="evidence-strip">

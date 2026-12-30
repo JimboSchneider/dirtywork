@@ -74,9 +74,18 @@ The run list is grouped by day, in your computer's time zone. It lists every run
 of today and yesterday, and at least eight; **Show more runs** adds twenty. Each
 run shows when it started, its worker time, its review label and how it ended.
 Search finds a run by task, slug, model, repository, worktree, branch, task type,
-date or any of those status words. The Active, Needs review and All filters and
+date, batch or any of those status words. The Active, Needs review and All filters and
 search narrow only the run list within the repository scope; they do not change
 Outcomes or token totals.
+
+**Batch** (new after 0.15.1) appears above the search when the chosen repository has runs
+of a [batch](#running-several-briefs-at-once). Choose one, and the list, its three counts, the
+search and **Next run to review** stay inside it. When nothing in the batch waits any
+more, the button goes on to the next run outside it and says so. The line at the top,
+Outcomes and the token totals still cover the whole repository. Newest batches come
+first, and with all repositories shown each one names its repository. Opening a run from
+outside the batch, by a notification for example, or choosing another repository sets it
+back to **All runs**. The details of a run name its batch.
 
 A finished worker is not an accepted result, so the two are said apart:
 
@@ -586,6 +595,8 @@ batch was refused.
 
 There is no verdict for a batch: each run gets its own, as in
 [Inspecting, cleaning up and re-exporting runs](#inspecting-cleaning-up-and-re-exporting-runs).
+In the [dashboard](#dashboard), choose the batch above the search and go through its runs with
+**Next run to review**.
 A run that you resume stays in the batch. To add a run by hand, start it with
 `dirtywork run --batch <name>`. A batch name can be used for one batch only; without
 `--name`, dirtywork makes one from the date and the time.

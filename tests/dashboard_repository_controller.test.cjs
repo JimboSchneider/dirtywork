@@ -137,13 +137,17 @@ function harness(overrides = {}) {
     remember: (key, value) => remembered.push([key, value]),
     renderWoprRun: run => woprRuns.push(run),
     renderList: () => lists.push(state.snapshot.runs),
+    renderBatches: () => {}, chooseBatch: () => {},
     renderOutcomes: () => outcomes.push({summary: state.snapshot.summary,
       models: state.snapshot.models, offloading: state.snapshot.offloading}),
     loadDetail: async () => { detailLoads.push({slug: state.selected, revision: state.detailRevision}); },
   };
-  context.set = (id, value) => { context.$(id).textContent = value; };
   context.document = {createElement: tag => new Element(tag), activeElement: null};
   vm.createContext(context);
+  // The page's own writers, `keepChoice` among them.
+  const writers = source.indexOf('  function set(id, value)');
+  vm.runInContext(source.slice(writers, source.indexOf('  const explanations =', writers)), context);
+  context.set = (id, value) => { context.$(id).textContent = value; };
   vm.runInContext(source.slice(start, end) +
     '\nthis.apply = applyRepositoryScope; this.render = renderRepositoryScope;', context);
   return {state, nodes, remembered, detailLoads, lists, outcomes, woprRuns,

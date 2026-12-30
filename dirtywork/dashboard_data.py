@@ -529,7 +529,8 @@ class RunStore:
         review_started = timestamp(metadata.get("review_started_at"))
         reviewing = bool(review_started and review_started <= now and verdict is None and not metadata.get("resumed_by"))
         run = {k: text(metadata.get(k)) for k in
-               ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note")}
+               ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note",
+                "batch")}
         # Metadata and transcript reads already bound the complete brief to 1 MiB.
         # Preview limits must not discard classification or distinct-task evidence.
         task = metadata.get("task") if isinstance(metadata.get("task"), str) else ""
@@ -584,7 +585,7 @@ class RunStore:
                 runs.append({**{k: v for k, v in run.items() if k in (
                     "slug", "status", "activity_state", "model", "repo", "worktree", "branch", "started", "ended",
                     "duration_s", "verdict", "review_seconds", "review_in_progress", "review_eligible", "needs_review",
-                    "resumed_by", "usage", "task_type")}, "task": run["task"]})
+                    "resumed_by", "usage", "task_type", "batch")}, "task": run["task"]})
             runs.sort(key=lambda r: (r["started"] or "", r["slug"]), reverse=True)
             present = {r["slug"] for r in runs}
             self._transcripts = {k: v for k, v in self._transcripts.items() if k in present}
