@@ -67,10 +67,10 @@ digest under a shipped pin. To publish a Dockerfile fix inside a minor, run
 the workflow by hand (`workflow_dispatch`, input: the release tag) and then
 re-pin `PINNED_DIGEST` in a follow-up.
 
-**0.14.0, 0.15.0 and 0.15.1 keep the verified `:0.13` default image and its existing
+**0.14.0 to 0.16.0 keep the verified `:0.13` default image and its existing
 digest pin.** The Dockerfile is unchanged, so upgrading the CLI does not require
 changing the worker image. The release workflow also publishes `:0.14`,
-`:0.14.0`, `:0.15` and `:0.15.0`; those tags do not change the CLI’s pinned
+`:0.14.0`, `:0.15`, `:0.15.0`, `:0.16` and `:0.16.0`; those tags do not change the CLI’s pinned
 default.
 
 **Do not dispatch the current Dockerfile onto a `0.10.x` tag.** It is now
