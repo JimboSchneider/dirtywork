@@ -4,7 +4,7 @@
 > [the new design](../specs/2026-12-30-windows-dropped-design.md). What this file describes was built and then
 > taken back; it stays as the record.
 
-Design: `docs/superpowers/specs/2026-12-30-issue-96-windows-tier2-design.md`. Plan and all 15 briefs, word for word: `docs/superpowers/plans/2026-12-30-issue-96-windows-tier2.md`.
+Design: `docs/superpowers/specs/2026-12-30-issue-96-windows-tier2-design.md`. Plan and all 16 briefs, word for word: `docs/superpowers/plans/2026-12-30-issue-96-windows-tier2.md`.
 
 `dirtywork==0.16.0` through `pipx run --spec`, `qwen/qwen3.6-35b-a3b` on Bionic, `--reasoning-effort none --max-tokens 16384`, Docker sandbox, gate: the full Python suite and the dashboard tests, at most 100 turns and 1,800 seconds. The wall seconds include the gate. Times are US Central (CST).
 
@@ -61,3 +61,14 @@ The 14 results were merged into `issue-96-windows-tier2` at once. They change di
 | --- | --- | ---: | ---: | ---: |
 | before | 52804673503 | 4,598 | 705 | 243 |
 | `599c049`, brief G | 52815048732 | 5,095 | 225 | 243 |
+| `cc705a0`, after the batch | 52824048122 | 5,277 | 1 | 316 |
+
+## Brief "briefs": the last red test
+
+`tests/test_briefs.py` had one test about `batch` without the skip mark of its neighbour. One run with 6 CPUs and 16 GB, three edits.
+
+| Run | Brief bytes | Brief sha256 (first 16) | Status | Turns | Wall seconds | Prompt tokens | Completion tokens | Completion tokens / wall second | Nudges | Tool errors | Gate | Verdict | Commit |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| briefs | 3,836 | `3e7429807a307c63` | completed | 6 | 54.3 | 37,493 | 694 | 12.8 | 0 | 0 | 5,566 passed, 28 skipped, 46.64 s, round 1 | accept | `23d788f` |
+
+Free memory 0.17 to 1.44 GB, inactive 19.92 to 20.66 GB. Sampler: `2026-12-30-issue-96-briefs-sampler.csv`. This commit was never pushed on its own, so it has no Windows run. Minutes later direct Windows support was dropped and all of this was taken back.
