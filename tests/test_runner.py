@@ -5370,8 +5370,6 @@ def test_gate_non_regular_target_refused_by_tool_after_allow(parts, kind, target
     if target == "adir":
         (wt / "adir").mkdir()
     else:
-        if not hasattr(os, "mkfifo"):
-            pytest.skip("os.mkfifo is unavailable")
         os.mkfifo(wt / "fifo")
     box = _AllMethodsSandbox(wt)
     call = _call("c1", kind, file_args(kind, target))

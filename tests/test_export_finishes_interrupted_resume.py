@@ -357,7 +357,7 @@ def test_later_run_in_worktree_names_the_last_one_that_came_in_later(tmp_path, r
     assert later_run_in_worktree(runs_dir, {**run, "started": 5}, "slug1") is None
 
 
-@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0 or sys.version_info >= (3, 14),
+@pytest.mark.skipif(os.geteuid() == 0 or sys.version_info >= (3, 14),
                     reason="needs a folder that cannot be entered; from 3.14 exists() hides that")
 def test_a_run_folder_that_cannot_be_entered_ends_in_one_line(tmp_path, repo, monkeypatch, capsys):
     wt, _, calls = _env(tmp_path, repo, monkeypatch)
@@ -477,7 +477,6 @@ def test_after_a_good_export_the_stash_is_to_be_compared_and_moved(tmp_path, rep
     assert str(raised.value) == _stash_text(wt, aside, "snapshotting")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="no time.tzset")
 def test_exported_at_is_utc_in_any_time_zone(tmp_path, repo, monkeypatch):
     _, run_dir, _ = _env(tmp_path, repo, monkeypatch)
     monkeypatch.setenv("TZ", "Etc/GMT+6")

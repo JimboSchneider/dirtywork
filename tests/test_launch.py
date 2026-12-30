@@ -22,8 +22,6 @@ from .shared_helpers import WAIT_FOR_GO, wait_until
 from .test_docker_lifecycle import _start_fake_llm_server
 from .test_main import _host_repo
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
-
 # The run stays at work until the test is over.
 BUSY = [tool_call_body("bash", {"command": WAIT_FOR_GO})]
 

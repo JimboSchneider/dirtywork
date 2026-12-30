@@ -323,7 +323,7 @@ def load_repo_context(repo: Path, base_commit: str) -> str | None:
 def read_tree_command(worktree: Path) -> str:
     """The command a user runs to do host_read_tree by hand, with the path quoted for their shell."""
     path = str(worktree)
-    quoted = subprocess.list2cmdline([path]) if os.name == "nt" else shlex.quote(path)
+    quoted = shlex.quote(path)
     return f"git -C {quoted} read-tree HEAD"
 
 

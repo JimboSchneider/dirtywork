@@ -2,7 +2,6 @@
 left (issue #110)."""
 from __future__ import annotations
 
-import os
 import signal
 import subprocess
 import sys
@@ -50,7 +49,6 @@ def _sleeper(interrupt_on_terminate: bool):
     return process
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 @pytest.mark.parametrize("moment", ["a run starts", "the runs are told"])
 def test_no_ctrl_c_leaves_a_started_run_untold(tmp_path, monkeypatch, ctrl_c, moment):     # noqa: F811
     processes = []

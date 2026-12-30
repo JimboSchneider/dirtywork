@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import os
+import fcntl
 import signal
 import threading
 
@@ -53,7 +53,6 @@ def test_the_lock_is_held_while_git_adds(tmp_path, monkeypatch):
     assert not free
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 def test_a_signal_ends_the_wait(tmp_path, monkeypatch):
     repo = _host_repo(tmp_path)
     monkeypatch.setattr(workspace, "LOCK_WAIT_SECONDS", 5)
@@ -71,7 +70,6 @@ def test_a_lock_that_cannot_be_made_is_done_without(tmp_path):
 
 
 def test_a_lock_that_cannot_be_locked_is_done_without(tmp_path, monkeypatch):
-    fcntl = pytest.importorskip("fcntl")
     repo = _host_repo(tmp_path)
 
     def no_locks_here(fd, operation):

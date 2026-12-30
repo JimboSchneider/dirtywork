@@ -48,8 +48,8 @@ def _is_escaping(dirpath: str, target: str, root: str) -> bool:
     return not (candidate == root_norm or candidate.startswith(root_norm + os.sep))
 
 
-def _measure_posix(worktree: Path, max_bytes: int, max_files: int,
-                   sweep_temps: bool = False) -> BudgetReport:
+def measure_worktree(worktree: Path, *, max_bytes: int, max_files: int,
+                     sweep_temps: bool = False) -> BudgetReport:
     """`sweep_temps` (spec §2.5) removes a leftover `.dw-tmp.<name>.<8 hex>`
     staging file as this walk passes it, rather than counting it. Folded in
     here so the sweep costs NO second traversal: HostSandbox already walks the
@@ -105,65 +105,3 @@ def _measure_posix(worktree: Path, max_bytes: int, max_files: int,
                              f"unreadable directory: {e.path}", swept)
 
     return BudgetReport(total_bytes, total_files, escaping, None, swept)
-
-
-def _measure_windows(worktree: Path, max_bytes: int, max_files: int,
-                     sweep_temps: bool = False) -> BudgetReport:
-    # `sweep_temps` is accepted and IGNORED here: Windows is unsupported (see
-    # README's platform table), the sweep is a POSIX dir_fd unlink, and a
-    # silently skipped sweep only means a leftover temp is reported as an
-    # ordinary file rather than removed. Stated, not hidden.
-    # Best-effort; not exercised by this (POSIX-developed) test suite. `\\?\`
-    # -prefixed paths avoid MAX_PATH limits; FILE_ATTRIBUTE_REPARSE_POINT
-    # entries (symlinks and junctions) are counted but not descended into,
-    # matching follow_symlinks=False on POSIX. Escaping-target detection is
-    # skipped — reading a Windows reparse point's target needs the reparse
-    # API, which this stdlib-only runtime does not attempt here; the export
-    # validator (SP2, POSIX today) is the enforced boundary either way.
-    import ctypes
-
-    FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-    resolved_root = str(worktree.resolve())
-    walk_root = resolved_root if resolved_root.startswith("\\\\?\\") else "\\\\?\\" + resolved_root
-    total_bytes = 0
-    total_files = 0
-    escaping: list = []
-
-    for dirpath, dirnames, filenames in os.walk(walk_root):
-        reparse_dirs = []
-        for name in dirnames:
-            full = os.path.join(dirpath, name)
-            attrs = ctypes.windll.kernel32.GetFileAttributesW(full)
-            if attrs != -1 and attrs & FILE_ATTRIBUTE_REPARSE_POINT:
-                reparse_dirs.append(name)
-        for name in reparse_dirs:
-            dirnames.remove(name)  # do not descend into reparse points
-        for name in dirnames + filenames + reparse_dirs:
-            full = os.path.join(dirpath, name)
-            try:
-                st = os.stat(full)
-            except OSError as e:
-                return BudgetReport(
-                    total_bytes, total_files, escaping,
-                    f"unreadable directory: {e.filename or e}",
-                )
-            total_files += 1
-            total_bytes += st.st_size
-            if total_bytes > max_bytes:
-                return BudgetReport(
-                    total_bytes, total_files, escaping,
-                    f"worktree exceeds {max_bytes // (1024 * 1024)} MB",
-                )
-            if total_files > max_files:
-                return BudgetReport(
-                    total_bytes, total_files, escaping,
-                    f"worktree exceeds {max_files} entries",
-                )
-    return BudgetReport(total_bytes, total_files, escaping, None)
-
-
-def measure_worktree(worktree: Path, *, max_bytes: int, max_files: int,
-                     sweep_temps: bool = False) -> BudgetReport:
-    if os.name == "nt":
-        return _measure_windows(worktree, max_bytes, max_files, sweep_temps)
-    return _measure_posix(worktree, max_bytes, max_files, sweep_temps)

@@ -18,8 +18,7 @@ def transcript_end(run_dir):
     transcript that cannot be read."""
     end = last = None
     try:
-        fd = open_nofollow(Path(run_dir) / "transcript.jsonl",
-                           os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = open_nofollow(Path(run_dir) / "transcript.jsonl", os.O_RDONLY | os.O_NONBLOCK)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
             raise OSError("transcript.jsonl is not a regular file")

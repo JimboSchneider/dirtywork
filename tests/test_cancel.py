@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import functools
-import os
 import signal
 import threading
 
@@ -11,8 +10,6 @@ import pytest
 from dirtywork import cancel
 
 from .shared_helpers import ctrl_c                                # noqa: F401  (a fixture)
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 
 @pytest.fixture
@@ -167,15 +164,6 @@ def test_another_thread_leaves_the_main_threads_gate_alone(sentinel):
         assert _use_a_gate_in_another_thread() == []
         with pytest.raises(cancel.RunCancelled):
             signal.raise_signal(signal.SIGTERM)         # the other thread's hold() did not close the gate
-
-
-@no_escape
-def test_gate_skips_a_signal_the_platform_lacks(sentinel, monkeypatch):
-    hup = signal.SIGHUP
-    monkeypatch.delattr(signal, "SIGHUP")
-    with cancel.signals_cancel_run():
-        assert signal.getsignal(signal.SIGTERM) is not sentinel
-        assert signal.getsignal(hup) is sentinel      # untouched
 
 
 @no_escape

@@ -32,17 +32,13 @@ The test reads no network. It writes only under pytest's tmp_path.
 import random
 import shutil
 import subprocess
-import sys
 
 import pytest
 
 from dirtywork.firewall.shell import analyze_command
 from dirtywork.guardrails import check_bash_command
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32" or shutil.which("bash") is None,
-    reason="needs bash",
-)
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 BASH = shutil.which("bash")
 rnd = random.Random()

@@ -303,18 +303,14 @@ def extract_validated(stream, dest: Path, *, max_files: int, max_bytes: int) -> 
                     os.chmod(str(target_path), mode)
                 elif member.issym():
                     os.makedirs(str(target_path.parent), exist_ok=True)
-                    if sys.platform == "win32":
-                        with open(target_path, "w", encoding="utf-8") as fh:
-                            fh.write(member.linkname)
-                    else:
-                        os.symlink(member.linkname, str(target_path))
-                        link_target = member.linkname
-                        normalized = posixpath.normpath(
-                            posixpath.join(posixpath.dirname(name), link_target)
-                        )
-                        if (posixpath.isabs(link_target) or normalized == ".."
-                                or normalized.startswith("../")):
-                            escaping_symlinks.append(name)
+                    os.symlink(member.linkname, str(target_path))
+                    link_target = member.linkname
+                    normalized = posixpath.normpath(
+                        posixpath.join(posixpath.dirname(name), link_target)
+                    )
+                    if (posixpath.isabs(link_target) or normalized == ".."
+                            or normalized.startswith("../")):
+                        escaping_symlinks.append(name)
             if tar.pax_headers:  # defense in depth: a trailing global header (tarfile itself normally refuses one)
                 raise ExportError(_PAX_GLOBAL_MSG)
 

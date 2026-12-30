@@ -7,7 +7,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import signal
 import sys
 from pathlib import Path
@@ -20,8 +19,6 @@ from dirtywork.sandbox import RunArtifacts
 from .test_cancel import no_escape, sentinel  # noqa: F401  (fixture re-exported)
 from .test_main import _docker_mode_scaffold, _host_repo, _install_host_harness
 from .test_signals import _DEAD, _DeadStderr, _docker_fakes, _host_argv
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
 
 
 def _main_with_stderr(m, monkeypatch, tmp_path, stderr, *extra):

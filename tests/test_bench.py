@@ -3,15 +3,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
 from pathlib import Path
-
-import pytest
 
 from dirtywork import bench
 from dirtywork import runner
@@ -426,7 +423,6 @@ def test_cmd_bench_writes_one_row_per_model_spec(tmp_path, monkeypatch, capsys):
     assert ("m2", "sh-fix-script", 0, "anthropic", None) in calls
 
 
-@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX permissions only")
 def test_cmd_bench_creates_bench_dir_and_results_file_with_safe_perms(tmp_path, monkeypatch, capsys):
     # D2: the default ~/.dirtywork/bench directory and results file must get
     # the same 0700/0600 treatment as ~/.dirtywork/runs and run.json.

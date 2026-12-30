@@ -1,8 +1,6 @@
 """A batch that starts from an earlier run's work, and its set up (issue #110)."""
 from __future__ import annotations
 
-import os
-
 import pytest
 
 import dirtywork.__main__ as m
@@ -10,8 +8,6 @@ from dirtywork import batch, batch_plan, rundir
 
 from .batch_helpers import SHELL, batch_on_stub
 from .test_main import _host_repo
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 
 
 def test_an_earlier_run_is_snapshotted_once(tmp_path):

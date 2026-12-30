@@ -2,15 +2,10 @@
 from __future__ import annotations
 
 import argparse
-import os
-
-import pytest
 
 import dirtywork.__main__ as m
 
 from .batch_helpers import LOOP, batch      # noqa: F401  (a fixture)
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
 
 
 def test_a_stuck_run_keeps_the_words_of_the_worker(batch):     # noqa: F811
