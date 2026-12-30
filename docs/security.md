@@ -10,31 +10,14 @@ dirtywork's containment model — what Docker mode locks down, what it doesn't, 
 > objects). Do not run it on a clone whose history holds secrets you would
 > not show the worker.
 
-> **Windows: designed for Docker Desktop on Windows; not supported until a
-> Windows integration suite passes.** Since 0.9 the unit suite also runs on
-> `windows-latest` in CI as an **advisory (allowed-to-fail) job**: it is a
-> separate job that the release gate does not require, and it publishes a
-> per-file pass/fail/error/skip table (`tools/junit_summary.py`) plus the raw
-> JUnit XML as an artifact, and (since #96) the list of collected test files the
-> run never reached, so a session that dies early cannot read as "measured".
-> That measures the gap. #96 tier 1 closes the three crashes that stopped the
-> unit suite on Windows, each with a Windows branch next to an unchanged POSIX
-> one: `osfs.open_nofollow` replaces `O_NOFOLLOW` (`CreateFileW` with
-> `FILE_FLAG_OPEN_REPARSE_POINT`, the attribute read from the handle we hold,
-> `ELOOP` on a symlink — no check-then-open window); `procs.run_capped` contains
-> the worker's process tree in a Job Object the child is assigned to while still
-> suspended, so nothing escapes it; `resume.pid_alive` uses `OpenProcess`
-> instead of `os.kill(pid, 0)`, which on Windows is a console-wide Ctrl-C.
-> **What degrades on Windows, and only there:** `0o600` create modes are advisory
-> (the file inherits its directory's ACL); any reparse point at the final
-> component is refused, not just symlinks; directories, junctions and directory
-> symlinks are refused with `EACCES` rather than `EISDIR`/`ELOOP`; `O_NONBLOCK`
-> is a no-op (no filesystem FIFOs); a kill that cannot be confirmed is reported
-> in the tool result — never silently assumed; Windows 7 / Server 2008 R2 (no
-> nested jobs) fail loudly at job assignment. Docker mode on Windows is untested.
-> Items that still need real Windows testing: Git for Windows paths and `\\?\`
-> handling, `docker` CLI behavior, uid `1000:1000`, symlink-as-file export,
-> case-insensitivity, long paths, `core.symlinks=false`, `core.longpaths`.
+> **Windows: use dirtywork inside WSL2.** Directly on Windows it does not run.
+> After 0.16.0 every command except `--version` and `--help` exits 2 there with
+> `Use dirtywork inside WSL2.`, before it touches a file or a process. Up to
+> 0.16.0 it started, but it was never supported: the safety rules of
+> `--sandbox none` do not read Windows paths, and Docker mode was never tried
+> there. Inside WSL2 it is the Linux path that CI tests; the
+> [README](https://github.com/JimboSchneider/dirtywork/blob/main/README.md#platform-support)
+> says what to get right.
 
 **Docker is the default sandbox as of 0.4 — a breaking change from 0.2.**
 Every tool call (`read_file`/`write_file`/`append_file`/`edit_file`/`apply_edits`/
@@ -76,7 +59,6 @@ fresh container) always runs with `--network none`, even when
   (`node_modules`, `bin`/`obj`, `.venv`) stay inside the container's volume
   and are never exported — only the git-visible tree is. `--keep-volume`
   plus `docker run` against the volume recovers them if you need to.
-  Non-Windows.
 
 **`--sandbox none`** is the explicit opt-in to pre-0.4 host-mode behavior:
 tools are path-confined to the worktree (symlink-safe realpath checks,

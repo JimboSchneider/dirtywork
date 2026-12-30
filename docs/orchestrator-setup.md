@@ -10,6 +10,11 @@ You need dirtywork 0.12.0 or later — 0.13.0 for anything but Claude
 Code. Not counting the model download, the
 whole thing takes a few minutes.
 
+On Windows, do all of this inside WSL2, with the repository there too. The
+model server can stay on Windows. The README says
+[what to get right](https://github.com/JimboSchneider/dirtywork/blob/main/README.md#platform-support).
+Outside WSL2, dirtywork is not supported.
+
 ## You need three things
 
 **A local model.** Install [LM Studio](https://lmstudio.ai) or

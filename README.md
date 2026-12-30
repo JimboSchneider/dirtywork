@@ -27,7 +27,7 @@ start several runs yourself, or let [`dirtywork batch`](#several-briefs-at-once)
 do it. LM Studio serves 4 concurrent requests per model.
 
 Developed and benchmarked on macOS/Apple Silicon; CI-tested on Linux and
-macOS (Windows unsupported — see below).
+macOS. On Windows, use it inside WSL2 (see below).
 
 ## Documentation
 
@@ -72,12 +72,12 @@ Full model, known exposures and the host-mode caveats:
 |---|---|---|
 | Developed & benchmarked | macOS on Apple Silicon (M-series, unified memory) with LM Studio | all worker/bench numbers and model-sizing guidance in `docs/superpowers/bench/` were measured here |
 | CI-tested | Linux x86_64 (Ubuntu, Python 3.11 + 3.13) and macOS | unit suite on every push; the Docker sandbox live tests run on Linux in CI |
-| Unsupported | Windows | the unit suite runs on `windows-latest` in CI as an advisory (allowed-to-fail) job with a per-file pass/fail/error/skip table and, since #96 tier 1, runs to completion — the three POSIX-only crashes (`killpg`, `O_NOFOLLOW`, `os.kill(pid, 0)`) have Windows branches; Windows remains unsupported until an integration suite passes (Docker mode there is untested) (see the note in [Security & trust](https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md#security--trust)); the plan is [#96](https://github.com/JimboSchneider/dirtywork/issues/96); **WSL2 is the way in — note below** |
-**Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Native
-Windows no longer crashes on the three POSIX-only calls (0.13.0, #96 tier 1), but the unit suite
-still fails there in 702 places (CI, 2026-12-30) — the tier-2 list on
-[#96](https://github.com/JimboSchneider/dirtywork/issues/96) — so it stays unsupported. Inside
-WSL2 it's the CI-tested Linux path. What to get right — the first report hit the third and fourth:
+| Not supported | Windows, outside WSL2 | after 0.16.0 every command stops with `Use dirtywork inside WSL2.` — note below |
+
+**Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Inside WSL2
+it's the CI-tested Linux path. Directly on Windows dirtywork does not run: after 0.16.0 every command
+except `--version` and `--help` exits 2 there. What to get right in WSL2 — the first report hit the
+third and fourth:
 
 - Keep the repo and `~/.dirtywork` on the distro's own filesystem (`~/repos/…`), not `/mnt/c/…`
   — drvfs is slow for git and its permission and symlink semantics differ.

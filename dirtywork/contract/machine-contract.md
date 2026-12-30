@@ -7,6 +7,11 @@ This is the reference. How a run, its review, a verdict, `resume` and
 `--branch-from @<slug>` follow each other is in the skill:
 `dirtywork init --stdout` prints it.
 
+dirtywork runs on macOS and Linux, and on Windows inside WSL2. Directly on Windows every command
+except `--version` and `--help` exits 2 with an empty stdout and
+`error: dirtywork does not run directly on Windows. Use dirtywork inside WSL2.` on stderr.
+It writes no file, not even the `--result-file`.
+
 **Flags:**
 
 ```
@@ -184,7 +189,7 @@ starts and each working run gets one SIGTERM; the report and its exit code follo
 so `1` unless every brief is `completed` all the same. Pressing Ctrl-C twice
 exits `130` at once without a report, and the runs end by themselves. A signal during the
 checks ends the command with `130` or `128 + N`, and nothing was started. After a SIGKILL of
-the command its working runs carry on to their normal end. It exits 2 on Windows.
+the command its working runs carry on to their normal end.
 
 Read stdout and stderr of a batch while it works, or send them to files. When a pipe is
 full and nobody reads it, the command waits, and SIGTERM, SIGHUP and the first Ctrl-C are
@@ -328,8 +333,7 @@ the ordinary `--tmp-size`/`--gitdir-size`/`--home-size` defaults (`1g`/
   uid:gid, not the image's `worker` (uid 1000): `dirtywork/sandbox/docker.py`'s
   `DockerSandbox.start()` reads `os.getuid()`/`os.getgid()` and passes
   `--user uid:gid` at `docker create` (every `docker exec` inherits it), and
-  the run volume is chowned to that uid — non-posix falls back to `1000:1000`
-  (Windows is unsupported; see `docs/security.md`). So anything a
+  the run volume is chowned to that uid. So anything a
   derived image bakes in for the worker to write or read at run time — a
   pre-restored package cache, a tool's state dir — must be
   world-readable/writable (`chmod -R a+rwX`); the #48 soak's derived image

@@ -174,9 +174,8 @@ USER worker
 Keep `ENTRYPOINT []`, `CMD []` and `USER worker` (last) as they are and add no `ENTRYPOINT`/`CMD` of your own:
 dirtywork always passes its own `--entrypoint` and `--user` explicitly at
 `docker create` (`dirtywork/sandbox/docker.py`'s `DockerSandbox.start()`
-passes `os.getuid()`/`os.getgid()` as `--user uid:gid` on the supported
-platforms — macOS/Linux; non-posix falls back to `1000:1000` and Windows is
-unsupported — the **host's** uid there, not the image's `worker` uid 1000 —
+passes `os.getuid()`/`os.getgid()` as `--user uid:gid`
+— the **host's** uid, not the image's `worker` uid 1000 —
 and the run volume is chowned to that uid), and every later `docker exec`
 inherits that user, so `USER
 worker` here is defence in depth for anyone who runs the image by hand, not

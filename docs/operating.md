@@ -604,8 +604,6 @@ A run that you resume stays in the batch. To add a run by hand, start it with
 The folder of a batch stays until you delete it. It holds the briefs, the results and what
 the runs wrote to stderr, not the work.
 
-`dirtywork batch` does not run on Windows.
-
 ## Inspecting, cleaning up and re-exporting runs
 
 Every run leaves a directory under `~/.dirtywork/runs/<slug>/` (`run.json`,
@@ -1079,7 +1077,7 @@ are not part of the installed package.
   shell), or run rootless Docker (`dockerd-rootless-setuptool.sh install`,
   then `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock`). Verify with
   `docker version` before retrying; dirtywork uses the same `docker` CLI
-  and socket you do. On macOS/Windows Docker Desktop this doesn't apply
+  and socket you do. On macOS with Docker Desktop this doesn't apply
   (Desktop owns the socket for your user); if Desktop shows running but
   `docker version` fails, `DOCKER_HOST` or a stale `~/.docker/config.json`
   context is the usual culprit (`docker context ls`).
