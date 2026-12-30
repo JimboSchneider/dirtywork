@@ -18,6 +18,8 @@ from dirtywork.sandbox.live_diff import (
     capture_host_patch,
 )
 
+from .platform_helpers import host_mode_only
+
 
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True,
@@ -259,3 +261,8 @@ def test_host_sha256_repository(tmp_path):
     patch = capture_host_patch(tmp_path, base)
     assert b"+sha256 change\n" in patch
     assert b"+sha256 addition\n" in patch
+
+
+# Host runs are refused directly on Windows, and only they reach the host capture.
+for _name in [name for name in globals() if name.startswith("test_host_")]:
+    globals()[_name] = host_mode_only(globals()[_name])

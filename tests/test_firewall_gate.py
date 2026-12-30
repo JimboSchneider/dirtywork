@@ -34,6 +34,7 @@ from dirtywork.firewall_gate import (
 )
 
 from .firewall_cases import PATH_KINDS, WRITE_PATH_KINDS, file_args
+from .platform_helpers import host_mode_only
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -83,6 +84,7 @@ def test_policy_context_for_docker_gives_empty_roots():
     assert ctx == PolicyContext("docker", ())
 
 
+@host_mode_only
 def test_policy_context_for_host_gives_given_and_resolved_longest_first(tmp_path):
     real = tmp_path / "real"
     real.mkdir()
@@ -101,6 +103,7 @@ def test_policy_context_for_host_gives_given_and_resolved_longest_first(tmp_path
     assert len(ctx.worktree_roots[0]) >= len(ctx.worktree_roots[1])
 
 
+@host_mode_only
 def test_policy_context_for_host_collapses_equal_forms(tmp_path):
     # No symlink in the path: the given and resolved forms are identical, so
     # they collapse to a single root.
@@ -112,6 +115,7 @@ def test_policy_context_for_host_collapses_equal_forms(tmp_path):
     assert ctx.worktree_roots[0] == os.path.normpath(real.as_posix())
 
 
+@host_mode_only
 def test_policy_context_for_host_given_form_first_on_a_tie(tmp_path, monkeypatch):
     # Force the given and resolved forms to differ but have equal length, so
     # the tie-break ("the given form first") is exercised deterministically.
@@ -609,7 +613,7 @@ def test_runner_is_only_caller_of_registry_execute():
     # Enforcement is proved by the Runner-level forced-deny test.
     found = []
     for path in sorted((_REPO_ROOT / "dirtywork").rglob("*.py")):
-        for call, chain in _execute_call_sites(path.read_text()):
+        for call, chain in _execute_call_sites(path.read_text(encoding="utf-8")):
             found.append((path.relative_to(_REPO_ROOT).as_posix(), call, chain))
     assert [f[0] for f in found] == ["dirtywork/runner.py"], [f[0] for f in found]
     _, call, chain = found[0]

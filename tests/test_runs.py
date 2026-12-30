@@ -17,6 +17,7 @@ from dirtywork.resume import stash_dir_for
 from dirtywork.sandbox import RunArtifacts, docker_args
 
 from .fake_docker import FakeCaptured, no_docker
+from .platform_helpers import REAL_OWNER_CHECK, needs_fifo, needs_uid, set_home
 
 
 def _git(repo, *args):
@@ -117,7 +118,7 @@ def test_cmd_list_repo_shows_only_the_runs_of_that_repository(tmp_path, monkeypa
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     no_docker(monkeypatch)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    set_home(monkeypatch, tmp_path)
     here, link, gone = (tmp_path / name for name in ("here", "link", "gone"))
     here.mkdir()
     link.symlink_to(here)       # as after a move that left a link behind
@@ -140,7 +141,7 @@ def test_cmd_list_says_when_a_path_has_no_runs(tmp_path, monkeypatch, capsys):
     """A wrong path must not look like a repository without runs, in the JSON neither."""
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     no_docker(monkeypatch)
-    said = f"no runs found for {tmp_path}/a\\x1b[2Jb\n"
+    said = f"no runs found for {tmp_path}{os.sep}a\\x1b[2Jb\n"
     assert _list(capsys, tmp_path / "a\x1b[2Jb") == (said, "")
     assert _list(capsys, tmp_path / "a\x1b[2Jb", "--json") == ("[]\n", said)
 
@@ -457,6 +458,7 @@ def test_clean_skips_unlabeled_container(tmp_path, repo, monkeypatch, capsys):
     assert rc == 1
 
 
+@needs_uid
 def test_clean_skips_not_owned_by_current_user(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     _write_run(tmp_path / "runs", "slug1", {
@@ -467,8 +469,20 @@ def test_clean_skips_not_owned_by_current_user(tmp_path, repo, monkeypatch, caps
     # capture the real uid FIRST: the lambda must not call the patched getuid
     monkeypatch.setattr(runs.os, "getuid", lambda: real_uid + 1)
     rc = runs.cmd_clean(_clean_args("slug1", keep_transcript=True))
-    assert "not owned by the current user" in capsys.readouterr().out
+    assert capsys.readouterr().out == "skip: 'slug1': run.json is not owned by the current user\n"
     assert rc == 1
+
+
+def test_clean_says_when_nobody_can_tell_who_owns_the_run(tmp_path, monkeypatch, capsys):
+    """Directly on Windows there are no user ids (issue #96)."""
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    _write_run(tmp_path / "runs", "slug1", {"status": "completed"})
+    monkeypatch.setattr(runs, "_run_json_owned_by_current_user", REAL_OWNER_CHECK)
+    monkeypatch.delattr(os, "getuid", raising=False)
+    assert runs.cmd_clean(_clean_args("slug1", force=True)) == 1
+    assert capsys.readouterr().out == (
+        "skip: 'slug1': cannot confirm on this system who owns run.json, so nothing was removed; "
+        "--force does not change that\n")
 
 
 def test_clean_skips_running_with_alive_pid(tmp_path, repo, monkeypatch, capsys):
@@ -1534,6 +1548,7 @@ def test_cmd_snapshot_refuses_a_malformed_run_json_cleanly(tmp_path, monkeypatch
     assert "repo" in err
 
 
+@needs_fifo
 def test_cmd_snapshot_reports_skipped_non_regular_entries(
         tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
@@ -1551,6 +1566,7 @@ def test_cmd_snapshot_reports_skipped_non_regular_entries(
     assert "(1 non-regular entry skipped)" in out
 
 
+@needs_fifo
 def test_cmd_snapshot_pluralizes_skipped_entries_correctly(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     wt = _linked_worktree(repo, "snap6")

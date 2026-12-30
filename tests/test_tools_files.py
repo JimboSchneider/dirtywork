@@ -8,6 +8,8 @@ import pytest
 
 from dirtywork import tools
 
+from .platform_helpers import WINDOWS, assert_mode, known_windows_limit, needs_fifo, write_lf
+
 
 @pytest.fixture()
 def wt(tmp_path: Path) -> Path:
@@ -51,6 +53,7 @@ def test_write_file_git_blocked(wt: Path):
     assert out.startswith("ERROR:")
 
 
+@known_windows_limit
 def test_edit_file_unique_match(wt: Path):
     out = tools.edit_file(wt, "src/app.py", "return 42", "return 43")
     assert "Edited" in out
@@ -99,8 +102,9 @@ def test_result_cap(wt: Path):
 
 
 def test_grep_rg_branch(wt: Path, tmp_path: Path, monkeypatch):
-    fake_rg = tmp_path / "fake-rg"
-    fake_rg.write_text("#!/bin/bash\necho \"$PWD/src/app.py:2:    return 42\"\n")
+    fake_rg = tmp_path / ("fake-rg.cmd" if WINDOWS else "fake-rg")   # Windows starts no `#!` file
+    fake_rg.write_text("@echo src/app.py:2:    return 42\n" if WINDOWS
+                       else "#!/bin/bash\necho \"$PWD/src/app.py:2:    return 42\"\n")
     fake_rg.chmod(0o755)
     monkeypatch.setattr(tools.shutil, "which", lambda name: str(fake_rg) if name == "rg" else None)
     out = tools.grep(wt, "return 42")
@@ -117,6 +121,7 @@ def test_read_file_refuses_oversized(wt: Path):
     assert "over the" in out and "read limit" in out
 
 
+@needs_fifo
 def test_read_file_refuses_fifo(wt: Path):
     import os
     fifo = wt / "pipe"
@@ -351,6 +356,7 @@ def test_describe_write_new_file_keeps_the_byte_count():
         "Wrote 4 bytes to one.txt (new file, 1 line)")
 
 
+@known_windows_limit
 def test_edit_and_write_echo_their_diff(wt: Path):
     out = tools.edit_file(wt, "src/app.py", "return 42", "return 43")
     assert out.startswith("Edited src/app.py: +1 -1 (removed 1 non-blank line)")
@@ -383,6 +389,7 @@ def test_insert_text_adds_the_missing_newlines():
     assert tools.insert_text("a\nb\n", "a", "NEW\n", "before") == "NEW\na\nb\n"
 
 
+@known_windows_limit
 def test_insert_before_and_after_write_the_file_and_echo_a_diff(wt: Path):
     (wt / "cfg.txt").write_text("alpha\nbeta\ngamma\n")
     out = tools.insert_after(wt, "cfg.txt", "beta", "beta-plus")
@@ -418,8 +425,9 @@ def test_insert_keeps_the_edit_file_guardrails(wt: Path):
 
 # --- spec §1.1/§1.2/§1.5: apply_edits and the shared write cap.
 
+@known_windows_limit
 def test_apply_edits_applies_in_order(wt: Path):
-    (wt / "seq.txt").write_text("alpha\nbeta\n")
+    write_lf(wt / "seq.txt", "alpha\nbeta\n")
     out = tools.apply_edits(wt, "seq.txt", [
         {"old": "alpha", "new": "gamma"},
         {"old": "gamma\nbeta", "new": "gamma\ndelta"},   # only matches after edit 1
@@ -428,6 +436,7 @@ def test_apply_edits_applies_in_order(wt: Path):
     assert (wt / "seq.txt").read_text() == "gamma\ndelta\n"
 
 
+@known_windows_limit
 def test_apply_edits_singular_verb_for_one_edit(wt: Path):
     out = tools.apply_edits(wt, "src/app.py", [{"old": "return 42", "new": "return 43"}])
     assert out.startswith("Applied 1 edit to src/app.py: ")
@@ -480,6 +489,7 @@ def test_apply_edits_rejects_a_repeated_old(wt: Path):
     assert (wt / "dup.txt").read_text() == "aa\naa\n"
 
 
+@known_windows_limit
 def test_apply_edits_result_carries_the_unified_diff(wt: Path):
     out = tools.apply_edits(wt, "src/app.py", [{"old": "return 42", "new": "return 43"}])
     lines = out.splitlines()
@@ -491,7 +501,7 @@ def test_apply_edits_result_carries_the_unified_diff(wt: Path):
 def test_apply_edits_result_over_the_write_cap_is_refused(wt: Path):
     # The file holds "seed\n"; replacing "seed" leaves the trailing newline, so
     # the result is exactly MAX_WRITE_BYTES + 2 bytes.
-    (wt / "grow.txt").write_text("seed\n")
+    write_lf(wt / "grow.txt", "seed\n")
     huge = "x" * (tools.MAX_WRITE_BYTES + 1)
     expected = tools.MAX_WRITE_BYTES + 2
     out = tools.apply_edits(wt, "grow.txt", [{"old": "seed", "new": huge}])
@@ -503,7 +513,7 @@ def test_apply_edits_result_over_the_write_cap_is_refused(wt: Path):
 def test_edit_file_result_over_the_write_cap_is_refused(wt: Path):
     # Spec §1.5: the cap lives in the SHARED transform path, so edit_file gets
     # the identical refusal -- it had none at all before 0.9.
-    (wt / "grow.txt").write_text("seed\n")
+    write_lf(wt / "grow.txt", "seed\n")
     huge = "x" * (tools.MAX_WRITE_BYTES + 1)
     expected = tools.MAX_WRITE_BYTES + 2
     out = tools.edit_file(wt, "grow.txt", "seed", huge)
@@ -558,10 +568,11 @@ def test_write_atomic_creates_a_new_file_with_umask_default_mode(wt: Path):
     assert tools._write_atomic(target, b"hello\n", path="new.txt") is None
     assert target.read_bytes() == b"hello\n"
     # Exactly what _open_regular(..., O_CREAT, mode=0o644) produced before 0.10.
-    assert _stat.S_IMODE(target.stat().st_mode) == 0o644 & ~tools._UMASK
+    assert_mode(target, 0o644 & ~tools._UMASK)
     assert _temp_leftovers(wt) == []
 
 
+@known_windows_limit
 def test_write_atomic_preserves_an_existing_files_mode(wt: Path):
     target = wt / "script.sh"
     target.write_text("#!/bin/sh\n")
@@ -572,6 +583,7 @@ def test_write_atomic_preserves_an_existing_files_mode(wt: Path):
     assert _temp_leftovers(wt) == []
 
 
+@known_windows_limit
 def test_write_atomic_promotes_by_rename_so_the_inode_changes(wt: Path):
     target = wt / "swap.txt"
     target.write_text("old\n")
@@ -680,7 +692,7 @@ def test_write_atomic_append_verb_changes_only_the_generic_tail(wt: Path, monkey
 
 def test_write_atomic_returns_an_error_string_on_an_oserror_during_the_write(wt: Path, monkeypatch):
     target = wt / "f.txt"
-    target.write_text("old\n")
+    write_lf(target, "old\n")
 
     def _boom(fd, data):
         raise OSError(errno.EIO, "Input/output error")
@@ -699,7 +711,7 @@ def test_write_atomic_surfaces_a_close_failure_without_raising(wt: Path, monkeyp
     # never closes an already-closed fd -- an EBADF escaping the handler would
     # be a tool function raising, which the contract forbids.
     target = wt / "deferred.txt"
-    target.write_text("old\n")
+    write_lf(target, "old\n")
     staged = {}
     real_write_all = tools._write_all
     real_close = os.close
@@ -756,7 +768,7 @@ def test_write_atomic_reraises_a_non_oserror_and_unlinks_its_temp(wt: Path, monk
     # Spec §2.2 step 4: KeyboardInterrupt / BudgetExceeded / SandboxError are
     # run-level signals the runner owns, NOT tool results.
     target = wt / "f.txt"
-    target.write_text("old\n")
+    write_lf(target, "old\n")
 
     def _boom(fd, data):
         raise KeyboardInterrupt
@@ -801,6 +813,7 @@ def test_append_missing_and_not_utf8_strings(wt: Path):
 # --- spec §1.2: host append_file.
 
 
+@known_windows_limit
 def test_append_file_appends_verbatim_with_no_separator(wt: Path):
     target = wt / "notes.md"
     target.write_text("one\n")
@@ -810,6 +823,7 @@ def test_append_file_appends_verbatim_with_no_separator(wt: Path):
     assert "+two" in out
 
 
+@known_windows_limit
 def test_append_file_header_when_the_file_did_not_end_in_a_newline(wt: Path):
     # Spec §1.2: not including a leading newline REPLACES the final line, and
     # the header says so. No new counting rule -- this is describe_change.
@@ -905,6 +919,7 @@ def test_append_file_never_creates_parent_directories(wt: Path):
     assert not (wt / "brand").exists()
 
 
+@known_windows_limit
 def test_append_file_preserves_mode_and_leaves_no_temp(wt: Path):
     target = wt / "run.sh"
     target.write_text("#!/bin/sh\n")
@@ -957,6 +972,7 @@ def test_append_file_refuses_when_the_target_vanishes_before_the_promote(wt: Pat
 # --- spec §2.1/§2.3: every host write now goes through _write_atomic.
 
 
+@known_windows_limit
 def test_write_file_promotes_by_rename_and_leaves_no_temp(wt: Path):
     target = wt / "README.md"
     before = target.stat().st_ino
@@ -993,6 +1009,7 @@ def test_edit_file_is_atomic_the_target_is_unchanged_when_the_write_fails(wt: Pa
     assert _temp_leftovers(wt / "src") == []
 
 
+@known_windows_limit
 def test_transform_preserves_mode_through_the_promote(wt: Path):
     target = wt / "hook.sh"
     target.write_text("old\n")
@@ -1007,7 +1024,7 @@ def test_write_file_still_creates_parents_and_uses_the_umask_default_mode(wt: Pa
     assert out.startswith("Wrote 5 bytes to a/b/c.txt (new file, 1 line)")
     made = wt / "a" / "b" / "c.txt"
     assert made.read_text() == "deep\n"
-    assert _stat.S_IMODE(made.stat().st_mode) == 0o644 & ~tools._UMASK
+    assert_mode(made, 0o644 & ~tools._UMASK)
 
 
 # --- spec §5.2/§5.3: single-pass diff rendering, proved byte-identical.

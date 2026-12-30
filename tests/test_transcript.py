@@ -7,6 +7,8 @@ import pytest
 
 from dirtywork.transcript import Transcript
 
+from .platform_helpers import assert_mode
+
 
 def test_writes_jsonl_events_with_ts(tmp_path: Path):
     (tmp_path / "sub").mkdir()  # the run dir now exists before Transcript is built
@@ -231,8 +233,7 @@ def test_refuses_symlink(tmp_path: Path):
 
 
 def test_file_mode_is_0600(tmp_path: Path):
-    import stat
     path = tmp_path / "transcript.jsonl"
     t = Transcript(path)
     t.close()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert_mode(path, 0o600)

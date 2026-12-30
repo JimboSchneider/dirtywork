@@ -5,6 +5,7 @@ from dirtywork.runner import Runner
 from dirtywork.sandbox.host import HostSandbox
 from dirtywork.transcript import Transcript
 
+from .platform_helpers import known_windows_limit
 from .provider_doubles import DictProvider, tool_call_body
 
 
@@ -37,6 +38,7 @@ def run_tools(tmp_path, calls, callback, *, verify=None):
         transcript.close()
 
 
+@known_windows_limit
 def test_live_changes_capture_each_mutation_before_the_next_tool(tmp_path):
     snapshots = []
     target = tmp_path / "worktree" / "file.txt"
@@ -78,7 +80,8 @@ def test_failed_live_changes_callback_does_not_stop_later_tools(tmp_path):
 
     result = run_tools(tmp_path, [
         ("write_file", {"path": "file.txt", "content": "first\n"}),
-        ("append_file", {"path": "file.txt", "text": "second\n"}),
+        # bash appends in place; a host run on Windows cannot replace a file it holds open (#96).
+        ("bash", {"command": "printf 'second\\n' >> file.txt"}),
         ("finish", {"summary": "done"}),
     ], failing_callback)
 

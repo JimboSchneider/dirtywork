@@ -13,7 +13,7 @@ def test_publishes_each_successful_capture_and_leaves_export_untouched(tmp_path)
     patches = iter([b'first patch', b'second patch'])
     publisher = LiveChangesPublisher(tmp_path, capture=lambda: next(patches), now=lambda: NOW)
     publisher()
-    first = json.loads((tmp_path / 'live_changes.json').read_text())
+    first = json.loads((tmp_path / 'live_changes.json').read_text(encoding='utf-8'))
     assert first == {'version': 1, 'state': 'ready', 'patch': 'first patch',
                      'captured_at': NOW.isoformat(), 'message': 'Live file changes · updates after worker actions'}
     publisher()

@@ -113,6 +113,8 @@ def _one_shot(location):
     """A server whose every answer is a 302 with the given raw Location."""
     class H(BaseHTTPRequestHandler):
         def _go(self):
+            # Read the request first: Windows breaks a connection that closes on unread data.
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", location)
             self.send_header("Content-Length", "0")
