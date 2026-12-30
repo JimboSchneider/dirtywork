@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import signal
+from pathlib import Path
 
 import pytest
 
@@ -32,7 +33,7 @@ def test_the_result_file_wins(tmp_path):
     _result(tmp_path, 1, status="verify_failed", run_dir="/r", final_message="no")
     outcome = launch.read_outcome(tmp_path, 0)
     assert (outcome.status, outcome.exit_code, outcome.error) == ("verify_failed", 1, None)
-    assert str(outcome.run_dir) == "/r" and outcome.fields["final_message"] == "no"
+    assert str(outcome.run_dir) == str(Path("/r")) and outcome.fields["final_message"] == "no"
 
 
 @pytest.mark.parametrize("status", ["model_error", "sandbox_error"])
