@@ -116,9 +116,9 @@ automatically: put worker-facing conventions there, not in every brief.
 **First make sure that the work arrived.** In docker mode `dirtywork runs show
 <slug>` must print `"export_status": "ok"`, whatever the run's status is: a run
 that ended `max_turns` or `timeout` keeps that status when its export failed
-too. If it is not `ok`, run `dirtywork runs export <slug>` before you judge
-anything, with a higher `--max-worktree-mb` or `--max-worktree-files` when a
-limit stopped the export. Never clean with `--force` before that: the docker
+too. If it is not `ok`, run `dirtywork runs export <slug>`, with a higher
+`--max-worktree-mb` or `--max-worktree-files` when a limit stopped the export,
+and then review as in section 3. Never clean with `--force` before that: the docker
 volume can hold the only copy of the work.
 
 | The work is | Do this |
@@ -126,7 +126,7 @@ volume can hold the only copy of the work.
 | right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
 | right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
 | close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
-| not finished, because the run ended early (`max_turns`, `timeout`, `interrupted`, `model_error`, …) | put right what ended it, such as a limit or what `final_message` names, then `dirtywork resume <slug>`; feedback is optional here. If `resume` says that the worktree is missing, nothing was done: run again |
+| not finished, because the run ended early (`max_turns`, `timeout`, `interrupted`, `model_error`, …) | put right what ended it, such as a limit or what `final_message` names, then `dirtywork resume <slug>`; feedback is optional here. If `resume` says that the worktree is missing, there is nothing to continue: run again |
 | wrong, or still not right after two resumes | usually the brief was wrong: record `reject`, clean up as in section 5, rewrite the brief, run again from a clean base |
 
 - A **verdict** closes the review of one run. It moves no code, and it does not
@@ -140,9 +140,10 @@ volume can hold the only copy of the work.
   `reject` on record for the first try, record it before you resume.
 - A resume takes over the provider, model, image, `--verify` with its limits,
   `--max-tokens`, `--allow-commit` and the three tmpfs sizes. The repo and
-  the sandbox mode stay as they are; `resume` has no flag for them. Repeat every
-  other flag you passed, such as `--base-url`, `--reasoning-effort`,
-  `--max-turns`, `--timeout`, `--memory` and `--allow-network`.
+  the sandbox mode stay as they are; `resume` has no flag for them, nor for
+  `--branch-from`. Repeat every other flag you passed, such as `--base-url`,
+  `--reasoning-effort`, `--max-turns`, `--timeout`, `--memory` and
+  `--allow-network`.
 - **`--branch-from @<slug>`** makes a new worktree and a new branch that start
   from that run's work. What is not committed there yet is first committed on
   that run's own branch, as `wip: dirtywork run <slug>`. Do it before you clean
