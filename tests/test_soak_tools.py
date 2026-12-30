@@ -1,10 +1,8 @@
 """Tests for tools/soak_common.py, tools/soak_driver.py and tools/soak_harvest.py
 (issue #48, docs/superpowers/bench/2026-08-23-v1-soak-matrix.md).
 
-tools/ is deliberately not a package (test_junit_summary.py's own note: adding
-__init__.py would put these operator scripts into the installable surface),
-so each module is loaded by path, same as test_junit_summary.py does for
-tools/junit_summary.py.
+tools/ is deliberately not a package (adding __init__.py would put these
+operator scripts into the installable surface), so each module is loaded by path.
 """
 from __future__ import annotations
 
