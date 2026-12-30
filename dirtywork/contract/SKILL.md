@@ -22,6 +22,8 @@ that for the flag or field you need.
 ## Before the first run
 
 - `dirtywork --version` — installed and on PATH (`pipx install dirtywork` if not).
+  On Windows, work inside WSL2, with the repository there too: directly on
+  Windows every command that does something exits 2.
 - The endpoint you will pass is serving and the model you will pass as `--model`
   is loaded (LM Studio `curl -s http://localhost:1234/v1/models`; Ollama
   `ollama ps`) or available (another OpenAI-compatible server:

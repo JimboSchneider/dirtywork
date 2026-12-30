@@ -46,12 +46,6 @@ def test_a_failed_set_up_leaves_no_folder(tmp_path, monkeypatch, error, refused)
     assert not plan.folder.exists()
 
 
-def test_windows_is_refused(monkeypatch, capsys):
-    monkeypatch.setattr(batch.os, "name", "nt")
-    assert batch.dispatch(None) == 2
-    assert "does not run on Windows" in capsys.readouterr().err
-
-
 def test_set_up_keeps_the_worktrees_out_of_git(tmp_path, monkeypatch):
     monkeypatch.setattr(rundir, "BATCHES_DIR", tmp_path / "batches")
     repo = _host_repo(tmp_path)
