@@ -1260,6 +1260,20 @@ def _add_run_command(p) -> None:
     _add_run_flags(p, resume=False)
 
 
+def _add_batch_command(p) -> None:
+    """All that `batch` takes: the flags of `run` but those of one run alone."""
+    p.add_argument("files", nargs="+", type=Path, metavar="FILE",
+                   help="one .json file with a list of briefs, or text files with one brief each")
+    p.add_argument("--name", type=_batch_name, default=None,
+                   help="the name of the batch (default: made from the time)")
+    p.add_argument("--jobs", type=_positive_int, default=4,
+                   help="how many runs work at the same time (default 4)")
+    _add_target_flags(p)
+    p.add_argument("--model", action="append", default=None,
+                   help="may be given more than once: the briefs without a model take turns")
+    _add_worker_flags(p, resume=False)
+
+
 class _StrictParser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
