@@ -100,6 +100,10 @@ Each result is reviewed on its own, gets a verdict and is committed on its own b
 
 Same comparison as in task 2. What is still red afterwards stays red and is listed on issue #96.
 
+Result (run 52824048122 on `cc705a0`): 5,277 passed, 1 failed, 316 skipped; before 5,095, 225 and 243. No test turned red.
+
+The one failure is `test_briefs.py::test_a_briefs_file_in_the_home_folder_finds_its_task_files`. It reads a task file named in a JSON list. Only `batch` does that, and `batch` is refused there. Its neighbour has a skip for that reason; this test did not need one before, because the wrong home folder stopped it earlier. Brief briefs gives it the same mark, in one run.
+
 ## Task 5: docs and ledger, by Claude
 
 README, `docs/security.md`, `docs/operating.md`, `dirtywork/contract/machine-contract.md` and `dirtywork/contract/SKILL.md`: WSL2 in the same words, the two stops, the known limits, how to clean up by hand on Windows, the new number of failures. The ledger goes to `docs/superpowers/bench/2026-12-30-issue-96-windows-tier2-ledger.md`.
@@ -5126,6 +5130,93 @@ def test_run_one_cleans_up_staged_repo_dir_on_ordinary_exception(driver, bench_t
 
 ## VERIFY
 1. Touched test files: `python3 -m pytest -q -p no:cacheprovider -n 4 tests/test_docker_sandbox.py tests/test_export_validator.py tests/test_soak_tools.py` (expect `290 passed`).
+Do not run the full suite: the verify gate runs it once after you finish.
+If the count differs, report it; do not edit tests to make it match.
+
+If a file you edited does not parse or import, do not experiment and do not write the block another way: read that pair's NEW block again and compare it with the file character by character. The usual cause is a closing parenthesis, bracket or quote that was dropped.
+
+Then call finish.
+``````
+
+## Brief briefs
+
+``````text
+One test of the briefs of a batch, skipped directly on Windows like its neighbour (issue #96): it reads a task file named in a JSON list, only `dirtywork batch` does that, and that command is refused there. Both tests share one skip mark. Keep the code DRY and SOLID. No file under `dirtywork/` changes. On Linux and macOS every test runs and checks what it checked before.
+
+Touch ONLY these files: `tests/test_briefs.py`.
+Use paths relative to the working directory, with no leading slash: `tests/test_briefs.py`, not `/work/tests/test_briefs.py`.
+Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are JavaScript, CSS, HTML, Python or YAML source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the long dash and the arrow; copy each as that same character, never as an escape. Do not "fix" or reword any comment or string.
+Apply the pairs one at a time, in order, each with its own edit_file call; never batch several pairs into one call; never use append_file for a pair.
+Do not search or read a file before an edit: every OLD text below is exact, and edit_file tells you when it is not found. Go straight from one pair to the next.
+edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
+One file exists: NEVER write_file or append_file on it; use edit_file with the exact text of the blocks below.
+Do not change anything else. Each "old" text occurs exactly once in its file when its turn comes. Line numbers are the base file's; they shift as earlier pairs in the same file are applied, so find each block by its text.
+
+Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end), except where a pair says it is a piece of one line. Blank lines inside a block are real and must be kept.
+
+## PAIR 1
+FILE: tests/test_briefs.py
+KIND: edit_file
+old is lines 16-19 at the base. OLD has 4 lines, NEW has 5 lines.
+
+OLD:
+`````text
+KNOWN = ALLOWED | {"sandbox"}
+
+
+def _json(tmp_path, data) -> list:
+`````
+
+NEW:
+`````text
+KNOWN = ALLOWED | {"sandbox"}
+refused_on_windows = pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
+
+
+def _json(tmp_path, data) -> list:
+`````
+
+## PAIR 2
+FILE: tests/test_briefs.py
+KIND: edit_file
+old is lines 37-38 at the base; the nearest definition above the change is `_problem` (line 31). OLD has 2 lines, NEW has 2 lines.
+
+OLD:
+`````text
+@pytest.mark.skipif(os.name == "nt", reason="batch is refused on Windows")
+def test_a_json_list_in_its_order(tmp_path):
+`````
+
+NEW:
+`````text
+@refused_on_windows
+def test_a_json_list_in_its_order(tmp_path):
+`````
+
+## PAIR 3
+FILE: tests/test_briefs.py
+KIND: edit_file
+old is lines 44-47 at the base; the nearest definition above the change is `test_a_json_list_in_its_order` (line 38). OLD has 4 lines, NEW has 5 lines.
+
+OLD:
+`````text
+        Brief(2, "two\n", {})], [])
+
+
+def test_a_briefs_file_in_the_home_folder_finds_its_task_files(tmp_path, monkeypatch):
+`````
+
+NEW:
+`````text
+        Brief(2, "two\n", {})], [])
+
+
+@refused_on_windows
+def test_a_briefs_file_in_the_home_folder_finds_its_task_files(tmp_path, monkeypatch):
+`````
+
+## VERIFY
+1. Touched test files: `python3 -m pytest -q -p no:cacheprovider tests/test_briefs.py` (expect `35 passed`).
 Do not run the full suite: the verify gate runs it once after you finish.
 If the count differs, report it; do not edit tests to make it match.
 
