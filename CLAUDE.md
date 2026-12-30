@@ -29,7 +29,8 @@ pipx run --spec 'dirtywork==<latest>' dirtywork run "<task>" \
   --model qwen/qwen3.6-35b-a3b --reasoning-effort none --max-tokens 16384 \
   --sandbox docker \
   --image dirtywork-worker-pytest:<X.Y> \
-  --verify "python3 -m pytest -q -p no:cacheprovider" --verify-rounds 2 \
+  --verify "python3 -m pytest -q -p no:cacheprovider && node --test tests/dashboard_*.test.cjs" \
+  --verify-rounds 2 \
   --max-turns 60 --timeout 1800
 ```
 
