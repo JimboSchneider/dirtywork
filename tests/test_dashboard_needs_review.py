@@ -110,7 +110,7 @@ def test_a_run_whose_worker_never_started_has_nothing_to_review(tmp_path, status
     ([json.dumps({"event": "run_start", "task": "x" * MAX_LINE}), END], {}),
     (['{"event": "run_st', END], {}),
     ([], {}),
-], ids=["resume", "completed", "started", "answered", "used-a-tool", "start-too-large", "damaged-line", "empty"])
+], ids=["resume-of-a-lost-run", "completed", "started", "answered", "used-a-tool", "start-too-large", "damaged-line", "empty"])
 def test_a_failed_run_waits_unless_its_records_prove_that_the_worker_never_started(tmp_path, lines, metadata):
     failed_run(tmp_path, *lines, **metadata)
     assert waiting(RunStore(tmp_path), "one") is True
@@ -124,3 +124,20 @@ def test_a_failed_run_with_a_damaged_or_missing_record_waits(tmp_path):
     (tmp_path / "one" / "run.json").write_text('{"status": "sandbox_error"}')
     (tmp_path / "one" / "transcript.jsonl").unlink()
     assert waiting(store, "one") is True
+
+
+@pytest.mark.parametrize("resumed_by,waits", [(None, False), ("later", False), ("one", True)])
+def test_a_resume_that_never_started_waits_only_while_the_earlier_run_names_it(tmp_path, resumed_by, waits):
+    record(tmp_path, "earlier", task="Fix the parser.", resumed_by=resumed_by)
+    failed_run(tmp_path, END, resumed_from="earlier")
+    store = RunStore(tmp_path)
+    assert waiting(store, "one") is waits
+    assert waiting(store, "earlier") is (resumed_by is None)
+
+
+@pytest.mark.parametrize("status", ["running", "interrupted"])
+def test_a_resume_killed_before_its_worker_started_leaves_only_the_earlier_run_waiting(tmp_path, status):
+    record(tmp_path, "earlier", task="Fix the parser.")
+    failed_run(tmp_path, status=status, host_pid=999999, resumed_from="earlier")
+    store = RunStore(tmp_path)
+    assert (waiting(store, "one"), waiting(store, "earlier")) == (False, True)
