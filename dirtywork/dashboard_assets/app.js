@@ -11,8 +11,9 @@
   const wopr = window.DirtyworkWopr;
   const presentation = window.DirtyworkPresentation;
   let lastWoprRun = null, woprPulseTimer, disconnectTimer, syncIndicatorTimer;
+  const woprOn = () => root.dataset.theme === 'wopr';
   function renderWoprRun(run) {
-    const active = root.dataset.theme === 'wopr';
+    const active = woprOn();
     const stamp = $('wopr-run-status');
     const text = active ? wopr.statusStamp(run) : '';
     if (stamp.textContent !== text) stamp.textContent = text;
@@ -42,17 +43,48 @@
   const storageKey = key => 'dirtywork.' + key;
   function stored(key) { try { return localStorage.getItem(storageKey(key)); } catch { return null; } }
   function remember(key, value) { try { localStorage.setItem(storageKey(key), value); } catch { /* Private browsing can disable storage. */ } }
-  for (const [key, options, fallback] of [['theme', knownThemes, 'ion'], ['appearance', appearances, 'system']]) {
+  // WOPR is found with a key sequence. Once found, it stays in this browser's list of themes.
+  function offerWopr() {
+    if ($('theme').querySelector('option[value="wopr"]')) return;
+    const option = document.createElement('option');
+    option.value = 'wopr'; option.textContent = 'WOPR · unlocked';
+    $('theme').append(option);
+  }
+  // WOPR has dark colours only, so the appearance cannot be chosen while it is on.
+  function showAppearance() {
+    const locked = woprOn();
+    $('appearance').disabled = locked;
+    $('appearance').title = locked ? 'WOPR is dark only' : '';
+    $('appearance').value = locked ? 'dark' : root.dataset.appearance;
+  }
+  function chooseTheme(theme) {
+    const leaving = woprOn() && theme !== 'wopr';
+    root.dataset.theme = theme; $('theme').value = theme;
+    remember('theme', theme);
+    showAppearance();
+    if (leaving) {
+      disconnectWopr();
+      clearTimeout(secretAlertTimer);
+      $('secret-theme-status')?.remove();
+    } else if (theme === 'wopr') {
+      clearTimeout(disconnectTimer); $('wopr-disconnect')?.remove();
+      renderWoprRun(state.detail);
+    }
+  }
+  const woprFound = stored('wopr') === 'unlocked';
+  if (woprFound) offerWopr();
+  for (const [key, options, fallback] of [['theme', woprFound ? [...knownThemes, 'wopr'] : knownThemes, 'ion'], ['appearance', appearances, 'system']]) {
     const saved = stored(key);
     const value = options.includes(saved) ? saved : fallback;
     root.dataset[key] = value;
     $(key).value = value;
-    $(key).addEventListener('change', () => {
-      root.dataset[key] = $(key).value;
-      remember(key, $(key).value);
-    });
   }
-  // A session-only theme: changing the normal theme selector exits it.
+  showAppearance();
+  $('theme').addEventListener('change', () => chooseTheme($('theme').value));
+  $('appearance').addEventListener('change', () => {
+    root.dataset.appearance = $('appearance').value;
+    remember('appearance', $('appearance').value);
+  });
   const secretKeys = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight'];
   let secretBuffer = [], secretLastKey = 0, secretAlertTimer;
   document.addEventListener('keydown', event => {
@@ -67,14 +99,9 @@
     secretBuffer = secretBuffer.slice(-secretKeys.length);
     if (!secretKeys.every((key, index) => secretBuffer[index] === key)) return;
     secretBuffer = [];
-    if (!$('theme').querySelector('option[value="wopr"]')) {
-      const option = document.createElement('option');
-      option.value = 'wopr'; option.textContent = 'WOPR · unlocked';
-      $('theme').append(option);
-    }
-    root.dataset.theme = 'wopr'; $('theme').value = 'wopr';
-    clearTimeout(disconnectTimer); $('wopr-disconnect')?.remove();
-    renderWoprRun(state.detail);
+    offerWopr();
+    remember('wopr', 'unlocked');
+    chooseTheme('wopr');
     clearTimeout(secretAlertTimer);
     $('secret-theme-status')?.remove();
     const message = document.createElement('div'); message.id = 'secret-theme-status';
@@ -86,15 +113,6 @@
       element('span', 'access-countdown'));
     message.append(panel); document.body.append(message);
     secretAlertTimer = setTimeout(() => message.remove(), 3000);
-  });
-  $('theme').addEventListener('change', () => {
-    if ($('theme').value !== 'wopr') {
-      const unlocked = $('theme').querySelector('option[value="wopr"]');
-      if (unlocked) disconnectWopr();
-      unlocked?.remove();
-      clearTimeout(secretAlertTimer);
-      $('secret-theme-status')?.remove();
-    }
   });
   state.selected = stored('run');
   const savedRepository = stored('repository');
