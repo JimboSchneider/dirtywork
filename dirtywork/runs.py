@@ -29,7 +29,7 @@ from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_sta
                      load_prior_run, no_finished_export, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
                      occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
-                     correct_resumed_by, live_run_in_worktree, owner_of_borrowed_worktree,
+                     correct_resumed_by, holds_unproven_work, live_run_in_worktree, owner_of_borrowed_worktree,
                      never_started_refusal, never_started_way_on, worker_never_started)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
@@ -1444,9 +1444,13 @@ def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, l
     `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). A stash is only ever
     removed when the worktree it belongs beside was removed (or was already gone),
     or, for the one this run made, when --force was given. Every other one is left
-    in place and named: it may be the only copy of a run's work."""
+    in place and named: it may be the only copy of a run's work. So may one whose
+    maker never got to work: only --force takes that."""
     if worktree_removed or force:
         for stash in _stash_targets(data, slug, worktree_removed):
+            if not force and holds_unproven_work(rundir.RUNS_DIR, Path(data["worktree"]), stash):
+                log.append(("skip-stash", f"'{stash}': can hold work that is nowhere else ({_pass_force(data, slug)})"))
+                continue
             shutil.rmtree(stash, ignore_errors=True)
             log.append(("removed-stash", str(stash)))
     if not worktree_removed:
