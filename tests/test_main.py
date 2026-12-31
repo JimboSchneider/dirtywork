@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from dirtywork.__main__ import build_system_prompt, main
+from dirtywork.resume import process_start
 from dirtywork.sandbox.docker_cli import DockerError
 
 from .fake_docker import no_docker
@@ -2759,6 +2760,15 @@ def test_tmpfs_size_fields_are_null_in_host_mode(tmp_path, monkeypatch, capsys):
     assert run_json["gitdir_size"] is None
     assert run_json["home_size"] is None
     assert run_json["sandbox"] == "none"
+
+
+def test_run_json_names_the_process_that_works_on_the_run(tmp_path, monkeypatch, capsys):
+    m = _install_host_harness(monkeypatch, tmp_path)
+
+    assert m.main(["run", "--repo", str(_host_repo(tmp_path)), "--sandbox", "none", "some task"]) == 0
+
+    run_json = _read_only_run_json(tmp_path)
+    assert (run_json["host_pid"], run_json["host_start"]) == (os.getpid(), process_start(os.getpid()))
 
 
 @pytest.mark.parametrize("flag", ["--tmp-size", "--gitdir-size", "--home-size"])

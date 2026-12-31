@@ -295,6 +295,19 @@ def _timeline(transcript, metadata, started, ended, now, activity_state):
             "origin": "run start" if started else "first recorded event" if origin else None}
 
 
+# The only statuses that a run can get when it fails before its worker started.
+_FAILED_START = ("sandbox_error", "model_error", "interrupted")
+
+
+def _never_started(metadata, transcript, status, warnings):
+    """The records prove that the worker never started, so there is nothing to review. A missing or
+    damaged record proves nothing. A resume does not count: it can be the only run on the list that
+    leads to the work of the run it continued."""
+    return bool(status in _FAILED_START and transcript["end"] and not metadata.get("resumed_from")
+                and not (transcript["start"] or transcript["turns"] or transcript["tool_calls"])
+                and not (warnings or transcript["warnings"]))
+
+
 def _unjudged(run):
     """Open to a verdict and without one; a continued run is not eligible."""
     return run["review_eligible"] and run["verdict"] is None
@@ -527,7 +540,8 @@ class RunStore:
         files = metadata.get("files_changed", end.get("files_changed"))
         verdict = metadata.get("verdict")
         review_started = timestamp(metadata.get("review_started_at"))
-        reviewing = bool(review_started and review_started <= now and verdict is None and not metadata.get("resumed_by"))
+        reviewable = not (metadata.get("resumed_by") or _never_started(metadata, transcript, status, warnings))
+        reviewing = bool(review_started and review_started <= now and verdict is None and reviewable)
         run = {k: text(metadata.get(k)) for k in
                ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note")}
         run["batch"] = rundir.recorded_batch(metadata) or ""
@@ -548,7 +562,7 @@ class RunStore:
                     "review_seconds": number(metadata.get("review_seconds")),
                     "review_started_at": review_started.isoformat() if review_started else None,
                     "review_in_progress": reviewing,
-                    "review_eligible": review_eligible(status, activity_state) and not metadata.get("resumed_by"),
+                    "review_eligible": review_eligible(status, activity_state) and reviewable,
                     "review_elapsed_s": (now - review_started).total_seconds() if reviewing else None,
                     "verify": _verify(metadata.get("verify")) or transcript["verify"] or _verify(end.get("verify")),
                     "files_changed": [text(p) for p in files[:1000] if isinstance(p, str)] if isinstance(files, list) else None,

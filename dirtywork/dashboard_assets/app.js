@@ -450,6 +450,7 @@
       const [title, note, waiting] = {
         running: notReady('The worker is still running. Review will be available when it finishes.'),
         unconfirmed: notReady('Wait for the worker to finish before starting review.'),
+        ended: ['Nothing to review', 'The worker never started.', ''],
       }[run.activity_state] || ['Not open for review', 'No ending is recorded for this run.', ''];
       set('review-summary-title', title);
       set('review-summary-note', note);

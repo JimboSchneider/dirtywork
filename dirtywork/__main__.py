@@ -53,7 +53,7 @@ from .sandbox.host import HostSandbox
 from .builtin_tools import default_registry
 from .transcript import Transcript
 from .resume import (ResumeError, build_resume_task, check_resumable, load_prior_run,
-                     preflight_run_worktree, render_transcript_tail, resolve_run_dir)
+                     preflight_run_worktree, process_start, render_transcript_tail, resolve_run_dir)
 from .textfile import MAX_TEXT_CHARS, check_text_length, read_task_file, read_text_file
 from .workspace import (
     WorkspaceError,
@@ -583,6 +583,7 @@ def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
         "image_digest": ctx.image_digest,
         "image_pinned": ctx.image_pinned,
         "host_pid": os.getpid(),
+        "host_start": process_start(os.getpid()),
         "started": datetime.now(timezone.utc).isoformat(),
         "sandbox": ctx.sandbox_mode,
         "allow_commit": bool(args.allow_commit),
