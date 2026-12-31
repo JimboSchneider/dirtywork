@@ -89,12 +89,12 @@
   table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
   th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
   th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-  figure { margin: 2.4rem -3.5rem 2.8rem; }
+  figure { margin: 2.4rem max(-3.5rem, 50% - 50vw + 1rem) 2.8rem; }
   figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
   figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
   .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
   .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
-  @media (max-width: 840px) { figure { margin-left: 0; margin-right: 0; } }
+  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
   .wide { margin-bottom: 0; }
   .wide:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; }
   .full { font-size: .82rem; margin: 0 0 2.1rem; text-align: center; }
@@ -104,6 +104,7 @@
     .wide img { max-width: none; width: 60rem; }
     .wide figcaption { left: 0; position: sticky; }
   }
+  @media print { .full { display: none; } .wide { margin-bottom: 2.8rem; } }
 </style>
 </head>
 <body>
