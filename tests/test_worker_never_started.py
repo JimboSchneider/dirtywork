@@ -543,6 +543,22 @@ def test_a_plain_clean_does_not_delete_what_a_failed_resume_moved_aside(tmp_path
     assert rc == 0 and not stash.exists() and f"removed-stash: {stash}" in out
 
 
+@pytest.mark.parametrize("transcript", ["", None, '{"event": "run_end"}\n{"eve', '{"event": "run_start"}\n'],
+                         ids=["empty", "missing", "cut-off", "started"])
+def test_a_plain_clean_does_not_delete_the_stash_of_an_unfinished_export(tmp_path, repo, monkeypatch, capsys,
+                                                                         transcript):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, resumed_from="old", started="2026-01-02", volume=None)
+    if transcript is None:
+        (run_dir / "transcript.jsonl").unlink()
+    else:
+        (run_dir / "transcript.jsonl").write_text(transcript)
+    stash = stash_dir_for(wt, "slug1")
+    stash.mkdir()
+    shutil.rmtree(wt)
+    rc, out = _clean(capsys)
+    assert rc == 1 and stash.exists() and f"skip-stash: '{stash}': " in out, out
+
+
 def test_a_plain_clean_takes_the_stash_of_a_resume_that_worked(tmp_path, repo, monkeypatch, capsys):
     wt, _, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), resumed_from="old", export_status="ok")
     stash = stash_dir_for(wt, "slug1")

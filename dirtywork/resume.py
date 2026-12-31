@@ -159,11 +159,12 @@ def owner_of_borrowed_worktree(runs_dir: Path, run: dict, slug: str) -> str | No
 
 
 def holds_unproven_work(runs_dir: Path, worktree: Path, stash: Path) -> bool:
-    """A stash folder beside the worktree that can hold the only copy of an earlier run's work: the worker
-    of the resume that made it never started, or that resume's record is gone."""
+    """A stash folder beside the worktree that can hold the only copy of an earlier run's work. Only a
+    finished export of the resume that made it proves that the content came back into the worktree, and
+    only when its worker started."""
     maker = Path(runs_dir) / stash.name.removeprefix(f"{worktree.name}{PRE_RESUME_SUFFIX}-")
     run = run_json_or_none(maker)
-    return run is None or _took_nothing_over(maker, run)
+    return run is None or run.get("export_status") != "ok" or _took_nothing_over(maker, run)
 
 
 def correct_resumed_by(runs_dir: Path, run: dict, slug: str) -> None:

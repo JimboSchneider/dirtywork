@@ -1444,8 +1444,8 @@ def _clean_stashes(data: dict, slug: str, worktree_removed: bool, force: bool, l
     `<worktree>.pre-resume-<slug>` (resume.stash_dir_for). A stash is only ever
     removed when the worktree it belongs beside was removed (or was already gone),
     or, for the one this run made, when --force was given. Every other one is left
-    in place and named: it may be the only copy of a run's work. So may one whose
-    maker never got to work: only --force takes that."""
+    in place and named: it may be the only copy of a run's work. So may one that
+    holds_unproven_work: only --force takes that."""
     if worktree_removed or force:
         for stash in _stash_targets(data, slug, worktree_removed):
             if not force and holds_unproven_work(rundir.RUNS_DIR, Path(data["worktree"]), stash):
