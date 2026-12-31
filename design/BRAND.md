@@ -106,11 +106,10 @@ article do not look like one product, and it does so without a new look. The
 owner preferred it to the three bolder directions. It is the least distinctive
 of the four, and that is accepted.
 
-**Open with the selection:** two lines under "Project-specific anti-patterns"
-were confirmed before it and do not fit D as it was shown. D keeps green as the
-colour of links, buttons and small labels, and it keeps the small labels that
-repeat the menu. Until the owner says which gives way, the pages follow the
-mockup.
+Two lines under "Project-specific anti-patterns" were confirmed before the
+selection and did not fit D as it was shown: D keeps green as the colour of
+links, buttons and small labels, and it keeps the small labels that repeat the
+menu. The owner had both lines reworded to fit D on the same day.
 
 ## What exists today
 
@@ -189,10 +188,13 @@ selection.
 
 - no number without its source and conditions on the same screen;
 - no card that only repeats a list;
-- no small uppercase label that only repeats the heading under it or the
-  menu;
+- no small uppercase label that only repeats the heading under it. A label
+  that repeats the word the reader pressed in the menu is allowed: it says
+  that the reader has arrived (reworded with the selection of D);
 - no shape that looks like a control and is not one;
-- amber and green mean frontier and local, or they are not used.
+- amber means the frontier side and nothing else. Green means the local side,
+  and it is also the site's one accent: links, the main button, small labels
+  and step numbers (reworded with the selection of D).
 
 ## Mark and brand usage
 
