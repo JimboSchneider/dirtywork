@@ -29,6 +29,7 @@ from .resume import (EXPORT_ACCEPTS, ResumeError, earlier_content_note, find_sta
                      load_prior_run, no_finished_export, preflight_run_worktree, stash_dir_for,
                      worktree_belongs_to_repo, worktree_state_and_later,
                      occupied_ways_on, volume_in_use_note, later_run_in_worktree, may_hold,
+                     correct_resumed_by, live_run_in_worktree, owner_of_borrowed_worktree,
                      never_started_refusal, never_started_way_on, worker_never_started)
 from .sandbox import docker_args, docker_cli, export
 from .tools import is_timeout_result
@@ -1325,7 +1326,7 @@ def _foreign_worktree(worktree: str, repo: str) -> str | None:
     return None
 
 
-def _worktree_fate(data: dict) -> tuple[str, tuple | None]:
+def _worktree_fate(data: dict, slug: str) -> tuple[str, tuple | None]:
     """What a clean does to the run's worktree, changing nothing: it "removes" it, finds it "gone" or
     "keeps" it, with the line that says why when there is one. `--force` does not change this answer."""
     worktree = data.get("worktree")
@@ -1338,8 +1339,18 @@ def _worktree_fate(data: dict) -> tuple[str, tuple | None]:
                          f"'{worktree}': shared with the later resume run '{resumed_by}' -- "
                          f"the worktree and branch belong to the newest run in the chain; "
                          f"run `dirtywork runs clean {resumed_by}` to remove them")
-    if not Path(worktree).exists():
+    owner = owner_of_borrowed_worktree(rundir.RUNS_DIR, data, slug)
+    present = Path(worktree).exists()
+    if not (present or owner):
         return "gone", ("absent-worktree", f"'{worktree}': already gone")
+    live = live_run_in_worktree(rundir.RUNS_DIR, data, slug)
+    if live:
+        return "keeps", ("skip-worktree", f"'{worktree}': run {live} is running in it; wait for it or stop it")
+    if owner:
+        holds = "it holds the work" if present else "already gone, but the branch stays: it can hold commits"
+        return "keeps", ("kept-worktree",
+                         f"'{worktree}': {holds} of run {owner}, and the worker of this run never started -- "
+                         f"run `dirtywork runs clean {owner}` to remove what is left")
     foreign = _foreign_worktree(worktree, repo)
     if foreign:
         return "keeps", ("skip-worktree", f"'{worktree}': {foreign}")
@@ -1352,7 +1363,7 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
     the branch -- they belong to the newest run in the chain."""
     worktree = data.get("worktree")
     repo = data.get("repo", "")
-    fate, line = _worktree_fate(data)
+    fate, line = _worktree_fate(data, slug)
     if fate == "gone":
         # Already gone (removed by hand, or by an earlier partial clean): not a
         # refusal. Prune git's bookkeeping and let the run finish cleaning up.
@@ -1403,8 +1414,9 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
 
 def _stash_targets(data: dict, slug: str, worktree_cleared: bool) -> list:
     """The stash folders a clean of run `slug` takes when it takes any: the one that run made and,
-    only when the worktree itself is cleared (removed, or already gone), every other one beside it."""
-    if not data.get("worktree"):
+    only when the worktree itself is cleared (removed, or already gone), every other one beside it. None
+    for a resume that never started: what it moved aside is the work of the run it was to continue."""
+    if not data.get("worktree") or owner_of_borrowed_worktree(rundir.RUNS_DIR, data, slug):
         return []
     worktree = Path(data["worktree"])
     targets = [stash_dir_for(worktree, slug)]
@@ -1417,7 +1429,7 @@ def _log_kept_stashes(data: dict, slug: str, log: list) -> None:
     """A `kept-stash` line for every stash folder left beside a worktree that stays."""
     if not data.get("worktree"):
         return
-    at_risk = _stash_targets(data, slug, _worktree_fate(data)[0] != "keeps")
+    at_risk = _stash_targets(data, slug, _worktree_fate(data, slug)[0] != "keeps")
     for stash in find_stashes(Path(data["worktree"])):
         if not stash.is_dir():
             continue
@@ -1462,7 +1474,7 @@ def _clean_run_dir(run_dir: Path, keep_transcript: bool, log: list) -> None:
 def _force_does(data: dict, slug: str, *, guarded: bool) -> str:
     """What --force does beyond a plain clean, said about this run; "" when nothing. `guarded` says that
     the check that keeps a volume with no finished export applies."""
-    fate = _worktree_fate(data)[0]
+    fate = _worktree_fate(data, slug)[0]
     does = ["skips the check that keeps a volume with no finished export"] if guarded else []
     takes = []
     if fate == "removes":
@@ -1660,6 +1672,7 @@ def _clean_locked(slug: str, *, force: bool) -> tuple:
     if any(action.startswith("skip") for action, _ in log):
         log.append(_kept_run_dir(run_dir, _force_does(data, slug, guarded=True) if guarded else None))
         return log, False
+    correct_resumed_by(rundir.RUNS_DIR, data, slug)
     return log, True
 
 

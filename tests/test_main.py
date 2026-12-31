@@ -1680,6 +1680,19 @@ def test_resume_setup_failure_keeps_worktree(tmp_path, monkeypatch, capsys):
     out = json.loads(capsys.readouterr().out)
     assert rc == 1 and out["status"] == "sandbox_error"
     assert Path(first["worktree"]).is_dir()            # prior work preserved
+    assert "resumed_by" not in json.loads((Path(first["run_dir"]) / "run.json").read_text())
+
+
+def test_a_resume_of_a_failed_resume_takes_over_from_the_first_run_too(tmp_path, monkeypatch, capsys):
+    m, repo, rc = _first_run(monkeypatch, tmp_path, None)
+    first = Path(json.loads(capsys.readouterr().out)["run_dir"])
+    assert m.main(["resume", first.name, "--feedback", "x", "--run-info-file", str(tmp_path / "no" / "f")]) == 1
+    failed = Path(json.loads(capsys.readouterr().out)["run_dir"])
+    assert "resumed_by" not in json.loads((first / "run.json").read_text())
+    patch_provider(monkeypatch, m, lambda base_url=None: _ScriptedClient(base_url, _resume_responses()))
+    m.main(["resume", failed.name, "--feedback", "keep going"])
+    last = Path(json.loads(capsys.readouterr().out)["run_dir"]).name
+    assert [json.loads((d / "run.json").read_text())["resumed_by"] for d in (first, failed)] == [last, last]
 
 
 def _install_docker_fake(monkeypatch, tmp_path, start_calls: list):

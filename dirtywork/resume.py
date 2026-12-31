@@ -10,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .rundir import iter_run_dirs, read_run_json, run_json_or_none
+from .rundir import (RunDirError, iter_run_dirs, read_run_json, run_dir_for, run_json_or_none,
+                     update_run_json)
 from .sandbox import docker_args, docker_cli, export
 from .workspace import read_tree_command
 
@@ -92,24 +93,81 @@ WORKER_EVENTS = ("run_start", "assistant", "tool_result")
 
 
 def worker_never_started(run_dir: Path, run: dict) -> bool:
-    """A Docker run with no finished export whose transcript proves that the worker never started: it
-    can be read, every line of it that is not empty is an event, and none is one of WORKER_EVENTS.
-    Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
-    if not no_finished_export(run):
-        return False
+    """A Docker run with no finished export whose worker never started. Its volume can hold only a copy
+    of the repository or, for a resume, of the worktree."""
+    return no_finished_export(run) and _no_worker_event(run_dir)
+
+
+def _no_worker_event(run_dir: Path) -> bool:
+    """The transcript proves that the worker never started: it can be read, every line of it that is not
+    empty is an event, and none is one of WORKER_EVENTS."""
     try:
         with open(Path(run_dir) / "transcript.jsonl", "r", encoding="utf-8") as fh:
             return all(json.loads(line).get("event") not in WORKER_EVENTS
                        for line in fh if line.strip())
-    except (OSError, ValueError, AttributeError):  # AttributeError: a line that is not an object
+    except (OSError, ValueError, AttributeError, RecursionError):  # AttributeError: a line that is not an object
         return False
+
+
+def _took_nothing_over(run_dir: Path, run: dict) -> bool:
+    """A resume whose worker never started: the worktree and what is in it still belong to an earlier run."""
+    return bool(run.get("resumed_from")) and _no_worker_event(run_dir)
 
 
 def _brought_no_work(run_dir: Path, run: dict) -> bool:
     """True for a run that never started and is not running now: a live one is still in its setup."""
     if run.get("status") == "running" and still_running(run):
         return False
-    return worker_never_started(run_dir, run)
+    return worker_never_started(run_dir, run) or _took_nothing_over(run_dir, run)
+
+
+def continued_runs(run_dir: Path | None) -> list:
+    """The runs whose work a resume of this run takes over: this one and, behind each resume that never
+    started, the run before it. Empty for None, a run that is no resume."""
+    found = []
+    while run_dir is not None and run_dir not in found:
+        found.append(run_dir)
+        run = run_json_or_none(run_dir) or {}
+        try:
+            run_dir = run_dir_for(run["resumed_from"], run_dir.parent) if _took_nothing_over(run_dir, run) else None
+        except (RunDirError, TypeError):  # edited by hand: not a slug
+            break
+    return found
+
+
+def _others_in_worktree(runs_dir: Path, run: dict, slug: str):
+    """(folder, record) of every other run that was recorded with this run's worktree."""
+    worktree = run.get("worktree")
+    for run_dir in iter_run_dirs(runs_dir) if worktree else ():
+        other = None if run_dir.name == slug else run_json_or_none(run_dir)
+        if other is not None and other.get("worktree") == worktree:
+            yield run_dir, other
+
+
+def live_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
+    """The slug of another run that is at work in this run's worktree now, its setup included."""
+    return next((run_dir.name for run_dir, other in _others_in_worktree(runs_dir, run, slug)
+                 if other.get("status") == "running" and still_running(other)), None)
+
+
+def owner_of_borrowed_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
+    """For a resume that never started: the slug of the run whose work came into the worktree last. None
+    for every other run, and when no such record is left."""
+    if not _took_nothing_over(Path(runs_dir) / slug, run):
+        return None
+    return later_run_in_worktree(runs_dir, {"worktree": run.get("worktree")}, slug)
+
+
+def correct_resumed_by(runs_dir: Path, run: dict, slug: str) -> None:
+    """Before the record of a resume that never started goes: when the earlier run names it in
+    `resumed_by` (0.16.0 and older set that before the worker started), let it name the run that did
+    bring work in, or none."""
+    if not _took_nothing_over(Path(runs_dir) / slug, run):
+        return
+    for run_dir, other in _others_in_worktree(runs_dir, run, slug):
+        if other.get("resumed_by") == slug:
+            took_over = later_run_in_worktree(runs_dir, {**other, "resumed_by": None}, run_dir.name)
+            update_run_json(run_dir, lambda current: {**current, "resumed_by": took_over})
 
 
 def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
@@ -118,11 +176,9 @@ def later_run_in_worktree(runs_dir: Path, run: dict, slug: str) -> str | None:
     in from its start and, with a finished export, as late as that export: `runs export` of an earlier run
     can be after this one started. Times are UTC ISO text, so text order is time order. A run that never
     started brought no work in, so it does not count."""
-    worktree = run.get("worktree")
     last_time, last = str(run.get("started") or ""), None
-    for run_dir in iter_run_dirs(runs_dir) if worktree else ():
-        other = None if run_dir.name == slug else run_json_or_none(run_dir)
-        if other is None or other.get("worktree") != worktree or _brought_no_work(run_dir, other):
+    for run_dir, other in _others_in_worktree(runs_dir, run, slug):
+        if _brought_no_work(run_dir, other):
             continue
         keys = ("started", "ended", "exported_at") if other.get("export_status") == "ok" else ("started",)
         came_in = max(str(other.get(key) or "") for key in keys)

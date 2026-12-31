@@ -313,8 +313,7 @@ def test_sigterm_on_resume_before_run_json_is_deferred_then_interrupted(
     payload = json.loads(capsys.readouterr().out)
     _assert_interrupted(payload, rc)
     assert payload["worktree"] == first["worktree"]
-    prior = json.loads((Path(first["run_dir"]) / "run.json").read_text())
-    assert prior["resumed_by"] == Path(payload["run_dir"]).name
+    assert "resumed_by" not in json.loads((Path(first["run_dir"]) / "run.json").read_text())
     _assert_handlers_restored(sentinel)
 
 
