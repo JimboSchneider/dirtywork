@@ -153,7 +153,8 @@ def test_export_with_the_worktree_gone_names_no_run_to_resume(tmp_path, repo, mo
 
 
 @pytest.mark.parametrize("extra, later", [
-    ({}, None), ({"status": "running", "host_pid": "me"}, "b"), ({"export_status": "ok"}, "b")])
+    ({}, None), ({"status": "running", "host_pid": "me"}, "b"), ({"export_status": "ok"}, "b"),
+    ({"status": "running", "host_pid": "me", "host_start": "another start"}, None)])
 def test_a_run_that_never_started_brought_no_work_in(tmp_path, extra, later):
     wt = tmp_path / "wt"
     if extra.get("host_pid"):

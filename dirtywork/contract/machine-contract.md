@@ -262,7 +262,9 @@ recorded, the run is not recorded as `running`, its transcript is there but
 cannot be read, a `run.json` cannot be read or written, or what to do with the
 volume of a closed run cannot be worked out (`--all` goes on with the other
 runs); or the runs cannot be listed, and none is closed. A process id that another program has
-taken over counts as alive, and the message names it.
+taken over is told from the run's own by the recorded `host_start`, and a run with a verdict counts
+as over. When neither settles it (no verdict, and a start that was not recorded or cannot be read)
+the process counts as alive, and the message names it.
 
 `dashboard` runs until Ctrl-C (exit 0), prints its local URL and records directory
 as human-readable startup text, and exits 2 on invalid ports or binding errors.

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dirtywork import resume
 from dirtywork.resume import (
     RESUME_MARKER,
     RESUME_TAIL_CHARS,
@@ -17,9 +18,11 @@ from dirtywork.resume import (
     load_prior_run,
     pid_alive,
     preflight_run_worktree,
+    process_start,
     render_transcript_tail,
     resolve_run_dir,
     stash_dir_for,
+    still_running,
     worktree_belongs_to_repo,
 )
 from dirtywork.rundir import write_run_json
@@ -376,3 +379,36 @@ def test_build_resume_task_strips_both_markers_so_blocks_never_stack():
 
 def test_a_number_too_large_for_a_process_id_is_not_alive():
     assert pid_alive(2 ** 40) is False
+
+
+def test_the_start_of_a_process_reads_the_same_in_every_time_zone_and_language(monkeypatch):
+    start = process_start(os.getpid())
+    assert start
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    assert process_start(os.getpid()) == start
+    assert process_start(2 ** 22 + 12345) is None
+
+
+@pytest.mark.parametrize("more,current,working", [
+    ({}, "start A", True),
+    ({"host_start": None}, "start A", True),
+    ({"host_start": "start A"}, "start A", True),
+    ({"host_start": "start A"}, None, True),
+    ({"host_start": "start A"}, "start B", False),
+    ({"host_start": "start A", "verdict": "reject"}, "start A", False),
+    ({"verdict": "reject"}, "start A", False),
+], ids=["older-record", "start-not-known", "same-process", "start-not-readable", "another-process",
+        "judged", "judged-older-record"])
+def test_a_live_process_number_counts_only_while_it_can_be_the_run(monkeypatch, more, current, working):
+    monkeypatch.setattr(resume, "process_start", lambda pid: current)
+    run = {"status": "running", "host_pid": 7, **more}
+    assert still_running(run, alive=lambda pid: pid == 7) is working
+    assert still_running(run, alive=lambda pid: False) is False
+
+
+def test_a_reused_process_number_does_not_block_a_resume(tmp_path):
+    prior = _prior(tmp_path, status="running", host_pid=os.getpid(), host_start="another start")
+    check_resumable(prior)
+    with pytest.raises(ResumeError, match="still in progress"):
+        check_resumable({**prior, "host_start": process_start(os.getpid())})

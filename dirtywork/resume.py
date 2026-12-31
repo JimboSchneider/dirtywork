@@ -6,6 +6,8 @@ from __future__ import annotations
 import glob
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 from .rundir import iter_run_dirs, read_run_json, run_json_or_none
@@ -85,15 +87,19 @@ def no_finished_export(run: dict) -> bool:
     return bool(run.get("volume")) and run.get("export_status") != "ok"
 
 
+# One of these events in a transcript proves that the worker started.
+WORKER_EVENTS = ("run_start", "assistant", "tool_result")
+
+
 def worker_never_started(run_dir: Path, run: dict) -> bool:
     """A Docker run with no finished export whose transcript proves that the worker never started: it
-    can be read, every line of it that is not empty is an event, and none is run_start, assistant or
-    tool_result. Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
+    can be read, every line of it that is not empty is an event, and none is one of WORKER_EVENTS.
+    Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
     if not no_finished_export(run):
         return False
     try:
         with open(Path(run_dir) / "transcript.jsonl", "r", encoding="utf-8") as fh:
-            return all(json.loads(line).get("event") not in ("run_start", "assistant", "tool_result")
+            return all(json.loads(line).get("event") not in WORKER_EVENTS
                        for line in fh if line.strip())
     except (OSError, ValueError, AttributeError):  # AttributeError: a line that is not an object
         return False
@@ -101,7 +107,7 @@ def worker_never_started(run_dir: Path, run: dict) -> bool:
 
 def _brought_no_work(run_dir: Path, run: dict) -> bool:
     """True for a run that never started and is not running now: a live one is still in its setup."""
-    if run.get("status") == "running" and pid_alive(run.get("host_pid")):
+    if run.get("status") == "running" and still_running(run):
         return False
     return worker_never_started(run_dir, run)
 
@@ -282,6 +288,34 @@ def pid_alive(pid) -> bool:
     return True
 
 
+def process_start(pid) -> str | None:
+    """A text that tells this process from every other one that had or will have its number; None when
+    the system does not say. Only for comparing: on Linux it counts from the boot, so that a changed
+    clock (WSL2 after a sleep) changes nothing."""
+    try:
+        if sys.platform.startswith("linux"):
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            # The name, in brackets, can hold anything. The start is field 22, the 20th after it.
+            return f"{boot} {stat.rpartition(')')[2].split()[19]}"
+        shown = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=5, env={"LC_ALL": "C", "TZ": "UTC"})
+        return shown.stdout.strip() or None
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def still_running(run: dict, alive=pid_alive) -> bool:
+    """Whether the process of a run that is recorded as running still works on it. A verdict is only
+    taken when the work is over. A live process with the run's number is another one only when both
+    starts are known and differ; else it counts as the run, because a live run must never look dead."""
+    if run.get("verdict") or not alive(run.get("host_pid")):
+        return False
+    recorded = run.get("host_start")
+    current = process_start(run["host_pid"]) if recorded else None
+    return current is None or current == recorded
+
+
 def _gerund(action: str) -> str:
     """Minimal English gerund formation for the two verbs preflight_run_worktree
     actually conjugates ('resume' -> 'resuming', 'snapshot' -> 'snapshotting')
@@ -332,7 +366,7 @@ def preflight_run_worktree(prior: dict, *, alive=pid_alive, action: str = "resum
     `dirtywork resume`, the default; 'snapshot' for `runs snapshot`, which
     passes it explicitly). Raises ResumeError; the message says why."""
     gerund = _gerund(action)
-    if prior.get("status") == "running" and alive(prior.get("host_pid")):
+    if prior.get("status") == "running" and still_running(prior, alive):
         raise ResumeError(f"run {prior['slug']} is still in progress (pid {prior['host_pid']}); "
                           f"wait for it or stop it before {gerund}")
     worktree = Path(prior["worktree"])
