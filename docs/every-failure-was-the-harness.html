@@ -155,6 +155,12 @@
   p { margin: 1rem 0; }
   a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
   a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
+  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 44rem; padding: .5rem 1.25rem 0; }
+  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
+  .site a:hover { color: var(--ink); text-decoration: underline; }
+  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
+  .site .home span { color: var(--local); }
+  .site + .wrap > header { padding-top: 2.75rem; }
   ul, ol { padding-left: 1.4rem; margin: 1rem 0; }
   li { margin: 0.45rem 0; }
   li::marker { color: var(--ink-faint); }
@@ -251,6 +257,7 @@
 </head>
 <body>
 
+<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
 <div class="wrap">
 <header>
   <p class="eyebrow">Session postmortem · 2026-08-16 → 08-17 · part three</p>
