@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>One Line, One Report · dirtywork</title>
+<meta name="description" content="dirtywork 0.16.0: the dashboard opens on one line that says what needs you, the review keeps up with you, and dirtywork batch runs several briefs at once with one report.">
+<link rel="canonical" href="https://dirtywork.run/one-line-one-report.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="One Line, One Report">
+<meta property="og:description" content="dirtywork 0.16.0: the dashboard opens on one line that says what needs you, the review keeps up with you, and dirtywork batch runs several briefs at once with one report.">
+<meta property="og:url" content="https://dirtywork.run/one-line-one-report.html">
+<meta property="og:image" content="https://dirtywork.run/assets/worker-observatory-light.png">
+<meta property="og:image:alt" content="The Worker Observatory dashboard, with illustrative sample runs.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="One Line, One Report">
+<meta name="twitter:description" content="dirtywork 0.16.0: the dashboard opens on one line that says what needs you, the review keeps up with you, and dirtywork batch runs several briefs at once with one report.">
+<meta name="twitter:image" content="https://dirtywork.run/assets/worker-observatory-light.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "One Line, One Report",
+  "description": "dirtywork 0.16.0: the dashboard opens on one line that says what needs you, the review keeps up with you, and dirtywork batch runs several briefs at once with one report.",
+  "datePublished": "2026-12-31",
+  "dateModified": "2026-12-31",
+  "url": "https://dirtywork.run/one-line-one-report.html",
+  "image": "https://dirtywork.run/assets/worker-observatory-light.png",
+  "author": { "@type": "Organization", "name": "Dirt Simple Solutions" },
+  "publisher": { "@type": "Organization", "name": "Dirt Simple Solutions" }
+}
+</script>
+<style>
+  :root {
+    --bg: #F7F8F6;
+    --bg-raise: #FFFFFF;
+    --bg-inset: #EEF1ED;
+    --ink: #1B221D;
+    --ink-soft: #4A544D;
+    --ink-faint: #657069;
+    --line: #D9DFDA;
+    --local: #0E7A4E;
+    --frontier: #A66A1E;
+    --code-bg: #10150F;
+    --code-ink: #D6E2D6;
+    --code-dim: #7C8A7D;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111611; --bg-raise: #171D17; --bg-inset: #1C231C;
+      --ink: #E4EAE4; --ink-soft: #A7B2A8; --ink-faint: #828E84;
+      --line: #2A322A; --local: #4EC58C; --frontier: #D9A468;
+      --code-bg: #0B0F0B; --code-ink: #CFDCCF; --code-dim: #6E7B6F;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
+    font-size: 1.0625rem; line-height: 1.65;
+  }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
+  .display, h1, h2, h3 { font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; }
+  .mono, code, pre { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
+  header { padding: 4.5rem 0 2.4rem; }
+  .eyebrow { color: var(--local); font-family: ui-monospace, "SF Mono", monospace; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 1.1rem; }
+  h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-weight: 700; line-height: 1.06; letter-spacing: -.02em; margin: 0 0 1.25rem; text-wrap: balance; }
+  .standfirst { color: var(--ink-soft); font-size: 1.2rem; line-height: 1.55; max-width: 40rem; margin: 0; }
+  .standfirst strong { color: var(--ink); }
+  section { margin-top: 3.5rem; }
+  h2 { border-top: 1px solid var(--line); font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin: 0 0 1.2rem; padding-top: 1.5rem; text-wrap: balance; }
+  h3 { font-size: 1.08rem; margin: 2rem 0 .6rem; }
+  p { margin: 1rem 0; }
+  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
+  ul { margin: 1rem 0; padding-left: 1.4rem; }
+  li { margin: .45rem 0; }
+  blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
+  blockquote p { margin: .45rem 0; }
+  pre { background: var(--code-bg); border-radius: 9px; color: var(--code-ink); font-size: .86rem; line-height: 1.65; overflow-x: auto; padding: 1.15rem 1.25rem; }
+  code { font-size: .88em; }
+  table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
+  th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+  figure { margin: 2.4rem -3.5rem 2.8rem; }
+  figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
+  figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
+  .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
+  .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
+  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <p class="eyebrow">Release · 2026-12-31</p>
+    <h1>One Line, One Report</h1>
+    <p class="standfirst">dirtywork 0.16.0 is on PyPI. <strong>The dashboard says what needs you in one line, and dirtywork batch runs several briefs at once with one report.</strong></p>
+  </header>
+    <p>On Monday my dashboard said 440 runs were waiting for review. That wasn't true in any way that mattered. 301 of them were benchmarks, tests and trials, which pass or fail on their own checks and never need me. The page opened on lifetime totals, the list had no dates, and after every review I went hunting for the next run by hand.</p>
+    <p>dirtywork 0.16.0 is on PyPI, and it fixes that. It also adds <code>dirtywork batch</code>, for when you have ten small jobs and don't want to start ten runs. If you haven't seen dirtywork yet, the <a href="https://youtu.be/BZZpc1zOlwk">two-minute intro</a> covers what it is.</p>
+  <section>
+    <h2>One line that says what needs you</h2>
+    <p>The Worker Observatory now opens on a sentence: "Nothing is running. 4 runs are waiting for review." and a <strong>Review the newest</strong> button. Pick a repository and the line counts only that repository.</p>
+    <p>Benchmarks and demos no longer count as waiting. A run typed "Demos &amp; benchmarks" gets a muted "Benchmark or demo" label and its own count in Outcomes. You can still give it a verdict, and changing its type puts it back on the list.</p>
+    <p>Runs are grouped by day: Today, Yesterday, Earlier. Each row says when it started, how long it took, and how it ended in plain words: Worker finished, Check failed, Stopped at the turn limit, Timed out, Ended with no changes.</p>
+  </section>
+
+  <section>
+    <h2>A review that keeps up with you</h2>
+    <p>Press <strong>Start Review</strong> and the timer, Accept, Reject and Add note follow you down the diff. <strong>Open all files</strong> opens every changed file at once. After you decide, the row shows the result and your review time, and <strong>Next run to review</strong> opens the next one. The page never moves on by itself and never starts the timer for you. If you review by keyboard, the focus goes to the timer after Start Review, so a second Enter can't accept anything by accident.</p>
+  </section>
+
+  <section>
+    <h2>Knowing when a run ends</h2>
+    <p>While a run is working, the tab title says "1 running · dirtywork". When one ends while you're somewhere else, it says "Ended:" and the task's title. There's also a switch, off by default: <strong>Notify me when a run finishes</strong>. You get one browser notification per run, and clicking it opens that run. The page looks again about five seconds after a run ends and only tells you about an ending that stayed the same. If nothing shows up, use <strong>Send a test notification</strong>. On my Mac, both Chrome's macOS notification setting and a Focus mode were in the way. It only works while the dashboard is open in a tab.</p>
+    <p>No text is smaller than 12px now, and sizes follow your browser's text size.</p>
+  </section>
+
+  <section>
+    <h2>One report</h2>
+    <p><code>dirtywork batch</code> takes a list of small, independent briefs for one repository, keeps four of them working at a time, and ends with one report:</p>
+<pre><code>dirtywork batch briefs.json --repo ~/repos/site --name footer-links --verify "node --test"</code></pre>
+    <p>A brief can bring its own check, model or limits. If any brief is wrong, nothing starts, and each wrong one is listed by its number with its first problem. Ctrl-C stops the whole batch and still gives you the report.</p>
+    <p>Each brief is an ordinary run in its own worktree, so you review, resume and judge it like any other. <code>dirtywork runs list --batch footer-links</code> shows them together, and so does the new <strong>Batch</strong> choice in the dashboard, which keeps Next run to review inside the batch.</p>
+    <p>It doesn't order the briefs or merge their results. A brief that needs another's work belongs in a later batch.</p>
+  </section>
+
+  <section>
+    <h2>Faster</h2>
+    <p>Running briefs side by side is the point of <code>batch</code>. In a trial with four briefs, each checked by dirtywork's full test suite, the four took 68 seconds side by side and 238 seconds one after another, all of them correct. That was on a Mac with 12 cores for Docker and 3 CPUs and 6 GB for each run.</p>
+    <p>The dashboard got faster too. With 780 made-up runs, each refresh of the page went from 43.7 ms of browser work to 6.6 ms, and a key press in the search field from 33 ms to between 2.7 and 5.4 ms. A long run list no longer makes the page feel slow.</p>
+  </section>
+
+  <section>
+    <h2>Also in 0.16.0</h2>
+    <ul>
+      <li><code>dirtywork init --agent grok</code> sets up Grok Build as the orchestrator.</li>
+      <li><code>dirtywork runs list --repo PATH</code> lists one repository's runs, and each run records its reasoning effort.</li>
+      <li>The README says what to do when a run is stopped partway. Unfinished work never counts as accepted.</li>
+      <li>The dashboard and the website have a tab icon.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Try it</h2>
+<pre><code>pipx upgrade dirtywork        # or: pipx install dirtywork
+dirtywork dashboard --open</code></pre>
+    <p>It's still a beta. It works on my setup, Bionic serving Qwen3.6 with Claude Code as the orchestrator. Codex CLI and Grok Build have driven it in smaller tests, and it's young everywhere else. If it breaks on yours, tell me what happened.</p>
+    <p>Claude wrote and tested the dashboard change first, and then dirtywork 0.15.0 had a local model rebuild it from fourteen briefs, byte for byte, in 16 runs. How that went is the next post.</p>
+  </section>
+
+  <p class="footnote">Claude drafted this post from the 0.15.1 and 0.16.0 designs, the run ledgers and the dashboard itself. Jim tried the dashboard mockup and approved both designs.</p>
+</main>
+</body>
+</html>
