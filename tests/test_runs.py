@@ -866,6 +866,28 @@ def test_clean_keeps_worktree_shared_with_a_later_resume(tmp_path, repo, monkeyp
     assert rc == 0
 
 
+def test_clean_keeps_worktree_when_resume_never_started(tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = repo / ".worktrees" / "dw-first"
+    _git(repo, "worktree", "add", "-b", "dirtywork/first", str(wt), "HEAD")
+    (wt / "uncommitted.txt").write_text("keep me\n")
+    run_dir = _write_run(tmp_path / "runs", "second", {
+        "status": "sandbox_error", "repo": str(repo), "worktree": str(wt),
+        "container": None, "volume": None, "branch": "dirtywork/first",
+        "resumed_from": "first",
+    })
+    (run_dir / "transcript.jsonl").write_text('{"event": "sandbox_reset"}\n')
+    rc = runs.cmd_clean(_clean_args("second", force=True))
+    out = capsys.readouterr().out
+    assert "kept-worktree" in out
+    assert "first" in out
+    assert wt.exists()
+    assert (wt / "uncommitted.txt").read_text() == "keep me\n"
+    assert "dirtywork/first" in _git(repo, "branch", "--list", "dirtywork/first").stdout
+    assert not run_dir.exists()
+    assert rc == 0
+
+
 def test_clean_keep_transcript_preserves_transcript_and_run_json(tmp_path, repo, monkeypatch, capsys):
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
     run_dir = _write_run(tmp_path / "runs", "slug1", {

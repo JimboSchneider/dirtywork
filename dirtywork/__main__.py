@@ -1019,8 +1019,6 @@ def _execute(ctx: RunContext, args, client) -> int:
     tell(f"worktree:   {ctx.worktree}")
 
     _write_run_json_start(run_dir, ctx, args)
-    if ctx.prior_run_dir is not None:
-        _update_run_json(ctx.prior_run_dir, mark_ended=False, resumed_by=ctx.slug)
 
     # ---- run ----
     # Everything from here on is wrapped in one boundary so the machine
@@ -1042,6 +1040,8 @@ def _execute(ctx: RunContext, args, client) -> int:
         sandbox, cfg = _make_sandbox(args, ctx=ctx, run_dir=run_dir, transcript=transcript)
         sandbox_info = _build_sandbox(sandbox, cfg, args, ctx)
         sandbox_started = True
+        if ctx.prior_run_dir is not None:
+            _update_run_json(ctx.prior_run_dir, mark_ended=False, resumed_by=ctx.slug)
         sandbox.export_pending = True  # stop() keeps the volume until an export finishes; unused in host mode
         # Issue #211: a SIGTERM or SIGHUP held since the slug was made is
         # raised here. run.json exists and the sandbox is whole and bound, so
