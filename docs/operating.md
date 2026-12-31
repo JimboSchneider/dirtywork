@@ -97,6 +97,18 @@ A finished worker is not an accepted result, so the two are said apart:
 | Superseded | a later run continued this one |
 | Benchmark or demo | no verdict, and not counted as waiting |
 
+A run whose worker never started, because its container failed to start for example,
+has no label here and does not wait for a review: there is nothing to look at, and the
+run itself says **Nothing to review**. (A resume that was killed during its setup says
+**Not open for review** until you close it with `runs end`.) That needs proof in the run's
+own records. When the transcript is missing, when it or `run.json` is damaged, or when a
+first run was killed before it recorded an end, the run stays on the list. After a `resume`
+that never started, the earlier run waits for its review as before. Only when that run's
+record is gone (after you cleaned that run, for example), or an older version has already
+marked it as continued, does the failed resume stay on the list, because it may then be the
+only entry that leads to the work. If you have cleaned the earlier run, clean the failed
+resume too.
+
 The ending beside it is the recorded status in words, such as **Worker finished**,
 **Check failed**, **Stopped at the turn limit** or **Changes could not be
 exported**. A run that stored no reason reads **Ending not recorded**. Hover over
@@ -634,11 +646,15 @@ of whether the run is still going:
   volume may hold work and what to do next. It refuses a run whose process is
   alive, one with no usable process id in its record, and one whose transcript
   is there but cannot be read; `--all` skips a run whose process is alive.
-  A process id means something only on the machine that started the run, and
-  another program may have taken over the number: the message names it so that
-  you can look. If it is another program, run the command again when that
-  program has ended. A closed run counts in the dashboard's median duration,
-  with the time from its start to its last transcript entry.
+  A process id means something only on the machine that started the run. When
+  another program has taken over the number, dirtywork sees that by the start of
+  the process, which each run records (`host_start`), and a run with a verdict
+  counts as over in any case. Only a run without a verdict whose start cannot be
+  compared (a record from an older release, or a system that did not say) can
+  still be held up by another program: the message names the number so that you
+  can look; run the command again when that program has ended. A closed run
+  counts in the dashboard's median duration, with the time from its start to its
+  last transcript entry.
 - `dirtywork runs show <slug> [--diff] [--markdown] [--out FILE]` — the run's
   summary fields, its full `run.json`, and a timeline reconstructed from the
   transcript; `--diff` also prints `diff.patch`. `--markdown` renders the same
@@ -734,9 +750,10 @@ of whether the run is still going:
     next. For a run whose worker never started (see
     [Resuming a run](#resuming-a-run)) it says what the volume can hold,
     and then: a first run may be removed with `--force`; for a resumed run,
-    resume the earlier run. (To remove only that volume and keep the worktree,
-    look into it first, as below, and then run `docker volume rm
-    dw-<slug>-work`. If Docker says that the volume is in use, first remove
+    resume the earlier run. `--force` removes such a resumed run too, and keeps
+    the worktree as long as the record of a run that worked in it is there. (To
+    remove only that volume, look into it
+    first, as below, and then run `docker volume rm dw-<slug>-work`. If Docker says that the volume is in use, first remove
     the leftover containers with `docker rm -f dw-<slug> dw-<slug>-export`.)
     With the worktree gone it says how to read the
     volume by hand, as below. Otherwise, where `runs export` would accept the worktree, it says to run
@@ -761,10 +778,12 @@ of whether the run is still going:
     only if its labels match this run. `--force` also removes the worktree with
     any uncommitted changes in it, and the stash folder this run made. It
     deletes the other stash folders beside the worktree only when the worktree
-    itself is removed or is already gone; a plain clean that removes the
-    worktree does the same. The worktree (after a failed or killed resume, say)
-    and a stash folder can each hold the only copy of a run's work: look at it
-    or move it first. The `--force` text of a refusal says what it would remove
+    itself is removed or is already gone. A plain clean that removes the
+    worktree, or finds it gone, does the same, but since 0.16.1 only with a stash
+    folder whose maker worked and finished its export. It keeps any other: a
+    `skip-stash` line names it, and the run's record stays. The
+    worktree and a stash folder can each hold the
+    only copy of a run's work: look at it or move it first. The `--force` text of a refusal says what it would remove
     and delete for that run, with the paths. When a clean gets past the run's status check
     and leaves a stash folder beside a worktree it did not remove, a
     `kept-stash` line names each one.
@@ -780,6 +799,23 @@ of whether the run is still going:
   - a run whose worktree was taken over by a later `resume`
     (`resumed_by` set) keeps its worktree and branch — they belong to the
     newest run in the chain; clean that run instead.
+  - a `resume` whose worker never started owns neither. Its clean, with
+    `--force` too, keeps the worktree, the branch and a stash folder that it
+    made, and the `kept-worktree` line names the run whose work they hold.
+    With `--force` its volume and its run directory go. A plain clean does the
+    same when the volume no longer exists, which is the usual case after a
+    failed start; otherwise it keeps both, as the `skip-volume` line above
+    says. Where an older version had marked the earlier run as continued by
+    it, that mark is corrected. When no record of a run that worked in the
+    worktree is left, this run is cleaned like any other: `--force` then
+    removes the worktree with everything in it, the branch and the stash
+    folder. Look at them or move them first.
+  - never touches a worktree in which another run is still running, not even
+    with `--force`. A `skip-worktree` line names the running run, and the
+    record of the run you wanted to clean stays. Only a run that is already
+    marked as continued (`resumed_by`) is cleaned as described above: a
+    `kept-worktree` line names the run that continued it, and its own record
+    goes.
   - only ever removes the worktree dirtywork itself created for the run
     (`<repo>/.worktrees/dw-<slug>`, a linked worktree of the recorded repo)
     — an edited `run.json` cannot point it at another worktree; a worktree
@@ -1095,6 +1131,12 @@ are not part of the installed package.
   — `--repo`'s git object store failed validation (a symlinked or missing
   `objects` directory, or one that escapes the git common dir). Verify
   the repo with `git -C <repo> fsck`, or use `--sandbox none`.
+- **status `sandbox_error` with `turns` null, usually after a second** — the
+  sandbox could not be set up (the container did not start, or its preparation
+  failed), so the worker never started. The worktree and branch of a
+  new run are removed again and there is nothing to review: read `final_message`
+  and launch the run again. After a `resume`, the earlier run and its worktree are
+  as they were: resume that run again.
 - **status `sandbox_error`** — a docker command failed or timed out mid-run
   (daemon hang, container killed unexpectedly twice in a row, etc.); the
   worktree may be partially or not exported. Check `run_end.error` in the
