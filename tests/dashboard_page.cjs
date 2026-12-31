@@ -72,6 +72,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 // `server.post(run, body)` changes a run as a review request would (a promise holds back its answer);
 // `server.now` is the browser's clock.
 // `server.away` takes the focus from the window; `server.Notification` is the browser's, none by default.
+// `server.stored` is what the browser's storage holds at the start; the opened page gives that storage back as `stored`.
 async function openPage(server) {
   const nodes = new Map();
   const listeners = {};
@@ -83,7 +84,7 @@ async function openPage(server) {
   const windowListeners = {};
   const document = {hidden: false, activeElement: null, listeners,
     createElement: tag => new Node(tag, document),
-    getElementById: id => nodes.get(id) || null,
+    getElementById: id => nodes.get(id) || document.body.querySelector(`[id="${id}"]`),
     querySelectorAll: () => [],
     hasFocus: () => !server.away,
     addEventListener: listen(listeners)};
@@ -96,6 +97,17 @@ async function openPage(server) {
     node.disabled = /\sdisabled(\s|$)/.test(rest);
     node.className = rest.match(/\sclass="([^"]*)"/)?.[1] || '';
     nodes.set(node.id, node);
+  }
+  // The options written in index.html: a browser's select takes only the value of an option it has.
+  for (const [, id, options] of read('index.html').matchAll(/<select id="([^"]*)"[^>]*>((?:<option[^>]*>[^<]*<\/option>)+)/g)) {
+    for (const [, value, text] of options.matchAll(/<option value="([^"]*)">([^<]*)/g)) {
+      const option = new Node('option', document);
+      option.value = value; option.textContent = text;
+      nodes.get(id).append(option);
+    }
+    let chosen = nodes.get(id).children[0].value;
+    Object.defineProperty(nodes.get(id), 'value', {get: () => chosen,
+      set: value => { chosen = nodes.get(id).querySelectorAll('option').some(option => option.value === value) ? value : ''; }});
   }
   const summary = {total: 0, active: 0, awaiting_review: 0, demos_without_verdict: 0, cleanup: 0, rejected: 0, ...server.summary};
   const answer = (url, options) => {
@@ -127,7 +139,7 @@ async function openPage(server) {
   await settle();
   const $ = id => document.getElementById(id);
   const tick = async every => { for (const interval of intervals) if (interval.every === every) interval.listener(); await settle(); };
-  return {$, document, windowListeners, tick, refresh: () => tick(3000),
+  return {$, document, windowListeners, stored, tick, refresh: () => tick(3000),
     press: async id => { $(id).focus(); $(id).click(); await settle(); },
     rows: () => $('run-list').children.filter(node => node.dataset.slug),
     choose: async slug => { $('run-list').children.find(node => node.dataset.slug === slug).click(); await settle(); }, settle};
