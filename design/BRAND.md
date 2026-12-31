@@ -4,12 +4,13 @@
 dirtywork looks and feels like: the website (dirtywork.run, the pages under
 `docs/`) and the dashboard (`dirtywork/dashboard_assets/`).
 
-**Status: step zero.** dirtywork shipped before this file existed. This file
-gathers what the specs already decided and what the product shows today. The
-owner confirmed the identity on 2026-12-31. No visual direction has been
-selected yet, so the sections from "Selected design direction" on are open,
-and no significant interface work starts from this file until they are filled
-in.
+**Status: a direction is selected.** dirtywork shipped before this file
+existed. This file gathers what the specs already decided and what the product
+shows today. The owner confirmed the identity on 2026-12-31 and selected
+direction D on the same day. Its grammar and its tokens are below, and they
+hold for the website. The dashboard keeps its own look until the owner decides
+otherwise. Three points under "Mark and brand usage" are still open; the build
+of D uses the mark as the home page does today and changes nothing about it.
 
 Each statement carries one of these marks:
 
@@ -17,6 +18,8 @@ Each statement carries one of these marks:
 - **Observed**: what the product shows today. Nobody decided it as a rule.
 - **Confirmed**: proposed while this file was gathered, and approved by the
   owner on 2026-12-31.
+- **Selected**: part of direction D, which the owner selected on 2026-12-31
+  from a mockup of the home page and of one article.
 - **Open**: not decided.
 
 ## Product identity
@@ -76,18 +79,20 @@ Each statement carries one of these marks:
 
 ## Visual metaphor(s)
 
-**Open.** The words of the product already point to several pictures, and no
-one of them shapes the layout, the type or the shapes today:
+**Selected: the receipt and the run record.** Direction D shows a run as a
+run record and a number as a receipt: what it is, where it comes from, and what
+the reviewer decided. The words of the product point to more pictures than
+these two:
 
-- the receipt and the ledger ("Receipts, not testimonials", the scoreboard);
+- the receipt and the ledger ("Receipts, not testimonials", the scoreboard):
+  the form of every figure and every table;
 - the run record (the terminal block with a real run under an article's title,
-  the stage bar Started / Activity / Verify / Review);
+  the stage bar Started / Activity / Verify / Review): the form of every run;
 - the two seats (frontier and local, judgment and electricity, the handoff
-  between them);
-- the workshop (dirty work, grunt work, the chainsaw and the string);
-- the control room ("Mission control.", "Worker Observatory").
-
-Choosing among them is part of choosing the direction.
+  between them): they stay as the pair of role cards and as the two colours;
+- the workshop (dirty work, grunt work, the chainsaw and the string) and the
+  control room ("Mission control.", "Worker Observatory"): they stay in the
+  words and shape nothing.
 
 ## Selected design direction
 
@@ -111,9 +116,123 @@ selection and did not fit D as it was shown: D keeps green as the colour of
 links, buttons and small labels, and it keeps the small labels that repeat the
 menu. The owner had both lines reworded to fit D on the same day.
 
+## Visual grammar
+
+The rules of direction D, for the website. Each is **Selected** unless it
+carries another mark. A line marked **Open** names a form that the mockup did
+not show: it is built as the line says, and it stays open until the owner has
+seen it on the pages.
+
+### Typography
+
+- One sans face for headings and for reading: Inter where the reader's machine
+  has it, otherwise the system's own sans. No font is loaded (**Recorded**,
+  home page spec). No serif.
+- Monospace only for what was typed or recorded (commands, logs, flags, file
+  names, the recorded cells of a table) and for small labels, dates and the
+  numbers of sections.
+- Italics are no style of their own. An emphasised word stays italic.
+- Uppercase only in the small label.
+
+| Text | Size | Weight | Line height | Tracking |
+|---|---|---|---|---|
+| headline of the home page | clamp(2.6rem, 6.4vw, 4.5rem) | 700 | 1.02 | -0.035em |
+| section heading of the home page | clamp(2rem, 4vw, 3rem) | 700 | 1.1 | -0.03em |
+| title of an article | clamp(2.2rem, 6vw, 3.1rem) | 700 | 1.05 | -0.035em |
+| standfirst | 1.15rem, soft ink | 400 | 1.55 | 0 |
+| section heading of an article | clamp(1.4rem, 3vw, 1.6rem) | 700 | 1.2 | -0.025em |
+| heading inside a section (**Open**) | 1.25rem | 600 | 1.3 | -0.02em |
+| reading text and lists | 1.125rem, reading ink | 400 | 1.7 | 0 |
+| quote (**Open**) | 1.25rem, full ink | 400 | 1.5 | 0 |
+| second texts, closing note | 0.95rem | 400 | 1.5 to 1.6 | 0 |
+| tables | 0.9rem; recorded cells 0.85rem mono | 400; first cell 600 | 1.6 | 0 |
+| captions | 0.88rem, faint ink | 400 | 1.6 | 0 |
+| logs, commands, listings | 0.8rem mono | 400 | 1.65 | 0 |
+| small label | 0.75rem mono, uppercase, green | 400 | 1.6 | 0.14em (0.1em on a phone) |
+| figure | 3.5rem on the home page, clamp(1.7rem, 4vw, 2.25rem) in an article | 700 | 1 | -0.04em |
+
+### Colour
+
+- Dark first, with a true light version. The tokens are under "Design tokens".
+- Amber means the frontier side and nothing else. In a run record the verdict,
+  or the review, is the frontier side's part, so that line stands on the amber
+  tint.
+- Green means the local side, and it is the site's one accent: links, the main
+  button, small labels and step numbers (**Confirmed**, under "Project-specific
+  anti-patterns"). The home page also has it in six small places: the rule
+  over a figure, the flags in the safety grid, the release number in the
+  header, the full stop of the wordmark, the focus ring and the line under the
+  current menu word (**Observed**). Nothing new gets green.
+- What belongs to neither side is neutral: a quote and the bars of a chart
+  (**Open**). A person has no colour.
+- Red-pink marks only the line of a log where a run failed.
+- Colour never says something that the words do not say.
+- Text has a contrast of at least 4.5:1 against its ground, in dark and in
+  light (**Recorded**).
+- Typed or printed text stands on a dark ground in both schemes. On paper it
+  is dark ink on white.
+
+### Geometry
+
+- A card has a 1px line, a 16px radius, the panel ground and no shadow. A card
+  is one thing with an end: a run, a role, a chart, a post. Text is never put
+  on a card to decorate it.
+- Radii: 16px for a card, a table, a code box and a diagram; 18px for the
+  dashboard window; 20px for the closing card of the home page; 14, 12 and
+  10px for the install card, a button and the copy button. A full pill only
+  for the GitHub button and the two "new" marks.
+- Lines are 1px. Three lines are 2px: the green rule over a figure, the green
+  line under the current menu word, and the neutral rule beside a quote
+  (**Open**).
+- No shadows.
+
+### Composition
+
+- A grid of 75rem with 1.5rem at each side, so 72rem inside, centred.
+- An article's text stands in a column of 40rem in the middle of that grid.
+  Evidence that needs more room gets it: a table with five or more columns, a
+  row of figures, more than two role cards and a diagram take the whole grid.
+  A table with three or four columns takes what its words need. A table with
+  two columns and one run stay in the column.
+- The home page has the weave on its ground. An article has the same ground,
+  flat.
+- One small label above an article's title says what kind of post it is and
+  when. A section has no label, only a hairline and, where the post numbers
+  its sections, the number.
+- A figure is large, sans, under a 2px green rule, with what it counts right
+  below. A figure is never amber, because none of them is the frontier's.
+- A run record is the one form for a run, at most 40rem wide, always in this
+  order: a bar that says what it is and whose receipt, the log if the source
+  printed one, one line per entry (task, worker, checks, main branch), and the
+  verdict or the review last, on the amber tint. What the source does not give
+  is left out.
+- On a phone a table row becomes a few short lines, each value with its word
+  (**Open** for the tables the mockup did not have). A log and a command wrap,
+  figures stand two by two, cards stand under each other. Only a diagram
+  scrolls, inside its frame.
+- On paper a table stays a table (**Open**).
+- Breakpoints: 22.5, 30, 32, 40, 48, 60, 62 and 64rem, and 760px for the
+  diagrams.
+
+### Imagery and iconography
+
+- The real dashboard capture with sample data, cropped to what the words
+  beside it talk about; real run logs; plain diagrams, up to the width of the
+  grid.
+- No illustration, no photograph, no icon library, no logo of another company
+  (**Recorded**).
+- The `dw_` mark is drawn from the icon file, never copied into a page.
+
+### Motion
+
+None, but for the smooth jump within a page, and that is off for a reader who
+asks for reduced motion.
+
 ## What exists today
 
 All **Observed** unless a source is named. This is a description, not a rule.
+It describes the product before direction D is built, and it is brought up to
+date when that is live.
 
 - **Three design languages.** The home page (system sans, 75rem grid,
   green-black ground with a weave, dark first), the 13 article pages (Avenir
@@ -168,11 +287,42 @@ What is already dirtywork's own, and should survive any direction
 
 ## Design tokens
 
-**Open** until a direction is selected. The values in use today are in
-`docs/index.html`, in the article pages and in
-`dirtywork/dashboard_assets/style.css`. They disagree with each other in
-places, and settling them is part of the design system that follows the
-selection.
+**Selected**, for the website: the tokens of the home page, and one more tone
+for long reading (`--ink-read`). They are written once, in the site's
+stylesheet, and every page uses them by name: a page states no colour of its
+own. Where this table and the stylesheet disagree, one of them is wrong, and
+the same pull request corrects it. The dashboard has its own tokens in
+`dirtywork/dashboard_assets/style.css`; they are not part of this table.
+
+| Token | Dark | Light | What it is for |
+|---|---|---|---|
+| `--bg` | `#0A0D0A` | `#F7F8F6` | the ground of the page |
+| `--panel` | `#0F140F` | `#FFFFFF` | the ground of a card |
+| `--panel-2` | `#141A14` | `#EEF1ED` | a card's second ground: under the pointer, a total row |
+| `--line` | `#232B23` | `#D9DFDA` | hairlines and the edges of cards |
+| `--line-strong` | `#2A332A` | `#C9D1CB` | edges of controls, a card under the pointer, the rule beside a quote |
+| `--ink` | `#E8EEE8` | `#1B221D` | headings, strong words, commands, entries |
+| `--ink-read` | `#CBD4CC` | `#2F3932` | the running text of an article |
+| `--ink-soft` | `#A9B4AA` | `#4A544D` | ledes, second texts, the menu |
+| `--ink-faint` | `#8A968B` | `#5C665F` | captions, dates, column headings, the bars of a chart |
+| `--local` | `#4EC58C` | `#0E7A4E` | the local side, and the accent |
+| `--local-hover` | `#7FDDAE` | `#0A5C3A` | a link or the main button under the pointer |
+| `--on-local` | `#06120B` | `#FFFFFF` | text on `--local` |
+| `--local-tint` | `#0E1912` | `#E2F0E8` | the ground of a card of the local side |
+| `--local-edge` | `#1E3A2A` | `#B9DCC8` | its edge |
+| `--pill-bg` | `#17301F` | `#E2F0E8` | the ground of a "new" mark |
+| `--pill-ink` | `#7FDDAE` | `#0A5C3A` | its text |
+| `--frontier` | `#E0A962` | `#8F5A16` | the frontier side, and nothing else |
+| `--frontier-tint` | `#15120C` | `#F4EBDD` | the ground of what is the frontier side's: its card, and the verdict or the review in a run record |
+| `--frontier-edge` | `#3A2E1C` | `#E2CCA8` | its edge |
+| `--mark` | `#E8A33D` | `#B8741C` | the `dw_` mark only |
+| `--nav-bg` | `rgba(10, 13, 10, 0.86)` | `rgba(247, 248, 246, 0.9)` | the header over moving text |
+| `--code-bg` | `#070A07` | `#10150F` | the ground of typed or printed text, dark in both schemes |
+| `--code-ink` | `#CFDCCF` | `#D6E2D6` | its text |
+| `--code-dim` | `#7A877B` | `#7C8A7D` | command lines and comments in a log |
+| `--code-fail` | `#E08A8A` | `#E08A8A` | the line where a run failed |
+| `--sans` | Inter, then the system's sans | the same | headings and reading |
+| `--mono` | the system's monospace | the same | what was typed or recorded; small labels, dates, numbers of sections |
 
 ## Project-specific anti-patterns
 
@@ -198,9 +348,20 @@ selection.
 
 ## Mark and brand usage
 
-**Open.** Not written anywhere yet: clear space and smallest size of the
-mark, its colours on a light ground, how the mark and the wordmark stand
-together, and how dirtywork relates to the Dirt Simple Solutions identity.
+What the pages show (**Observed**). Direction D keeps it, and makes the
+wordmark in the footer a link home:
+
+- In the header the mark stands in front of the wordmark, 2.2rem wide, with
+  0.55rem between them. The `d` and the cursor have the mark's own amber
+  (`--mark`), the `w` has the colour of the text, in dark and in light.
+- The wordmark is "dirtywork." in a heavy weight (800), with a green full
+  stop. In the footer it stands alone, without the mark.
+- The icon file has its own dark ground with rounded corners. It is the icon
+  of the browser tab.
+
+**Open**, and the owner's to decide: the clear space around the mark, its
+smallest size, and how dirtywork relates to the Dirt Simple Solutions
+identity.
 
 ## Directions explored
 
