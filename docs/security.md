@@ -11,7 +11,7 @@ dirtywork's containment model — what Docker mode locks down, what it doesn't, 
 > not show the worker.
 
 > **Windows: use dirtywork inside WSL2.** Directly on Windows it does not run.
-> After 0.16.0 every command except `--version` and `--help` exits 2 there with
+> Since 0.16.1 every command except `--version` and `--help` exits 2 there with
 > `Use dirtywork inside WSL2.`, before it touches a file or a process. Up to
 > 0.16.0 it started, but it was never supported: the safety rules of
 > `--sandbox none` do not read Windows paths, and Docker mode was never tried
