@@ -20,7 +20,9 @@
    new run then also takes over from the run before it, so that one is marked too.
 3. **A resume that never started owns nothing.** Its clean keeps the worktree, the branch and its stash
    folder, and names the run whose work came into the worktree last. Its volume and its record go. When no
-   record of such a run is left, the clean does what it did before.
+   record of such a run is left, the clean does what it did before. One exception came later the same day
+   (F1 and F2 in the [release ledger](../bench/2026-12-31-release-0.16.1-ledger.md)): if there is a stash
+   folder, a clean without `--force` keeps it, and this run's record with it.
 4. **`runs clean` leaves a worktree in which another run is running.** The early mark also protected the
    worktree while a resume was being set up; this check does that now.
 5. **An old mark is corrected.** 0.16.0 and older can have marked the earlier run for a resume that never

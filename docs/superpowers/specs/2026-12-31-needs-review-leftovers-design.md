@@ -24,7 +24,10 @@ Of 951 recorded runs, six never started: these five, and one that already had th
    - the transcript has a `run_end`, and no `run_start`, no answer and no tool result;
    - the status is `sandbox_error`, `model_error` or `interrupted`, the only ones that such a run can get;
    - `run.json` and the transcript were read without a warning;
-   - the run is not a resume.
+   - the run is not a resume. (Changed later the same day for issue #278: a resume that never started is
+     left off too, even when it was killed before it could record its end, as long as the earlier run's
+     record can be read and does not name it in `resumed_by`. See
+     [its design](2026-12-31-failed-resume-keeps-work-design.md).)
 
    The commands do not change: `runs review-start` and `runs verdict` still take such a run, so it can
    be closed as `cleanup`.
