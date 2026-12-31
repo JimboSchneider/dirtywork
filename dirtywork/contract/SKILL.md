@@ -86,8 +86,8 @@ automatically: put worker-facing conventions there, not in every brief.
 - Exit codes: `0` = `completed`. `1` = any other status (`max_turns`,
   `timeout`, `stalled`, `stuck`, `verify_failed`, `context_exhausted`,
   `model_error`, `budget_exceeded`, `unchanged`, …) — the worktree and branch
-  are kept for review and salvage. `2` = preflight or environment error;
-  nothing was created.
+  are kept for review and salvage, except when a new run's sandbox did not
+  start (section 4). `2` = preflight or environment error; nothing was created.
 - In the **default** docker mode the container has no network and no host
   directories mounted (only the run volume and a read-only view of the repo's
   git objects), so the worker **cannot install dependencies**; it has what the image
@@ -112,6 +112,7 @@ automatically: put worker-facing conventions there, not in every brief.
 
 ### 3. Review — always, before anything merges
 
+- `sandbox_error` with `turns` null: see the first row of the table in section 4.
 - Start timing before reading the diff: `dirtywork runs review-start <slug>`.
   Recording the verdict stops the timer and saves its wall-clock duration.
   A verdict needs a started timer or an explicit `--review-seconds`; with
@@ -138,6 +139,7 @@ volume can hold the only copy of the work.
 
 | The work is | Do this |
 |---|---|
+| not there, because the container failed to start (`sandbox_error`, `turns` null, no `run_start` in the transcript) | nothing to review: no `review-start`, no verdict. Read `final_message` and launch the same run again. After a failed `resume` the worktree still holds the earlier run's work: resume the earlier run again, and never clean the failed resume with `--force` |
 | right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
 | right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
 | close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
