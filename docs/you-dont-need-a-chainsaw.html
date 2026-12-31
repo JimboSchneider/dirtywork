@@ -74,6 +74,12 @@
   p { margin: 1rem 0; }
   a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
   a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
+  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 46rem; padding: .5rem 1.25rem 0; }
+  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
+  .site a:hover { color: var(--ink); text-decoration: underline; }
+  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
+  .site .home span { color: var(--local); }
+  .site + .wrap > header { padding-top: 2.75rem; }
   ul { margin: 1rem 0; padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
@@ -88,10 +94,20 @@
   figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
   .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
   .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
-  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
+  @media (max-width: 840px) { figure { margin-left: 0; margin-right: 0; } }
+  .wide { margin-bottom: 0; }
+  .wide:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; }
+  .full { font-size: .82rem; margin: 0 0 2.1rem; text-align: center; }
+  .full a { display: inline-block; line-height: 44px; }
+  @media screen and (max-width: 760px) {
+    .wide { overflow-x: auto; padding-bottom: .6rem; scrollbar-color: var(--ink-faint) transparent; }
+    .wide img { max-width: none; width: 60rem; }
+    .wide figcaption { left: 0; position: sticky; }
+  }
 </style>
 </head>
 <body>
+<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
 <main class="wrap">
   <header>
     <p class="eyebrow">Opinion · 2026-08-24</p>
@@ -108,10 +124,11 @@
     <p>The current conversation often frames AI development as a choice between two extremes:</p>
     <ul><li>Use a frontier model for everything.</li><li>Use local models for everything.</li></ul>
     <p>The first option gives you excellent reasoning, but every task carries the cost of a frontier inference: money, latency, capacity, and energy. The second option gives you privacy, control, and effectively free marginal usage on hardware you already own — but local models are not frontier models. They are more likely to lose the thread, misunderstand a broad request, or make a confident change in the wrong place. The useful answer is neither extreme; it is to give different models different jobs.</p>
-    <figure>
+    <figure class="wide" tabindex="0" aria-label="Diagram: the division of labor in dirtywork">
       <img src="assets/dirtywork-system.svg" width="1600" height="950" loading="eager" alt="dirtywork’s division of labor: a frontier model architects the task, the dirtywork harness defines an isolated boundary, a local model performs bounded work, and verification plus review happen before merge.">
       <figcaption>Frontier judgment. Local execution. Evidence before merge.</figcaption>
     </figure>
+    <p class="full"><a href="assets/dirtywork-system.svg">Open the diagram by itself</a></p>
   </section>
 
   <section>
