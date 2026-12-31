@@ -184,15 +184,23 @@ together, and how dirtywork relates to the Dirt Simple Solutions identity.
 
 ## Directions explored
 
-Three directions were built on 2026-12-31 as small coded mockups of the home
+Four directions were built on 2026-12-31 as small coded mockups of the home
 page and of one article ("Every Failure Was the Harness"), with the words and
 figures of the live site. Each was rendered at 1440 and 390 pixels in dark and
 in light, read by an independent critic and revised once. **None is selected
 yet.** When the owner selects one, this section says which and why.
 
-In all three, amber means the frontier side and green the local side and
-nothing else; no font is loaded and no other site is asked for anything; and
-the home page and the article are plainly one site, which the live site is not.
+A, B and C are the three radically different directions that `DESIGN.md` asks
+for. At a first look the owner found them a stretch, so D was added for
+comparison: the home page approved that day, kept, with the articles brought
+into it.
+
+In A, B and C, amber means the frontier side and green the local side and
+nothing else. In D amber is the frontier side only, and green is the local side
+and also the colour of links, buttons and small labels, as on the live home
+page. In all four, no font is loaded and no other site is asked for anything,
+and the home page and the article are plainly one site, which the live site is
+not.
 
 ### A. The record
 
@@ -258,6 +266,33 @@ the home page and the article are plainly one site, which the live site is not.
   condensed face on the reader's machine, as on many Linux systems, the page
   is much plainer; the stamp and the workshop picture can turn into costume;
   a front page led by its newest entry looks stale when nothing is posted.
+
+### D. The house style, carried through
+
+- **Concept:** the home page that is live today is the house style. It stays,
+  and the articles move into it. One modest new form, the run record, gives
+  "receipt" and "verdict" something to look at: a card with a bar that says
+  what it is and where it comes from, the lines of the run, and a last line
+  with what the reviewer decided.
+- **Typography:** the home page's sans-serif for headings and for reading, on
+  both pages. Monospace only for what was typed or recorded, and for the small
+  labels, dates and step numbers, as today. The articles give up their serif.
+- **Layout:** the home page's grid and spacing. An article has the same header
+  and footer, its text in a centred column of about 80 characters, and its
+  evidence may use the full width, so a wide table needs no sideways scrolling.
+- **Colour:** the home page's tokens, dark first with a true light version,
+  and one more tone for long reading. The article's text stands on a flat
+  ground, without the home page's weave.
+- **Imagery:** the real dashboard picture, cropped to one run and its review,
+  so that the review buttons and the diff are in view.
+- **Motion:** none added.
+- **Distinct:** little, on purpose. With the name removed it could be taken
+  for another well-made developer tool.
+- **Risks:** the least distinctive of the four; the home page gets about 500
+  pixels longer on a desktop and about 700 on a phone; readers who liked the
+  articles' serif will miss it; green keeps two jobs; several patterns that
+  `DESIGN.md` calls suspect by default stay, each with its reason in the
+  designer's notes.
 
 What no direction solved: the dashboard picture keeps its own rounded, blue
 look, so the site and the dashboard still read as two products. Whether the
