@@ -354,7 +354,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `context_window_source` | start, end | 0.9: `flag` \| `env` \| `provider:<name>:server` \| `provider:<name>` \| `default` — which precedence step produced `context_window`. Written at start and repeated at end (including on the two failure paths) so the plain `dirtywork runs show`, which reads only `run.json`, never shows `-` |
 | `resumed_from` | start | slug of the run this one continues, or null |
 | `batch` | start, end | the name given with `run --batch`, or null; `dirtywork resume` takes it over |
-| `resumed_by` | — | written onto the **prior** run's `run.json` when a resume starts |
+| `resumed_by` | — | written onto the **prior** run's `run.json` when the worker of a resume starts (before 0.16.1: when the resume itself did, even if its worker never started). When the prior run is itself a resume that never started, the run before it gets the mark too |
 | `branch_from_run` | start | 0.8: the slug `--branch-from @<slug>` named, or null. The resolved branch itself is `run_start.branch_from` |
 | `feedback` | start | 0.8: `resume --feedback`/`--feedback-file` text, or null |
 | `verify_command` | start | 0.8: `--verify` as given, or null. `dirtywork resume` inherits this (and `verify_rounds`/`verify_timeout` below) when not given, so the gate survives a run that ended before verify ever ran (`max_turns`/`stalled`/`stuck`/`timeout`/`budget_exceeded`) |
