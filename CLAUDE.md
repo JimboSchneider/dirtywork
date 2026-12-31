@@ -71,8 +71,8 @@ rule. It does the planning half instead:
 
 ### Risky paths
 
-Name every change to these at the top of the PR description, so that it gets
-read first:
+Name every change to these in the PR description's "Risky paths" section,
+right under the summary, so that it gets read early:
 
 - `dirtywork/firewall/`, `dirtywork/firewall_gate.py`, `dirtywork/sandbox/` and
   `docker/` keep the worker away from the host. A gap there can pass every test.
@@ -90,3 +90,14 @@ otherwise (`tools/site_check.py version`).
 After any `docs/` merge, wait for the `Website` workflow on `main` to pass
 before calling a post live: it checks the Pages build and every sitemap URL
 (Pages is not a PR check).
+
+## Pull request descriptions
+
+Fill in `.github/pull_request_template.md`, and keep it short: a reader should
+get the point from the first two or three sentences.
+
+- Open with what changed for someone using dirtywork, and why, in plain words.
+  Not with checks, file lists or the story of how it was built.
+- Explain any name a reader wouldn't know, or use everyday words instead.
+- List only the risky paths the PR touches, not the ones it leaves alone.
+- Test counts, build and review notes go last, under Details.
