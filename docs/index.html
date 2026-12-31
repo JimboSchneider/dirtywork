@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>dirtywork</title>
 <meta name="description" content="dirtywork delegates coding tasks to free local LLMs in isolated git worktrees, so your frontier model only plans and reviews. pipx install dirtywork.">
@@ -29,283 +30,354 @@
 }
 </script>
 <style>
+  /* Dark is the default look; a reader who asks for light gets light. */
   :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --local-soft: #E2F0E8;
-    --frontier: #A66A1E;
-    --frontier-soft: #F4EBDD;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-accent: #7FC79E;
-    --code-amber: #D9A468;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611;
-      --bg-raise: #171D17;
-      --bg-inset: #1C231C;
-      --ink: #E4EAE4;
-      --ink-soft: #A7B2A8;
-      --ink-faint: #828E84;
-      --line: #2A322A;
-      --local: #4EC58C;
-      --local-soft: #17251D;
-      --frontier: #D9A468;
-      --frontier-soft: #272015;
-      --code-bg: #0B0F0B;
-      --code-ink: #CFDCCF;
-      --code-accent: #7FC79E;
-      --code-amber: #D9A468;
-      --code-dim: #6E7B6F;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #111611;
-    --bg-raise: #171D17;
-    --bg-inset: #1C231C;
-    --ink: #E4EAE4;
-    --ink-soft: #A7B2A8;
-    --ink-faint: #828E84;
-    --line: #2A322A;
-    --local: #4EC58C;
-    --local-soft: #17251D;
-    --frontier: #D9A468;
-    --frontier-soft: #272015;
-    --code-bg: #0B0F0B;
+    color-scheme: dark light;
+    --bg: #0A0D0A;
+    --panel: #0F140F;
+    --panel-2: #141A14;
+    --code-bg: #070A07;
+    --line: #232B23;
+    --line-strong: #2A332A;
+    --ink: #E8EEE8;
+    --ink-soft: #A9B4AA;
+    --ink-faint: #8A968B;
     --code-ink: #CFDCCF;
-    --code-accent: #7FC79E;
-    --code-amber: #D9A468;
-    --code-dim: #6E7B6F;
+    --code-dim: #7A877B;
+    --local: #4EC58C;
+    --local-hover: #7FDDAE;
+    --on-local: #06120B;
+    --local-tint: #0E1912;
+    --local-edge: #1E3A2A;
+    --pill-bg: #17301F;
+    --pill-ink: #7FDDAE;
+    --frontier: #E0A962;
+    --frontier-tint: #15120C;
+    --frontier-edge: #3A2E1C;
+    --mark: #E8A33D;
+    --nav-bg: rgba(10, 13, 10, 0.86);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #F7F8F6;
+      --panel: #FFFFFF;
+      --panel-2: #EEF1ED;
+      --code-bg: #10150F;
+      --line: #D9DFDA;
+      --line-strong: #C9D1CB;
+      --ink: #1B221D;
+      --ink-soft: #4A544D;
+      --ink-faint: #5C665F;
+      --code-ink: #D6E2D6;
+      --code-dim: #7C8A7D;
+      --local: #0E7A4E;
+      --local-hover: #0A5C3A;
+      --on-local: #FFFFFF;
+      --local-tint: #E2F0E8;
+      --local-edge: #B9DCC8;
+      --pill-bg: #E2F0E8;
+      --pill-ink: #0A5C3A;
+      --frontier: #8F5A16;
+      --frontier-tint: #F4EBDD;
+      --frontier-edge: #E2CCA8;
+      --mark: #B8741C;
+      --nav-bg: rgba(247, 248, 246, 0.9);
+    }
   }
 
   * { box-sizing: border-box; }
+  /* A faint carbon-fibre weave on the ground, fainter in light. */
+  body {
+    background-image:
+      linear-gradient(27deg, #10140F 5px, transparent 5px),
+      linear-gradient(207deg, #10140F 5px, transparent 5px),
+      linear-gradient(27deg, #0C100C 5px, transparent 5px),
+      linear-gradient(207deg, #0C100C 5px, transparent 5px),
+      linear-gradient(90deg, #0B0E0B 10px, transparent 10px),
+      linear-gradient(#0D110D 25%, #0B0E0B 25%, #0B0E0B 50%, transparent 50%, transparent 75%, #0E120E 75%, #0E120E);
+    background-size: 20px 20px;
+    background-position: 0 5px, 10px 0, 0 10px, 10px 5px, 0 0, 0 0;
+  }
+  @media (prefers-color-scheme: light) {
+    body {
+      background-image:
+        linear-gradient(27deg, #F2F4F1 5px, transparent 5px),
+        linear-gradient(207deg, #F2F4F1 5px, transparent 5px),
+        linear-gradient(27deg, #F5F6F4 5px, transparent 5px),
+        linear-gradient(207deg, #F5F6F4 5px, transparent 5px),
+        linear-gradient(90deg, #F6F7F5 10px, transparent 10px),
+        linear-gradient(#F4F6F3 25%, #F6F7F5 25%, #F6F7F5 50%, transparent 50%, transparent 75%, #F4F5F2 75%, #F4F5F2);
+    }
+  }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body {
     margin: 0;
-    background: var(--bg);
+    background-color: var(--bg);
     color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem;
-    line-height: 1.65;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 1rem;
+    line-height: 1.6;
   }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 5rem; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", monospace; }
+  /* A command in running text stays in one piece: without this "--agent" breaks after its dashes. */
+  p code, .nb { white-space: nowrap; }
+  a { color: var(--local); text-underline-offset: 2px; }
+  a:hover { color: var(--local-hover); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--local); outline-offset: 3px; border-radius: 6px; }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 1rem; top: 1rem; z-index: 10; background: var(--panel); padding: 0.6rem 1rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Only the sides are set here: a padding shorthand would cancel the space above each section. */
+  .wrap { max-width: 75rem; margin: 0 auto; padding-left: 1.5rem; padding-right: 1.5rem; }
+  section { padding-top: clamp(4.5rem, 10vw, 7.5rem); }
+  #observatory { padding-top: 1.5rem; }
 
-  h1, h2, .think, .dirty {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif;
+  /* ---------- nav ---------- */
+  .nav { position: sticky; top: 0; z-index: 5; background: var(--nav-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 2rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  .brand { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.75rem; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
+  .brand:hover { color: var(--ink); }
+  .brand-mark { width: 2.2rem; height: auto; fill: var(--mark); color: var(--ink); }
+  .brand .dot, .wordmark .dot { color: var(--local); }
+  .nav-links { display: flex; gap: 1.5rem; font-size: 0.9rem; flex: 1 1 auto; min-width: 0; }
+  .nav-links a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink-soft); text-decoration: none; white-space: nowrap; }
+  .nav-links a:hover { color: var(--ink); }
+  .gh { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); color: var(--ink); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+  .gh:hover { color: var(--ink); background: var(--panel-2); }
+  .gh .sep { width: 1px; height: 1rem; background: var(--line-strong); }
+  .gh .ver { position: relative; top: 1px; font-size: 0.75rem; color: var(--local); }
+  /* Narrow screens: the mark and the release share the first row, the links get a second row
+     that scrolls sideways, and the bar scrolls away with the page. */
+  @media (max-width: 62rem) {
+    .nav { position: static; }
+    .nav .wrap { gap: 0 1rem; }
+    /* The row runs to the edge of the screen, and its end fades to show that it goes on. */
+    .nav-links { order: 3; flex: 0 0 calc(100% + 1.5rem); margin-right: -1.5rem; gap: 1.25rem; overflow-x: auto; scrollbar-width: none; padding-right: 2.5rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); }
+    .nav-links::-webkit-scrollbar { display: none; }
+    .nav-links a:focus-visible { outline-offset: -2px; }
+    /* A keyboard user in the row sees every link, with its whole focus ring. */
+    .nav-links:has(a:focus-visible) { flex-wrap: wrap; overflow: visible; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
   }
-  .mono, code, pre { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
+  /* Where the bar stays at the top, a jump or a focus must not end up under it. */
+  @media (min-width: 62.01rem) {
+    #observatory, main a, main button, footer a { scroll-margin-top: 5rem; }
+  }
+  /* Phones: the pill shows the release alone, so it fits beside the mark. The word stays for screen readers. */
+  @media (max-width: 30rem) {
+    .nav .wrap { gap: 0 0.5rem; }
+    .gh { padding: 0 0.7rem; }
+    .gh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .gh .sep { display: none; }
+  }
 
   /* ---------- hero ---------- */
-  header { padding: 5rem 0 1rem; }
-  .eyebrow {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
-    margin: 0 0 1.4rem;
-  }
-  .eyebrow .beta { color: var(--frontier); }
-  h1 {
-    font-size: clamp(3rem, 10vw, 4.6rem);
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.02em;
-    margin: 0 0 1.6rem;
-  }
-  h1 .dot { color: var(--local); }
-  .tagline {
-    font-size: clamp(1.25rem, 3.4vw, 1.6rem);
-    font-weight: 600;
-    line-height: 1.35;
-    margin: 0 0 2.2rem;
-    max-width: 34rem;
-  }
-  .tagline .think { color: var(--frontier); display: block; }
-  .tagline .dirty { color: var(--local); display: block; }
+  .hero { display: flex; flex-wrap: wrap; gap: clamp(2.25rem, 5vw, 3.5rem); align-items: center; padding-top: clamp(2.5rem, 8vw, 3.5rem); padding-bottom: 3.5rem; }
+  .hero-main { flex: 999 1 35rem; min-width: 0; }
+  .hero-side { flex: 1 1 21rem; min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; }
+  .news { position: relative; display: inline-flex; align-items: center; gap: 0.6rem; max-width: 100%; padding: 0.35rem 0.9rem 0.35rem 0.35rem; border: 1px solid var(--line-strong); border-radius: 1.25rem; background: var(--panel); color: var(--ink-soft); text-decoration: none; font-size: 0.82rem; }
+  .news:hover { color: var(--ink); }
+  /* The pill stays slim; this gives it a touch target 44px high. */
+  .news::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2.75rem; transform: translateY(-50%); }
+  .news .tag { padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--pill-bg); color: var(--pill-ink); font-weight: 600; font-size: 0.75rem; }
+  h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 6.4vw, 4.5rem); line-height: 1.02; letter-spacing: -0.035em; font-weight: 700; }
+  h1 span, h2 span { display: block; text-wrap: balance; }
+  h1 .dirty { color: var(--local); }
+  .lede { margin: 1.75rem 0 0; max-width: 39rem; font-size: 1.2rem; color: var(--ink-soft); }
+  .lede strong { color: var(--ink); font-weight: 600; }
+  .install-card { margin-top: 2.25rem; max-width: 35rem; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); padding: 1.1rem 1.1rem 0.9rem; }
+  .install-card .label { font-size: 0.82rem; color: var(--ink-faint); }
+  .install-row { margin-top: 0.6rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+  .install-row code { flex: 1 1 15rem; font-size: 1.05rem; color: var(--ink); }
+  .install-row .p { color: var(--ink-faint); user-select: none; }
+  .copy { min-width: 5.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-2); color: var(--ink); font-weight: 500; font-size: 0.9rem; font-family: inherit; cursor: pointer; }
+  .copy:hover { border-color: var(--ink-faint); }
+  .drivers { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--ink-faint); }
+  .drivers span + span { padding: 0.15rem 0.6rem; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--frontier); }
+  .actions { margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 3rem; padding: 0 1.3rem; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+  .btn-primary { background: var(--local); color: var(--on-local); }
+  .btn-primary:hover { background: var(--local-hover); color: var(--on-local); }
+  .btn-quiet { border: 1px solid var(--line-strong); color: var(--ink); font-weight: 500; }
+  .btn-quiet:hover { color: var(--ink); background: var(--panel); }
+  .btn svg { width: 1rem; height: 1rem; fill: currentColor; }
+  .fineprint { margin: 1.1rem 0 0; max-width: 39rem; font-size: 0.82rem; color: var(--ink-faint); }
+  .role { border-radius: 16px; padding: 1.35rem; border: 1px solid; }
+  .role.frontier { background: var(--frontier-tint); border-color: var(--frontier-edge); }
+  .role.local { background: var(--local-tint); border-color: var(--local-edge); }
+  .role .who { font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; }
+  .role.frontier .who { color: var(--frontier); }
+  .role.local .who { color: var(--local); }
+  .role .what { margin-top: 0.6rem; font-size: 1.1rem; font-weight: 600; line-height: 1.4; }
+  .role .cost { margin-top: 0.4rem; font-size: 0.9rem; color: var(--ink-soft); }
+  .handoff { align-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.5rem; font-size: 0.82rem; color: var(--ink-faint); }
 
-  .install {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.6rem;
-    background: var(--code-bg);
-    color: var(--code-ink);
-    border-radius: 8px;
-    padding: 0.85rem 1.15rem;
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.95rem;
-    box-shadow: 0 1px 0 var(--line);
-  }
-  .install .p { color: var(--code-dim); user-select: none; }
-  .install .caret {
-    display: inline-block; width: 0.55em; height: 1.05em;
-    background: var(--code-accent); vertical-align: text-bottom;
-    margin-left: 0.15em; animation: blink 1.1s steps(1) infinite;
-  }
-  @keyframes blink { 50% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .install .caret { animation: none; } }
-  .sub-install {
-    font-size: 0.85rem; color: var(--ink-faint); margin: 0.7rem 0 0;
-  }
+  /* ---------- product ---------- */
+  .window { border: 1px solid var(--line); border-radius: 18px; background: var(--panel); overflow: hidden; }
+  .window-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1.1rem; border-bottom: 1px solid var(--line); font-size: 0.82rem; color: var(--ink-faint); }
+  .lights { display: flex; gap: 0.45rem; }
+  .lights span { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--line-strong); }
+  .window-bar code { flex: 1 1 12rem; }
+  .window picture { display: block; position: relative; }
+  .window img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; }
+  /* The picture is cropped to its top part; the fade shows that it goes on. */
+  .window picture::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
+  .window-foot { margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--ink-faint); }
+  .window-foot a { white-space: nowrap; }
+  /* The full-size link opens the picture of the theme the reader sees. */
+  .if-light { display: none; }
+  @media (prefers-color-scheme: light) { .if-light { display: inline; } .if-dark { display: none; } }
+  .features { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-top: 2.5rem; }
+  .features h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+  .features p { margin: 0.35rem 0 0; font-size: 0.95rem; color: var(--ink-soft); }
 
-  /* ---------- flip ---------- */
-  .flip { margin-top: 3.2rem; font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
-  .flip strong { color: var(--ink); }
+  /* ---------- sections ---------- */
+  .kicker { font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--local); }
+  .kicker.frontier { color: var(--frontier); }
+  h2 { margin: 0.9rem 0 0; max-width: 48rem; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; text-wrap: balance; }
+  .section-lede { margin: 1.1rem 0 0; max-width: 40rem; font-size: 1.05rem; color: var(--ink-soft); }
+  .cards { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .card { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 1.5rem; }
+  .card .num { color: var(--local); font-size: 0.9rem; }
+  .card h3 { margin: 0.75rem 0 0; font-size: 1.25rem; font-weight: 600; }
+  .card pre { margin: 1rem 0 0; padding: 0.9rem 1rem; border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font-size: 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card p { margin: 0.75rem 0 0; font-size: 0.9rem; color: var(--ink-soft); }
+  .card p code { color: var(--ink); }
+  .grid-lines { margin-top: 2.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .grid-lines div { background: var(--panel); padding: 1.5rem; }
+  .grid-lines code { font-size: 0.95rem; color: var(--local); }
+  .grid-lines p { margin: 0.5rem 0 0; font-size: 0.9rem; color: var(--ink-soft); }
+  .note { margin: 1.1rem 0 0; font-size: 0.88rem; color: var(--ink-faint); }
+  .stats { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem 1.25rem; }
+  .stats + .note { margin-top: 2rem; }
+  .stat { border-top: 2px solid var(--local); padding-top: 1.25rem; }
+  .stat.frontier { border-top-color: var(--frontier); }
+  .stat .big { font-size: 3.5rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+  .stat p { margin: 0.75rem 0 0; font-size: 0.95rem; color: var(--ink-soft); }
+  .stat p code { color: var(--ink); }
+  .posts { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .post { display: block; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 1.5rem; color: var(--ink); text-decoration: none; }
+  .post:hover { color: var(--ink); border-color: var(--line-strong); }
+  .post .date { font-size: 0.75rem; color: var(--ink-faint); }
+  .post .title { margin: 0.6rem 0 0; font-size: 1.2rem; font-weight: 600; text-wrap: balance; }
+  .post .sum { margin-top: 0.5rem; font-size: 0.9rem; color: var(--ink-soft); }
+  .archive { margin: 2rem 0 0; padding: 0; list-style: none; columns: 2 18rem; column-gap: 2rem; font-size: 0.9rem; }
+  .archive li { display: flex; align-items: baseline; gap: 0.9rem; border-top: 1px solid var(--line); break-inside: avoid; }
+  .archive .date { flex: none; font-size: 0.75rem; color: var(--ink-faint); }
+  .archive a { display: flex; align-items: center; flex: 1 1 auto; min-height: 2.75rem; padding: 0.4rem 0; line-height: 1.35; }
+  .closing { display: flex; flex-wrap: wrap; gap: 1.75rem; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); padding: 3rem 2rem; }
+  .closing-text { flex: 1 1 26rem; min-width: 0; }
+  .closing-text .big { margin: 0; max-width: none; font-size: clamp(1.6rem, 3vw, 2.25rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
+  .closing-text p { margin: 0.9rem 0 0; max-width: 40rem; font-size: 0.95rem; color: var(--ink-soft); }
+  .closing .install-row { margin: 0; flex: 0 1 auto; align-items: stretch; }
+  .closing .install-row .p { color: var(--code-dim); }
+  .closing .install-row code { flex: 0 1 auto; padding: 0.75rem 1rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font-size: 0.95rem; }
+  footer { padding-top: 4.5rem; padding-bottom: 3.5rem; }
+  .foot { border-top: 1px solid var(--line); padding-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; font-size: 0.9rem; color: var(--ink-faint); }
+  .foot a { color: var(--ink-soft); }
+  .foot > a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .foot .wordmark { color: var(--ink); font-weight: 800; }
+  .foot .credit { flex: 1 1 auto; text-align: right; }
+  @media (max-width: 60rem) { .foot .credit { text-align: left; } }
 
-  /* ---------- the run ---------- */
-  section { margin-top: 3.4rem; }
-  h2 {
-    font-size: 0.78rem;
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
-    font-weight: 600;
-    border-top: 1px solid var(--line);
-    padding-top: 1.5rem;
-    margin: 0 0 1.2rem;
+  /* ---------- widths ---------- */
+  .features p, .card p, .grid-lines p, .stat p, .post .sum, .note, .fineprint, .closing-text p, .archive a { text-wrap: pretty; }
+  @media (min-width: 40rem) {
+    .features, .grid-lines, .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards > :last-child { grid-column: 1 / -1; }
   }
-  .run {
-    background: var(--code-bg);
-    border-radius: 10px;
-    padding: 1.15rem 1.3rem;
-    overflow-x: auto;
+  @media (min-width: 48rem) {
+    .stats, .posts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
-  .run pre { margin: 0; color: var(--code-ink); font-size: 0.83rem; line-height: 1.75; }
-  .run .who {
-    display: inline-block; width: 8.2em;
-    font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase;
+  @media (min-width: 64rem) {
+    .features, .grid-lines { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cards > :last-child { grid-column: auto; }
+    /* One-line and two-line commands get boxes of one height, so the text under them starts level. */
+    .card pre { min-height: 4.55rem; display: grid; align-content: center; }
   }
-  .run .fr { color: var(--code-amber); }
-  .run .lo { color: var(--code-accent); }
-  .run .dim { color: var(--code-dim); }
-  .legend {
-    display: flex; flex-wrap: wrap; gap: 1.4rem;
-    margin: 0.9rem 0 0; font-size: 0.8rem; color: var(--ink-faint);
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
+  /* Phones: buttons as wide as the column, a larger crop of the screenshot, tighter cards. */
+  @media (max-width: 32rem) {
+    h1 { font-size: clamp(2.2rem, 10.7vw, 2.6rem); }
+    .install-row code { font-size: 1rem; }
+    .install-row .copy, .btn { flex: 1 1 100%; }
+    .btn { justify-content: center; }
+    .drivers { gap: 0.4rem; }
+    .drivers span:first-child { flex: 1 1 100%; }
+    .drivers span + span { padding: 0.15rem 0.45rem; }
+    .window-bar { flex-wrap: nowrap; }
+    .window-bar > span:last-child { display: none; }
+    .window img { width: 190%; }
+    .window picture::before { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 14%; background: linear-gradient(90deg, transparent, var(--panel)); pointer-events: none; }
+    .role, .card, .grid-lines div, .post { padding: 1.25rem; }
+    .card pre { padding: 0.9rem 0.75rem; }
+    .closing { padding: 2rem 1.5rem; }
+    .closing .install-row, .closing .install-row code { flex: 1 1 100%; }
+    .closing .install-row code { padding: 0.75rem; }
+    .foot { gap: 0 1.5rem; }
+    .foot .credit { margin-top: 0.5rem; }
   }
-  .legend .fr::before { content: "■ "; color: var(--frontier); }
-  .legend .lo::before { content: "■ "; color: var(--local); }
-
-  /* ---------- worker observatory ---------- */
-  .observatory-lead { font-size: 1.2rem; color: var(--ink-soft); margin: 0 0 1.2rem; }
-  .observatory-lead strong { color: var(--ink); }
-  .observatory-benefits { list-style: none; padding: 0; margin: 0 0 1.6rem; color: var(--ink-soft); }
-  .observatory-benefits li { margin: 0.7rem 0; }
-  .observatory-benefits strong { color: var(--ink); }
-  .observatory-figure { margin: 1.6rem 0; }
-  .observatory-figure img {
-    display: block; width: 100%; height: auto;
-    border: 1px solid var(--line); border-radius: 10px;
-    background: var(--bg-raise);
+  @media (forced-colors: active) {
+    .btn-primary, .news .tag { border: 1px solid; }
+    .grid-lines div { outline: 1px solid CanvasText; }
   }
-  .observatory-figure figcaption {
-    margin-top: 0.65rem; text-align: center;
-    font-size: 0.8rem; color: var(--ink-faint);
-  }
-  .run.observatory-command { padding: 0.85rem 1.15rem; }
-  .run.observatory-command pre { font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .observatory-note { margin: 0.7rem 0 0; font-size: 0.85rem; color: var(--ink-faint); }
-  .observatory-note strong { color: var(--ink); }
-  .observatory-requirement { margin-bottom: 0.7rem; }
-  @media (min-width: 60rem) {
-    .observatory-figure { width: 54rem; margin-left: calc((100% - 54rem) / 2); }
-  }
-
-  /* ---------- beta strip ---------- */
-  .beta-strip {
-    margin-top: 3.4rem;
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--frontier);
-    background: var(--bg-raise);
-    border-radius: 8px;
-    padding: 1.1rem 1.3rem;
-    font-size: 0.97rem;
-    color: var(--ink-soft);
-  }
-  .beta-strip strong { color: var(--ink); }
-  .beta-strip a { color: var(--local); }
-
-  /* ---------- footer ---------- */
-  footer {
-    margin-top: 4rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.5rem;
-    font-size: 0.92rem;
-    color: var(--ink-faint);
-  }
-  .footer-links { display: flex; flex-wrap: wrap; gap: 1.6rem; margin: 0 0 1.4rem; padding: 0; list-style: none; }
-  .writing { margin: 0 0 1.6rem; }
-  .writing h3 {
-    font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase;
-    color: var(--ink-faint); margin: 0 0 0.5rem;
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace; font-weight: 600;
-  }
-  .writing ul { list-style: none; margin: 0; padding: 0; }
-  .writing li { margin: 0.35rem 0; }
-  .writing .date { font-family: ui-monospace, "SF Mono", "Menlo", monospace; font-size: 0.78rem; margin-right: 0.6rem; }
-  .credit { font-size: 0.85rem; }
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the content</a>
 
-<div class="wrap">
-<header>
-  <p class="eyebrow">dirtywork.run · <span class="beta">v0.16.1 beta</span> · MIT</p>
-  <h1>dirtywork<span class="dot">.</span></h1>
-  <p class="tagline">
-    <span class="think">Frontier models do the thinking.</span>
-    <span class="dirty">Local models do the dirty work.</span>
-  </p>
-  <p class="install"><span class="p">$</span> pipx install dirtywork<span class="caret"></span></p>
-  <p class="sub-install">Installs the newest release, including <a href="#observatory-heading">Worker Observatory</a>. This page shows 0.16.1; to get exactly that version, run <code>pipx install dirtywork==0.16.1</code>.</p>
-  <p class="sub-install">Python 3.11+, stdlib only · macOS/Linux (developed on Apple Silicon; on Windows use WSL2) · needs LM&nbsp;Studio or its Bionic app (or any OpenAI-compatible server) · then <a href="orchestrator-setup.html">set up a frontier agent as the orchestrator</a> (Claude Code, Codex CLI or Grok Build) with a tool-calling model — or the Anthropic API via <code>--provider anthropic</code> · Docker Desktop / dockerd for the default sandbox (<code>--sandbox none</code> to run on the host)</p>
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#observatory">Observatory</a>
+      <a href="#safety">Safety</a>
+      <a href="#receipts">Receipts</a>
+      <a href="#writing">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<header class="wrap hero">
+  <div class="hero-main">
+    <a class="news" href="one-line-one-report.html"><span class="tag">New</span><span>One line that says what needs you, and dirtywork batch</span><span aria-hidden="true">&rarr;</span></a>
+    <h1><span>Frontier models do the thinking.</span><span class="dirty">Local models do&nbsp;the dirty work.</span></h1>
+    <p class="lede">dirtywork hands coding tasks to the free model already running on your machine, in a locked-down Docker sandbox and its own git worktree. Your frontier agent plans and reviews. <strong>Nothing merges without review.</strong></p>
+    <div class="install-card">
+      <div class="label">Install, then point your agent at it</div>
+      <div class="install-row">
+        <code><span class="p">$ </span>pipx install dirtywork</code>
+        <button class="copy" type="button" data-copy="pipx install dirtywork" hidden>Copy</button>
+      </div>
+      <div class="drivers"><span>Driven by</span><span>Claude Code</span><span>Codex CLI</span><span>Grok Build</span></div>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="orchestrator-setup.html">Read the setup guide</a>
+      <a class="btn btn-quiet" href="https://youtu.be/BZZpc1zOlwk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>Watch the 2-minute intro</a>
+    </div>
+    <p class="fineprint">MIT licensed&nbsp;&middot; Python 3.11+, standard library only&nbsp;&middot; macOS and Linux (Windows through WSL2)&nbsp;&middot; needs LM&nbsp;Studio, Bionic, Ollama or another OpenAI-compatible server, and Docker for the default sandbox</p>
+  </div>
+  <div class="hero-side">
+    <div class="role frontier">
+      <div class="who mono">Frontier &middot; you or your agent</div>
+      <div class="what">Plans the task, reviews the diff, commits what survives.</div>
+      <div class="cost">Spends judgment.</div>
+    </div>
+    <div class="handoff mono" aria-hidden="true"><span>&darr; dirtywork run</span><span>&uarr; diff + transcript</span></div>
+    <div class="role local">
+      <div class="who mono">Local &middot; the worker</div>
+      <div class="what">Explores the repo, edits, runs the tests in a sandbox.</div>
+      <div class="cost">Spends electricity. $0 a run.</div>
+    </div>
+  </div>
 </header>
 
-<p class="flip">Most of the ecosystem is racing to <strong>replace</strong> frontier
-models with local ones. dirtywork keeps the frontier model — but only where judgment
-lives, as planner and auditor. The grunt work goes to the models already running for
-free on your own machine, and <strong>nothing merges without review</strong>.</p>
-
-<section aria-labelledby="run-heading">
-  <h2 id="run-heading">How a run works</h2>
-  <div class="run">
-<pre><span class="who fr">1 · you/ai</span> <span class="dim">$</span> dirtywork run --repo ~/code/app <span class="dim">"Add unit tests for parser.ts"</span>
-<span class="who lo">2 · local</span> explores the repo, edits, runs the tests — inside a
-<span class="who lo"></span> locked-down Docker container over an isolated worktree <span class="dim">(.worktrees/dw-…)</span>,
-<span class="who lo"></span> validated export, full JSONL transcript, no auto-commit — for $0;
-<span class="who lo"></span> ends the run with <span class="dim">finish(summary=…)</span>, is stopped when it stalls, and any run
-<span class="who lo"></span> can be picked up again with <span class="dim">dirtywork resume</span>;
-<span class="who lo"></span> the model can be LM&nbsp;Studio's local server, or the Anthropic API <span class="dim">(--provider anthropic)</span>
-<span class="who fr">3 · you/ai</span> audit the transcript, review the diff, re-run the gates,
-<span class="who fr"></span> commit only what survives
-<span class="who fr">4 · you/ai</span> afterwards, <span class="dim">dirtywork runs list|show|clean</span> inspects and
-<span class="who fr"></span> cleans up runs; <span class="dim">dirtywork bench</span> scores models on fixture repos</pre>
-  </div>
-  <p class="legend"><span class="fr">frontier / you — spends judgment</span>
-  <span class="lo">local worker — spends electricity</span></p>
-</section>
-
-<section aria-labelledby="observatory-heading">
-  <h2 id="observatory-heading">Worker Observatory</h2>
-  <p class="observatory-lead"><strong>See the evidence. Keep the judgment.</strong>
-  Bring your runs and their evidence into one local browser view.</p>
-  <ul class="observatory-benefits">
-    <li><strong>Know what needs you.</strong> One line says how many runs are working and how many wait for your review. If you like, a notification tells you when a run ends.</li>
-    <li><strong>See progress live.</strong> Inspect activity, verification evidence and file diffs as worker actions finish.</li>
-    <li><strong>Time your review.</strong> Start the timer and inspect the result. Choosing Accept or Reject stops the timer and records the review outcome, elapsed review time and optional note. Merging changes, retrying the task and cleaning up the worker’s workspace are separate steps handled by you or your AI agent.</li>
-    <li><strong>Choose what to delegate.</strong> Compare acceptance and recorded review effort by task type, with sample counts in view.</li>
-  </ul>
+<section id="observatory" class="wrap" aria-labelledby="observatory-heading">
+  <h2 id="observatory-heading" class="sr-only">Worker Observatory</h2>
   <!--
     Screenshot provenance: merged main f9143096752ebadfa9d9722c9398ca7a283c7f6e
     (PR #268), captured 2026-12-30. Both PNGs are 2560 x 2948 at 2x.
@@ -331,58 +403,133 @@ free on your own machine, and <strong>nothing merges without review</strong>.</p
     docs/assets. Stop the preview server when finished. Recheck the composition,
     dimensions, and revision above whenever dashboard UI changes.
   -->
-  <figure class="observatory-figure">
+  <figure class="window" style="margin: 0">
+    <div class="window-bar"><span class="lights" aria-hidden="true"><span></span><span></span><span></span></span><code>dirtywork dashboard --open</code><span>Worker Observatory</span></div>
     <picture>
-      <source srcset="assets/worker-observatory-dark.png" media="(prefers-color-scheme: dark)">
-      <img src="assets/worker-observatory-light.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run with its file changes and timed review controls, and the list of runs.">
+      <source srcset="assets/worker-observatory-light.png" media="(prefers-color-scheme: light)">
+      <img src="assets/worker-observatory-dark.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run that needs review, and the list of runs.">
     </picture>
-    <figcaption>dirtywork 0.16.1 with illustrative sample data · <a href="assets/worker-observatory-light.png">View full-size image</a></figcaption>
   </figure>
-  <p class="observatory-note observatory-requirement"><strong>Included in dirtywork 0.14.0 and later.</strong>
-  Install from PyPI, then launch:</p>
-  <div class="run observatory-command"><pre><code>pipx install dirtywork
-dirtywork dashboard --open</code></pre></div>
-  <p class="observatory-note">Already installed? Run <code>pipx upgrade dirtywork</code> first.</p>
-  <p class="observatory-note">Runs locally and reads your existing run records. Leave the command running while you review.
-  <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/operating.md#dashboard">Dashboard guide</a></p>
+  <p class="window-foot">dirtywork 0.16.1 with illustrative sample data&nbsp;&middot; <a class="if-dark" href="assets/worker-observatory-dark.png">View full-size image</a><a class="if-light" href="assets/worker-observatory-light.png">View full-size image</a>&nbsp;&middot; Already installed? Run <code>pipx upgrade dirtywork</code> first.</p>
+  <div class="features">
+    <div><h3>Know what needs you</h3><p>One line says how many runs are working and how many wait for your review.</p></div>
+    <div><h3>See progress live</h3><p>Activity, verification evidence and file diffs as worker actions finish.</p></div>
+    <div><h3>Time your review</h3><p>Accept or Reject stops the timer and records the outcome and your note.</p></div>
+    <div><h3>Choose what to delegate</h3><p>Compare acceptance and review effort by task type, with sample counts in view.</p></div>
+  </div>
 </section>
 
-<div class="beta-strip">
-  <strong>0.16.1 is a beta.</strong> It works on my setup — Bionic serving
-  Qwen3.6, driven by Claude Code as the orchestrator (Codex CLI and Grok
-  Build have driven it in smaller tests) — and it is
-  young everywhere else. Flags and output may shift. If it breaks on yours,
-  <a href="https://github.com/JimboSchneider/dirtywork/issues">tell me what happened</a>.
-</div>
-
-<footer>
-  <ul class="footer-links">
-    <li><a href="https://github.com/JimboSchneider/dirtywork">GitHub</a></li>
-    <li><a href="https://pypi.org/project/dirtywork/">PyPI</a></li>
-    <li><a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a></li>
-    <li><a href="orchestrator-setup.html">Orchestrator setup</a></li>
-    <li><a href="https://claude.ai/u/jimboschneider">Claude profile</a></li>
-  </ul>
-  <div class="writing">
-    <h3>Writing</h3>
-    <ul>
-      <li><span class="date">2026-12-31</span><a href="one-line-one-report.html">One Line, One Report</a></li>
-      <li><span class="date">2026-08-29</span><a href="it-worked-every-time-before.html">It Worked Every Time Before</a></li>
-      <li><span class="date">2026-08-29</span><a href="there-was-nothing-to-format.html">There Was Nothing to Format</a></li>
-      <li><span class="date">2026-08-27</span><a href="how-do-i-get-your-setup.html">How Do I Get Your Setup?</a></li>
-      <li><span class="date">2026-08-26</span><a href="ollama-claude-desktop.html">Ollama Puts a Local Model Behind Claude Desktop</a></li>
-      <li><span class="date">2026-08-26</span><a href="nothing-changed.html">Nothing Changed</a></li>
-      <li><span class="date">2026-08-24</span><a href="you-dont-need-a-chainsaw.html">You Don’t Need a Chainsaw for Every Cut</a></li>
-      <li><span class="date">2026-08-23</span><a href="the-reviews-outranked-the-spec.html">The Reviews Outranked the Spec</a></li>
-      <li><span class="date">2026-08-18</span><a href="what-the-meter-said.html">What the Meter Said</a></li>
-      <li><span class="date">2026-08-17</span><a href="every-failure-was-the-harness.html">Every Failure Was the Harness</a></li>
-      <li><span class="date">2026-08-14</span><a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a></li>
-      <li><span class="date">2026-08-14</span><a href="building-localagent.html">Building localagent</a></li>
-    </ul>
+<section id="how" class="wrap" aria-labelledby="how-heading">
+  <div class="kicker mono">How it works</div>
+  <h2 id="how-heading"><span>Three steps.</span> <span>Your agent learns the loop once.</span></h2>
+  <div class="cards">
+    <div class="card">
+      <div class="num mono">01</div>
+      <h3>Install it</h3>
+      <pre><code>pipx install dirtywork</code></pre>
+      <p>Needs LM&nbsp;Studio, Bionic, Ollama or another OpenAI-compatible server with a tool-calling model, and Docker for the sandbox (<code>--sandbox none</code> runs on the host).</p>
+    </div>
+    <div class="card">
+      <div class="num mono">02</div>
+      <h3>Teach your agent</h3>
+      <pre><code>dirtywork init --repo .</code></pre>
+      <p>Writes a skill your agent reads. For Codex CLI, Grok Build and the rest, add <code>--agent codex</code>.</p>
+    </div>
+    <div class="card">
+      <div class="num mono">03</div>
+      <h3>Hand off the grunt work</h3>
+      <pre><code>dirtywork run --repo . \
+  "Add tests for parser.ts"</code></pre>
+      <p>You get a diff and a full JSONL transcript. Nothing is committed for you, and <code>dirtywork resume</code> sends a run back with your feedback.</p>
+    </div>
   </div>
-  <p class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project · MIT licensed</p>
-</footer>
-</div>
+</section>
 
+<section id="safety" class="wrap" aria-labelledby="safety-heading">
+  <div class="kicker mono">Contained by default</div>
+  <h2 id="safety-heading"><span>The worker gets a shell.</span> <span>It doesn&rsquo;t get your machine.</span></h2>
+  <p class="section-lede">Every tool call runs inside a locked-down container over an isolated worktree. Every refusal is written to the transcript, so you see attempted escapes at review time.</p>
+  <div class="grid-lines">
+    <div><code>--network none</code><p>No network by default.</p></div>
+    <div><code>--read-only</code><p>Read-only root filesystem.</p></div>
+    <div><code>--cap-drop ALL</code><p>No Linux capabilities, plus memory, CPU and process limits.</p></div>
+    <div><code>firewall_denial</code><p>The Worker Action Firewall rules on each call first. A refusal is logged with a reason code.</p></div>
+  </div>
+  <p class="note"><a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/security.md">Read the security model</a>, including what <code>--sandbox none</code> gives up.</p>
+</section>
+
+<section id="receipts" class="wrap" aria-labelledby="receipts-heading">
+  <div class="kicker frontier mono">Receipts, not testimonials</div>
+  <h2 id="receipts-heading">Measured on the machine it was built on.</h2>
+  <div class="stats">
+    <div class="stat"><div class="big">68 s</div><p>Four briefs side by side with <code>dirtywork batch</code>, against 238&nbsp;s one after another. All four correct.</p></div>
+    <div class="stat"><div class="big">6.6 ms</div><p>Browser work per dashboard refresh with 780 <span class="nb">made-up</span> runs, down from 43.7&nbsp;ms.</p></div>
+    <div class="stat frontier"><div class="big">$0</div><p>Per worker run on your own hardware. Your frontier model only spends tokens on planning and review.</p></div>
+  </div>
+  <p class="note">From <a href="one-line-one-report.html">One Line, One Report</a> (2026-12-31). Batch trial on a Mac with 12 cores for Docker, 3 CPUs and 6 GB per run.</p>
+</section>
+
+<section id="writing" class="wrap" aria-labelledby="writing-heading">
+  <div class="kicker mono">Writing</div>
+  <h2 id="writing-heading">From the build log</h2>
+  <div class="posts">
+    <a class="post" href="one-line-one-report.html"><div class="date mono">2026-12-31</div><h3 class="title">One Line, One Report</h3><div class="sum">A dashboard that says what needs you, and several briefs at once.</div></a>
+    <a class="post" href="it-worked-every-time-before.html"><div class="date mono">2026-08-29</div><h3 class="title">It Worked Every Time Before</h3><div class="sum">Two orchestration mistakes in one afternoon, both Claude&rsquo;s and both self-caught.</div></a>
+    <a class="post" href="there-was-nothing-to-format.html"><div class="date mono">2026-08-29</div><h3 class="title">There Was Nothing to Format</h3><div class="sum">The plan was a format per tool. The docs said one shared skills directory.</div></a>
+  </div>
+  <ul class="archive">
+    <li><span class="date mono">2026-08-27</span><a href="how-do-i-get-your-setup.html">How Do I Get Your Setup?</a></li>
+    <li><span class="date mono">2026-08-26</span><a href="ollama-claude-desktop.html">Ollama Puts a Local Model Behind Claude Desktop</a></li>
+    <li><span class="date mono">2026-08-26</span><a href="nothing-changed.html">Nothing Changed</a></li>
+    <li><span class="date mono">2026-08-24</span><a href="you-dont-need-a-chainsaw.html">You Don&rsquo;t Need a Chainsaw for Every Cut</a></li>
+    <li><span class="date mono">2026-08-23</span><a href="the-reviews-outranked-the-spec.html">The Reviews Outranked the Spec</a></li>
+    <li><span class="date mono">2026-08-18</span><a href="what-the-meter-said.html">What the Meter Said</a></li>
+    <li><span class="date mono">2026-08-17</span><a href="every-failure-was-the-harness.html">Every Failure Was the Harness</a></li>
+    <li><span class="date mono">2026-08-14</span><a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a></li>
+    <li><span class="date mono">2026-08-14</span><a href="building-localagent.html">Building localagent</a></li>
+  </ul>
+</section>
+
+<section class="wrap" aria-label="Get started">
+  <div class="closing">
+    <div class="closing-text">
+      <h2 class="big">Give the dirty work to the model that&rsquo;s already running.</h2>
+      <p>0.16.1 is a beta. It works on my setup, Bionic serving Qwen3.6 with Claude Code driving (Codex CLI and Grok Build in smaller tests), and it&rsquo;s young everywhere else. Flags and output may shift. <a href="https://github.com/JimboSchneider/dirtywork/issues">Tell&nbsp;me&nbsp;what&nbsp;breaks.</a></p>
+    </div>
+    <div class="install-row">
+      <code><span class="p">$ </span>pipx install dirtywork</code>
+      <button class="copy" type="button" data-copy="pipx install dirtywork" hidden>Copy</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <span class="wordmark">dirtywork<span class="dot">.</span></span>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
+
+<script>
+  // Copy buttons: the page works without this; it only shows the buttons and makes them copy.
+  for (const button of document.querySelectorAll("button[data-copy]")) {
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select and copy";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 1600);
+    });
+  }
+</script>
 </body>
 </html>
