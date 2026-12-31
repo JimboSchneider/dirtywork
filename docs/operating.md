@@ -773,8 +773,11 @@ of whether the run is still going:
     only if its labels match this run. `--force` also removes the worktree with
     any uncommitted changes in it, and the stash folder this run made. It
     deletes the other stash folders beside the worktree only when the worktree
-    itself is removed or is already gone; a plain clean that removes the
-    worktree does the same. The worktree and a stash folder can each hold the
+    itself is removed or is already gone. A plain clean that removes the
+    worktree, or finds it gone, does the same, but since 0.16.1 only with a stash
+    folder whose maker worked and finished its export. It keeps any other: a
+    `skip-stash` line names it, and the run's record stays. The
+    worktree and a stash folder can each hold the
     only copy of a run's work: look at it or move it first. The `--force` text of a refusal says what it would remove
     and delete for that run, with the paths. When a clean gets past the run's status check
     and leaves a stash folder beside a worktree it did not remove, a
