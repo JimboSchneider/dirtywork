@@ -1357,6 +1357,21 @@ def _worktree_fate(data: dict, slug: str) -> tuple[str, tuple | None]:
     return "removes", None
 
 
+def _branch_commits_refusal(data: dict, slug: str) -> str | None:
+    """Why a plain clean refuses to delete the run's branch when it carries (or may
+    carry) commits beyond base_commit, or None when it is safe (0 commits)."""
+    repo = data.get("repo", "")
+    branch = data.get("branch")
+    beyond = _commits_beyond_base(repo, data.get("base_commit"), branch)
+    if beyond is None:
+        return (f"cannot determine commits beyond base {data.get('base_commit') or '?'} "
+                f"(unknown -- {_pass_force(data, slug)})")
+    if beyond > 0:
+        short_base = str(data.get("base_commit"))[:7]
+        return f"has {beyond} commit(s) beyond base {short_base} ({_pass_force(data, slug)})"
+    return None
+
+
 def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) -> bool:
     """Returns True when the worktree was actually removed. A run whose worktree
     was taken over by a later resume (resumed_by set) keeps both the worktree and
@@ -1366,11 +1381,18 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
     fate, line = _worktree_fate(data, slug)
     if fate == "gone":
         # Already gone (removed by hand, or by an earlier partial clean): not a
-        # refusal. Prune git's bookkeeping and let the run finish cleaning up.
+        # refusal. Prune git's bookkeeping and let the run finish cleaning up,
+        # but still keep a branch that carries commits beyond base_commit unless
+        # --force is given.
         subprocess.run(["git", "-C", str(repo), "worktree", "prune"],
                        capture_output=True, text=True, timeout=30)
         log.append(line)
-        _apply_branch_fate(repo, data.get("branch"), _branch_fate(data, fate), log)
+        decided = _branch_fate(data, fate)
+        if not force and decided[0] == "delete":
+            why = _branch_commits_refusal(data, slug)
+            if why:
+                decided = ("leave", why)
+        _apply_branch_fate(repo, data.get("branch"), decided, log)
         return True
     if fate == "keeps":
         if line:
@@ -1385,17 +1407,9 @@ def _clean_worktree_and_branch(data: dict, slug: str, force: bool, log: list) ->
     # may have committed real work, leaving the worktree clean but the branch
     # ahead of base_commit. That work must survive an un-forced clean too.
     if not force:
-        beyond = _commits_beyond_base(repo, data.get("base_commit"), branch)
-        if beyond is None:
-            log.append(("skip-worktree",
-                        f"'{branch}': cannot determine commits beyond base "
-                        f"{data.get('base_commit') or '?'} (unknown -- {_pass_force(data, slug)})"))
-            return False
-        if beyond > 0:
-            short_base = str(data.get("base_commit"))[:7]
-            log.append(("skip-worktree",
-                        f"'{branch}': has {beyond} commit(s) beyond base {short_base} "
-                        f"({_pass_force(data, slug)})"))
+        why = _branch_commits_refusal(data, slug)
+        if why:
+            log.append(("skip-worktree", f"'{branch}': {why}"))
             return False
     decided = _branch_fate(data, fate)
     try:
