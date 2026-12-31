@@ -41,6 +41,18 @@ def test_every_page_of_the_sitemap_has_a_file():
     assert [url for url in urls if not (DOCS / (url[len(SITE):] or "index.html")).is_file()] == []
 
 
+def test_every_article_leads_home():
+    line = ('<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a>'
+            '<a href="/#writing">All posts</a></nav>')
+    pages = sorted(page for page in DOCS.glob("*.html") if page.name != "index.html")
+    assert pages
+    assert [page.name for page in pages if line not in page.read_text(encoding="utf-8")] == []
+
+
+def test_all_posts_has_a_place_to_land():
+    assert 'id="writing"' in (DOCS / "index.html").read_text(encoding="utf-8")
+
+
 # --- version ---
 
 @pytest.mark.parametrize("html, versions", [

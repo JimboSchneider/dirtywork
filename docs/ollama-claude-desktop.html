@@ -74,6 +74,12 @@
   p { margin: 1rem 0; }
   a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
   a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
+  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 46rem; padding: .5rem 1.25rem 0; }
+  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
+  .site a:hover { color: var(--ink); text-decoration: underline; }
+  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
+  .site .home span { color: var(--local); }
+  .site + .wrap > header { padding-top: 2.75rem; }
   ul { margin: 1rem 0; padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
@@ -83,15 +89,26 @@
   table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
   th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
   th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-  figure { margin: 2.4rem -3.5rem 2.8rem; }
+  figure { margin: 2.4rem max(-3.5rem, 50% - 50vw + 1rem) 2.8rem; }
   figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
   figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
   .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
   .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
   @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
+  .wide { margin-bottom: 0; }
+  .wide:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; }
+  .full { font-size: .82rem; margin: 0 0 2.1rem; text-align: center; }
+  .full a { display: inline-block; line-height: 44px; }
+  @media screen and (max-width: 760px) {
+    .wide { overflow-x: auto; padding-bottom: .6rem; scrollbar-color: var(--ink-faint) transparent; }
+    .wide img { max-width: none; width: 60rem; }
+    .wide figcaption { left: 0; position: sticky; }
+  }
+  @media print { .full { display: none; } .wide { margin-bottom: 2.8rem; } }
 </style>
 </head>
 <body>
+<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
 <main class="wrap">
   <header>
     <p class="eyebrow">Essay · 2026-08-26</p>
@@ -124,10 +141,11 @@
     <p>dirtywork has had <code>--provider ollama</code> since 0.10. The adapter is not the interesting part. The run around the model is.</p>
     <p>A frontier model writes the brief. The local worker gets a bounded task, explores the repo, edits files, runs the check it was told to run, and produces a candidate change in an isolated worktree — Docker by default, no network. Nothing merges itself. The operator gets the diff and the transcript, not a request to take the model's word for it.</p>
     <p>Here is what that looked like on this box on August 23. One leg of the soak was Ollama, <code>qwen3.6:latest</code>, three bench tasks: three completed, five to nine turns each, each under a minute, 12k–23k prompt tokens a run. Before any of that, the <code>/api/ps</code> probe reported the model loaded with a 262,144-token window, so the harness sized the run to what Ollama actually had rather than what the model card promised. Across the soak, <code>--verify</code> — the check that can fail — fired in every one of the eight runs that carried it.</p>
-    <figure>
+    <figure class="wide" tabindex="0" aria-label="Diagram: three bounded tasks on one local model">
       <img src="assets/ollama-leg-c2.svg" width="1600" height="980" loading="lazy" alt="Three bounded tasks run by qwen3.6 via Ollama on August 23: fix an off-by-one in Python (7 turns, 14.6 s, 17,021 prompt tokens), add a --loud flag to a Node CLI (9 turns, 19.4 s, 23,411 tokens), fix a shell script (5 turns, 10.6 s, 11,883 tokens). For each, a stacked bar of tool calls before finish — explore, edit, check — and a meter of prompt tokens used against the 262,144-token window, which none of the three filled past 9 percent.">
       <figcaption>Leg C2 of the August 23 soak: three bench tasks, 5–9 turns and 10.6–19.4 s each, using 4.5–8.9% of the 262,144-token window the model was loaded with.</figcaption>
     </figure>
+    <p class="full"><a href="assets/ollama-leg-c2.svg">Open the diagram by itself</a></p>
     <p>Two things I have not proven, so I'll say so. Parallel tool calls are unverified on Ollama. And Ollama's model list reports what has been <em>pulled</em>, not what is <em>loaded</em>, so an unloaded model passes preflight and then runs with whatever <code>num_ctx</code> Ollama picks for it. That second one is this post in miniature: "local" told the harness nothing about what the model was about to do. Asking did.</p>
   </section>
 
