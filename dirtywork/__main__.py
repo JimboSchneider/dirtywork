@@ -52,8 +52,8 @@ from .sandbox.docker_cli import DockerError, docker_version, resolve_image, vali
 from .sandbox.host import HostSandbox
 from .builtin_tools import default_registry
 from .transcript import Transcript
-from .resume import (ResumeError, build_resume_task, check_resumable, load_prior_run,
-                     preflight_run_worktree, render_transcript_tail, resolve_run_dir)
+from .resume import (ResumeError, build_resume_task, check_resumable, continued_runs, load_prior_run,
+                     preflight_run_worktree, process_start, render_transcript_tail, resolve_run_dir)
 from .textfile import MAX_TEXT_CHARS, check_text_length, read_task_file, read_text_file
 from .workspace import (
     WorkspaceError,
@@ -583,6 +583,7 @@ def _write_run_json_start(run_dir: Path, ctx: RunContext, args) -> None:
         "image_digest": ctx.image_digest,
         "image_pinned": ctx.image_pinned,
         "host_pid": os.getpid(),
+        "host_start": process_start(os.getpid()),
         "started": datetime.now(timezone.utc).isoformat(),
         "sandbox": ctx.sandbox_mode,
         "allow_commit": bool(args.allow_commit),
@@ -1019,8 +1020,6 @@ def _execute(ctx: RunContext, args, client) -> int:
     tell(f"worktree:   {ctx.worktree}")
 
     _write_run_json_start(run_dir, ctx, args)
-    if ctx.prior_run_dir is not None:
-        _update_run_json(ctx.prior_run_dir, mark_ended=False, resumed_by=ctx.slug)
 
     # ---- run ----
     # Everything from here on is wrapped in one boundary so the machine
@@ -1033,10 +1032,11 @@ def _execute(ctx: RunContext, args, client) -> int:
     result = None
     end = None
     try:
+        # Before all that can fail, so that a run which never starts has an end in it; sandbox_reset events too.
+        transcript = Transcript(transcript_path)
         if args.run_info_file is not None:
             _write_run_info(args.run_info_file, ctx, run_dir=run_dir,
                             transcript_path=transcript_path)
-        transcript = Transcript(transcript_path)  # constructed BEFORE the sandbox so sandbox_reset events reach it
         # Bound before it is started: the `finally` below then stops it on
         # every way out, a Ctrl-C between start() and the binding included.
         sandbox, cfg = _make_sandbox(args, ctx=ctx, run_dir=run_dir, transcript=transcript)
@@ -1110,6 +1110,8 @@ def _execute(ctx: RunContext, args, client) -> int:
         system_prompt = build_system_prompt(display_root,
                                             load_repo_context(ctx.repo, ctx.base_commit),
                                             allow_commit=bool(args.allow_commit))
+        for continued in continued_runs(ctx.prior_run_dir):  # not earlier: a resume that never starts takes nothing over
+            _update_run_json(continued, mark_ended=False, resumed_by=ctx.slug)
         result = runner.run(system_prompt, ctx.task)
         cancel.hold()
         if result.extra.get("changed_reason"):

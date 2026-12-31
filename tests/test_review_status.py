@@ -26,6 +26,14 @@ def test_dead_worker_is_eligible(monkeypatch):
     assert review.start_review({"status": "running", "host_pid": 123}, NOW)["review_started_at"]
 
 
+@pytest.mark.parametrize("more", [{"verdict": "reject"}, {"host_start": "another start"}])
+def test_a_judged_run_or_a_reused_process_number_is_not_running(tmp_path, more):
+    data = {"status": "running", "host_pid": os.getpid()}
+    assert review.effective_run_status(data) == ("running", "running")
+    assert review.effective_run_status({**data, **more}) == ("running", "inactive")
+    assert review.end_dead_run({**data, **more}, run_dir=tmp_path) == {**data, **more, "status": "interrupted"}
+
+
 @pytest.mark.parametrize("data", [{}, {"status": "unknown"}, {"status": "running"},
     {"status": "running", "host_pid": 0}, {"status": "running", "host_pid": True},
     {"status": "running", "host_pid": "123"}, {"status": "running", "host_pid": os.getpid()}])

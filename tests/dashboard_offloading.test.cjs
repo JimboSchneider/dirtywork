@@ -311,12 +311,13 @@ test('saved review summaries distinguish unrecorded time from a recorded zero', 
   assert.match(ui.nodes['review-summary-title'].textContent, /review time 0s$/);
 });
 
-test('active and unknown workers show a waiting explanation without review inputs', () => {
+test('a run that is not open for review says why, without review inputs', () => {
   const ui = taskTypeHarness();
   const wait = 'Wait for the worker to finish';
   for (const [activity_state, title, note, state] of [
     ['running', 'Not ready to review yet', 'The worker is still running. Review will be available when it finishes.', wait],
     ['unconfirmed', 'Not ready to review yet', 'Wait for the worker to finish before starting review.', wait],
+    ['ended', 'Nothing to review', 'The worker never started.', ''],
     ['unknown', 'Not open for review', 'No ending is recorded for this run.', '']]) {
     const run = {...ui.state.detail, verdict: null, review_eligible: false, status: 'running', activity_state};
     ui.renderReviewControls(run);

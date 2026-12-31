@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from dirtywork.dashboard_data import RunStore, needs_review
+from dirtywork.dashboard_data import MAX_LINE, RunStore, needs_review
 
 
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=timezone.utc)
@@ -26,6 +26,15 @@ def waiting(store, slug):
 
 def counts(summary):
     return summary["awaiting_review"], summary["demos_without_verdict"]
+
+
+END = json.dumps({"event": "run_end", "status": "sandbox_error", "ts": "2026-10-18T11:00:01+00:00"})
+
+
+def failed_run(root, *lines, **metadata):
+    """The run "one", which ended in an error, with these lines in its transcript."""
+    record(root, "one", **{"task": "Fix the parser.", "status": "sandbox_error", **metadata})
+    (root / "one" / "transcript.jsonl").write_text("".join(line + "\n" for line in lines))
 
 
 @pytest.mark.parametrize("metadata,waits,demos", [
@@ -79,3 +88,56 @@ def test_one_repository_counts_only_its_own_runs(tmp_path):
     scopes = {scope["repo"]: counts(scope["summary"]) for scope in snapshot["repositories"]}
     assert scopes == {"/projects/atlas": (1, 1), "/projects/beacon": (2, 1)}
     assert counts(snapshot["summary"]) == (3, 2)
+
+
+@pytest.mark.parametrize("timer", [{}, {"review_started_at": "2026-10-18T11:00:02+00:00"}], ids=["no-timer", "timer"])
+@pytest.mark.parametrize("status", ["sandbox_error", "model_error", "interrupted"])
+def test_a_run_whose_worker_never_started_has_nothing_to_review(tmp_path, status, timer):
+    failed_run(tmp_path, END, status=status, **timer)
+    store = RunStore(tmp_path)
+    assert waiting(store, "one") is False
+    detail, summary = store.detail("one", now=NOW), store.snapshot(now=NOW)["summary"]
+    assert (detail["review_eligible"], detail["review_in_progress"]) == (False, False)
+    assert (counts(summary), summary["reviewing"]) == ((0, 0), 0)
+
+
+@pytest.mark.parametrize("lines,metadata", [
+    ([END], {"resumed_from": "earlier"}),
+    ([END], {"status": "completed"}),
+    (['{"event": "run_start"}', END], {}),
+    (['{"event": "assistant"}', END], {}),
+    (['{"event": "tool_result"}', END], {}),
+    ([json.dumps({"event": "run_start", "task": "x" * MAX_LINE}), END], {}),
+    (['{"event": "run_st', END], {}),
+    ([], {}),
+], ids=["resume-of-a-lost-run", "completed", "started", "answered", "used-a-tool", "start-too-large", "damaged-line", "empty"])
+def test_a_failed_run_waits_unless_its_records_prove_that_the_worker_never_started(tmp_path, lines, metadata):
+    failed_run(tmp_path, *lines, **metadata)
+    assert waiting(RunStore(tmp_path), "one") is True
+
+
+def test_a_failed_run_with_a_damaged_or_missing_record_waits(tmp_path):
+    failed_run(tmp_path, END)
+    store = RunStore(tmp_path)
+    (tmp_path / "one" / "run.json").write_text('{"status": "sandbox_error"')
+    assert waiting(store, "one") is True
+    (tmp_path / "one" / "run.json").write_text('{"status": "sandbox_error"}')
+    (tmp_path / "one" / "transcript.jsonl").unlink()
+    assert waiting(store, "one") is True
+
+
+@pytest.mark.parametrize("resumed_by,waits", [(None, False), ("later", False), ("one", True)])
+def test_a_resume_that_never_started_waits_only_while_the_earlier_run_names_it(tmp_path, resumed_by, waits):
+    record(tmp_path, "earlier", task="Fix the parser.", resumed_by=resumed_by)
+    failed_run(tmp_path, END, resumed_from="earlier")
+    store = RunStore(tmp_path)
+    assert waiting(store, "one") is waits
+    assert waiting(store, "earlier") is (resumed_by is None)
+
+
+@pytest.mark.parametrize("status", ["running", "interrupted"])
+def test_a_resume_killed_before_its_worker_started_leaves_only_the_earlier_run_waiting(tmp_path, status):
+    record(tmp_path, "earlier", task="Fix the parser.")
+    failed_run(tmp_path, status=status, host_pid=999999, resumed_from="earlier")
+    store = RunStore(tmp_path)
+    assert (waiting(store, "one"), waiting(store, "earlier")) == (False, True)

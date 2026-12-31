@@ -14,6 +14,7 @@ from statistics import median
 
 from . import rundir
 from .osfs import open_nofollow
+from .resume import WORKER_EVENTS
 from .review import VERDICTS, start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
 from .task_types import TASK_TYPE_OPTIONS, classify_task, is_demo, offloading_summary
 
@@ -295,6 +296,33 @@ def _timeline(transcript, metadata, started, ended, now, activity_state):
             "origin": "run start" if started else "first recorded event" if origin else None}
 
 
+# The only statuses that a run can get when it fails before its worker started.
+_FAILED_START = ("sandbox_error", "model_error", "interrupted", "running")
+
+
+def _never_started(metadata, transcript, status, warnings):
+    """The records prove that the worker never started, so there is nothing to review. A missing or
+    damaged record proves nothing. A first run must have recorded its end; a resume that was killed before
+    that left nothing but the earlier run's work."""
+    over = transcript["end"] or metadata.get("resumed_from")
+    return bool(status in _FAILED_START and over
+                and not (transcript["worker_started"] or warnings or transcript["warnings"]))
+
+
+def _run_metadata(directory):
+    with _open_regular(directory / "run.json") as source:
+        raw = source.read(MAX_LINE + 1)
+    if len(raw) > MAX_LINE:
+        raise ValueError("run.json exceeds 1 MiB")
+    metadata = json.loads(raw)
+    if not isinstance(metadata, dict):
+        raise ValueError("run.json is not an object")
+    return metadata
+
+
+_UNREADABLE = (OSError, ValueError, UnicodeError, RecursionError)
+
+
 def _unjudged(run):
     """Open to a verdict and without one; a continued run is not eligible."""
     return run["review_eligible"] and run["verdict"] is None
@@ -326,13 +354,7 @@ class RunStore:
             if not directory.is_dir():
                 raise FileNotFoundError("Run no longer exists.")
             try:
-                with _open_regular(directory / "run.json") as source:
-                    raw = source.read(MAX_LINE + 1)
-                if len(raw) > MAX_LINE:
-                    raise ValueError("Run metadata is too large.")
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    raise ValueError("Run metadata is not an object.")
+                data = _run_metadata(directory)
             except (OSError, ValueError, UnicodeError, RecursionError) as e:
                 raise RuntimeError("Run metadata cannot be safely updated.") from e
             updated = dict(data)
@@ -359,13 +381,7 @@ class RunStore:
             if not directory.is_dir():
                 raise FileNotFoundError("Run no longer exists.")
             try:
-                with _open_regular(directory / "run.json") as source:
-                    raw = source.read(MAX_LINE + 1)
-                if len(raw) > MAX_LINE:
-                    raise ValueError("Run metadata is too large.")
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    raise ValueError("Run metadata is not an object.")
+                data = _run_metadata(directory)
             except (OSError, ValueError, RecursionError) as e:
                 raise RuntimeError("Run metadata cannot be safely updated.") from e
             end = self._transcript(directory)["end"]
@@ -397,7 +413,7 @@ class RunStore:
         if cached and cached[0] == signature:
             return cached[1]
         result = {"turns": 0, "tool_calls": 0, "activity": [], "start": {}, "end": {},
-                  "verify": None, "warnings": [], "available": False,
+                  "verify": None, "warnings": [], "available": False, "worker_started": False,
                   "timeline": [], "timeline_total": 0}
         activity = deque(maxlen=ACTIVITY_LIMIT)
         timeline = deque(maxlen=TIMELINE_LIMIT)
@@ -428,6 +444,7 @@ class RunStore:
                     kind = event["event"]
                     if kind == "run_start":
                         result["start"] = event
+                    result["worker_started"] |= kind in WORKER_EVENTS
                     result["turns"] += kind == "assistant"
                     result["tool_calls"] += kind == "tool_result"
                     if kind == "run_end":
@@ -482,6 +499,17 @@ class RunStore:
         with self._lock:
             return self._detail(slug, now or datetime.now(timezone.utc))
 
+    def _leads_to_earlier_work(self, metadata, slug):
+        """Whether a resume that never started is the only way to the work of the run it was to continue:
+        that run's record cannot be read, or it still names this resume as the one that took over."""
+        earlier = metadata.get("resumed_from")
+        if not earlier:
+            return False
+        try:
+            return _run_metadata(rundir.run_dir_for(str(earlier), self.root)).get("resumed_by") == slug
+        except (rundir.RunDirError, *_UNREADABLE):
+            return True
+
     def _detail(self, slug, now, *, full_task=False):
         try:
             directory = rundir.run_dir_for(slug, self.root)
@@ -493,14 +521,8 @@ class RunStore:
             raise FileNotFoundError(slug)
         warnings = []
         try:
-            with _open_regular(directory / "run.json") as source:
-                raw = source.read(MAX_LINE + 1)
-            if len(raw) > MAX_LINE:
-                raise ValueError("run.json exceeds 1 MiB")
-            metadata = json.loads(raw)
-            if not isinstance(metadata, dict):
-                raise ValueError("run.json is not an object")
-        except (OSError, ValueError, UnicodeError, RecursionError) as e:
+            metadata = _run_metadata(directory)
+        except _UNREADABLE as e:
             metadata = {}
             warnings.append("Run metadata unavailable: " + str(e))
         transcript = self._transcript(directory)
@@ -527,7 +549,9 @@ class RunStore:
         files = metadata.get("files_changed", end.get("files_changed"))
         verdict = metadata.get("verdict")
         review_started = timestamp(metadata.get("review_started_at"))
-        reviewing = bool(review_started and review_started <= now and verdict is None and not metadata.get("resumed_by"))
+        reviewable = not (metadata.get("resumed_by") or (_never_started(metadata, transcript, status, warnings)
+                                                         and not self._leads_to_earlier_work(metadata, slug)))
+        reviewing = bool(review_started and review_started <= now and verdict is None and reviewable)
         run = {k: text(metadata.get(k)) for k in
                ("task", "model", "provider", "repo", "worktree", "branch", "sandbox", "resumed_from", "resumed_by", "note")}
         run["batch"] = rundir.recorded_batch(metadata) or ""
@@ -548,7 +572,7 @@ class RunStore:
                     "review_seconds": number(metadata.get("review_seconds")),
                     "review_started_at": review_started.isoformat() if review_started else None,
                     "review_in_progress": reviewing,
-                    "review_eligible": review_eligible(status, activity_state) and not metadata.get("resumed_by"),
+                    "review_eligible": review_eligible(status, activity_state) and reviewable,
                     "review_elapsed_s": (now - review_started).total_seconds() if reviewing else None,
                     "verify": _verify(metadata.get("verify")) or transcript["verify"] or _verify(end.get("verify")),
                     "files_changed": [text(p) for p in files[:1000] if isinstance(p, str)] if isinstance(files, list) else None,

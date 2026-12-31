@@ -262,7 +262,9 @@ recorded, the run is not recorded as `running`, its transcript is there but
 cannot be read, a `run.json` cannot be read or written, or what to do with the
 volume of a closed run cannot be worked out (`--all` goes on with the other
 runs); or the runs cannot be listed, and none is closed. A process id that another program has
-taken over counts as alive, and the message names it.
+taken over is told from the run's own by the recorded `host_start`, and a run with a verdict counts
+as over. When neither settles it (no verdict, and a start that was not recorded or cannot be read)
+the process counts as alive, and the message names it.
 
 `dashboard` runs until Ctrl-C (exit 0), prints its local URL and records directory
 as human-readable startup text, and exits 2 on invalid ports or binding errors.
@@ -857,8 +859,10 @@ a locally built/loaded default image, which only warns). `run.json` does
 recorded as top-level keys, and — since 1.0 (#63) — so are `tmp_size`,
 `gitdir_size` and `home_size` (the canonical lower-cased flag values;
 `null` in host mode). `run.json` also records the run's key fields: `task`,
-`model`, `context_window`, `resumed_from`, and `turns` (at the end); when a
-run is resumed, the earlier run's `resumed_by` field records the slug of the new run that continued it.
+`model`, `context_window`, `resumed_from`, and `turns` (at the end); when the
+worker of a resume starts, the `resumed_by` field of the run it continues records the slug of that
+resume. A resume that ends before that leaves the field as it was: the earlier run stays open, and
+its worktree and branch stay when the failed resume is cleaned.
 The container itself always runs from the image's local
 content-addressed Id, never a registry digest, so a run can never trigger a
 network pull.
