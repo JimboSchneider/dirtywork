@@ -756,14 +756,16 @@ def test_clean_object_level_no_such_is_absent(tmp_path, repo, monkeypatch, capsy
 def test_clean_already_gone_worktree_is_absent_not_a_refusal(tmp_path, repo, monkeypatch, capsys):
     # A worktree removed by hand (or by an earlier partial clean) must not strand
     # the run record: prune git's bookkeeping, drop dirtywork's own orphaned
-    # branch, remove the run dir, exit 0.
+    # branch (when it has no commits beyond base_commit), remove the run dir, exit 0.
     monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
     wt = repo / ".worktrees" / "dw-slug1"
     _git(repo, "worktree", "add", "-b", "dirtywork/slug1", str(wt), "HEAD")
     shutil.rmtree(wt)
     _write_run(tmp_path / "runs", "slug1", {
         "status": "completed", "repo": str(repo), "worktree": str(wt),
         "container": None, "volume": None, "branch": "dirtywork/slug1",
+        "base_commit": base,
     })
     rc = runs.cmd_clean(_clean_args("slug1"))
     out = capsys.readouterr().out
@@ -772,6 +774,90 @@ def test_clean_already_gone_worktree_is_absent_not_a_refusal(tmp_path, repo, mon
     assert "dirtywork/slug1" not in _git(repo, "branch", "--list", "dirtywork/slug1").stdout
     assert not (tmp_path / "runs" / "slug1").exists()
     assert rc == 0
+
+
+def test_clean_refuses_branch_with_commits_beyond_base_when_worktree_already_gone(
+        tmp_path, repo, monkeypatch, capsys):
+    # Issue #290: removing the worktree by hand must not bypass the
+    # commits-beyond-base guard and delete a branch carrying unmerged work.
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    wt = repo / ".worktrees" / "dw-slug1"
+    _git(repo, "worktree", "add", "-b", "dirtywork/slug1", str(wt), "HEAD")
+    (wt / "work.txt").write_text("work")
+    _git(wt, "add", "work.txt")
+    _git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "work")
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "repo": str(repo), "worktree": str(wt),
+        "container": None, "volume": None, "branch": "dirtywork/slug1",
+        "base_commit": base,
+    })
+
+    rc = runs.cmd_clean(_clean_args("slug1"))
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "absent-worktree" in out
+    assert "skip-branch: 'dirtywork/slug1': has 1 commit(s) beyond base" in out
+    assert base[:7] in out
+    assert "pass --force to remove anyway" in out
+    assert "kept-run-dir" in out
+    assert "dirtywork/slug1" in _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+    assert _git(repo, "rev-list", "--count", f"{base}..dirtywork/slug1").stdout.strip() == "1"
+    assert run_dir.exists()
+
+    rc2 = runs.cmd_clean(_clean_args("slug1", force=True))
+    out2 = capsys.readouterr().out
+    assert rc2 == 0
+    assert "removed-branch: dirtywork/slug1" in out2
+    assert "dirtywork/slug1" not in _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+    assert not run_dir.exists()
+
+
+def test_clean_refuses_branch_with_unknown_base_when_worktree_already_gone(
+        tmp_path, repo, monkeypatch, capsys):
+    # Fail closed when the worktree is gone and commits beyond base cannot be counted.
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = repo / ".worktrees" / "dw-slug1"
+    _git(repo, "worktree", "add", "-b", "dirtywork/slug1", str(wt), "HEAD")
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "repo": str(repo), "worktree": str(wt),
+        "container": None, "volume": None, "branch": "dirtywork/slug1",
+    })
+
+    rc = runs.cmd_clean(_clean_args("slug1"))
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "skip-branch: 'dirtywork/slug1': cannot determine commits beyond base ?" in out
+    assert "kept-run-dir" in out
+    assert "dirtywork/slug1" in _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+    assert run_dir.exists()
+
+    rc2 = runs.cmd_clean(_clean_args("slug1", force=True))
+    assert rc2 == 0
+    assert "dirtywork/slug1" not in _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+    assert not run_dir.exists()
+
+
+def test_clean_already_gone_worktree_and_branch_needs_no_base_commit(
+        tmp_path, repo, monkeypatch, capsys):
+    monkeypatch.setattr(rundir, "RUNS_DIR", tmp_path / "runs")
+    wt = repo / ".worktrees" / "dw-slug1"
+    _git(repo, "worktree", "add", "-b", "dirtywork/slug1", str(wt), "HEAD")
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    _git(repo, "branch", "-D", "dirtywork/slug1")
+    run_dir = _write_run(tmp_path / "runs", "slug1", {
+        "status": "completed", "repo": str(repo), "worktree": str(wt),
+        "container": None, "volume": None, "branch": "dirtywork/slug1",
+    })
+
+    rc = runs.cmd_clean(_clean_args("slug1"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "absent-worktree" in out
+    assert "absent-branch" in out
+    assert not run_dir.exists()
 
 
 @pytest.mark.parametrize("bad", ["../escape", "/etc", ".", "..", "a/b", "", "-x"])
