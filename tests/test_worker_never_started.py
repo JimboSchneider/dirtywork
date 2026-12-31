@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from dirtywork import rundir, runs
-from dirtywork.resume import (ResumeError, check_resumable, later_run_in_worktree, load_prior_run,
+from dirtywork.resume import (ResumeError, check_resumable, continued_runs, later_run_in_worktree, load_prior_run,
                               occupied_ways_on, stash_dir_for, worker_never_started)
 from dirtywork.sandbox import docker_args
 from tests.docker_fakes import _fail, _ok
@@ -256,7 +256,7 @@ def test_clean_of_a_resumed_run_that_never_started_says_to_resume_the_earlier_on
     assert rc == 1 and _volume_rms(fake) == []
     assert (f"{_copy_of('old')}; the worktree may hold the work of run old or of a later run; resume run "
             f"old instead\n") in out
-    assert f"removes the worktree {wt}, which may hold the work of run old or of a later run, with any" in out
+    assert "removes the worktree" not in out and "deletes branch" not in out
     assert (wt / "work.txt").exists()
 
 
@@ -476,3 +476,127 @@ def test_a_clean_says_why_git_cannot_list_the_worktrees(tmp_path, repo, monkeypa
     monkeypatch.setattr(runs.subprocess, "run", run)
     assert runs._branch_fate(data, fate) == ("leave", why)
     assert runs._worktree_checked_out_branch(data["repo"], data["worktree"]) is None
+
+
+# ---- a resume that never started leaves the earlier run its work (issue #278) ----
+
+
+def test_clean_of_a_resume_that_never_started_keeps_the_earlier_runs_work(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, fake = _resumed(tmp_path, repo, monkeypatch)
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0, out
+    assert (f"kept-worktree: '{wt}': it holds the work of run old, and the worker of this run never started -- "
+            f"run `dirtywork runs clean old` to remove what is left\n") in out
+    assert (wt / "work.txt").exists() and _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+    assert len(_volume_rms(fake)) == 1 and not run_dir.exists()
+    assert json.loads((tmp_path / "runs" / "old" / "run.json").read_text())["resumed_by"] is None
+
+
+def test_the_mark_goes_to_the_resume_that_did_the_work(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _resumed(tmp_path, repo, monkeypatch)
+    _sibling(tmp_path, "between", wt, export_status="ok", started="2026-01-01T12", ended="2026-01-01T13")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and (wt / "work.txt").exists()
+    assert "it holds the work of run between" in out
+    assert json.loads((tmp_path / "runs" / "old" / "run.json").read_text())["resumed_by"] == "between"
+
+
+@pytest.mark.parametrize("extra", [{"sandbox": "none", "volume": None, "container": None}, {"export_status": "ok"}],
+                         ids=["host-mode", "exported"])
+def test_every_kind_of_failed_resume_gives_the_worktree_back(tmp_path, repo, monkeypatch, capsys, extra):
+    wt, _, _ = _resumed(tmp_path, repo, monkeypatch, **extra)
+    _sibling(tmp_path, "also-failed", wt, events=("run_end",), started="2026-01-03", resumed_from="old", **extra)
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and (wt / "work.txt").exists(), out
+    assert "it holds the work of run old" in out
+    assert json.loads((tmp_path / "runs" / "old" / "run.json").read_text())["resumed_by"] is None
+
+
+def test_what_a_failed_resume_moved_aside_is_kept(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _resumed(tmp_path, repo, monkeypatch)
+    stash = stash_dir_for(wt, "slug1")
+    stash.mkdir()
+    (wt / "work.txt").rename(stash / "work.txt")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and (stash / "work.txt").exists(), out
+    assert f"kept-stash: {stash}: kept" in out and "removed-stash" not in out
+
+
+def test_a_failed_resume_is_not_cleaned_while_another_one_runs(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
+    _sibling(tmp_path, "next", wt, events=(), status="running", host_pid=os.getpid(), resumed_from="old")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 1 and run_dir.exists() and "run next is running in it" in out
+    assert json.loads((tmp_path / "runs" / "old" / "run.json").read_text())["resumed_by"] == "slug1"
+
+
+def test_a_transcript_nested_too_deep_does_not_stop_a_clean(tmp_path, repo, monkeypatch, capsys):
+    _, run_dir, _ = _run(tmp_path, repo, monkeypatch, export_status="ok", resumed_from="gone")
+    (run_dir / "transcript.jsonl").write_text("[" * 200_000 + "\n")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and not run_dir.exists(), out
+
+
+def test_a_resume_takes_over_from_the_runs_behind_a_failed_one(tmp_path):
+    runs_dir, wt = tmp_path / "runs", tmp_path / "wt"
+    _sibling(tmp_path, "a", wt)
+    _sibling(tmp_path, "b", wt, resumed_from="a")
+    _sibling(tmp_path, "failed", wt, events=("run_end",), resumed_from="b")
+    _sibling(tmp_path, "again", wt, events=("run_end",), resumed_from="failed")
+    assert [d.name for d in continued_runs(runs_dir / "again")] == ["again", "failed", "b"]
+    assert continued_runs(None) == []
+    _sibling(tmp_path, "failed", wt, events=("run_end",), resumed_from="again")
+    assert [d.name for d in continued_runs(runs_dir / "again")] == ["again", "failed"]
+    _sibling(tmp_path, "failed", wt, events=("run_end",), resumed_from="../elsewhere")
+    assert [d.name for d in continued_runs(runs_dir / "again")] == ["again", "failed"]
+
+
+def test_a_resume_that_worked_still_takes_the_worktree_with_it(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _resumed(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and not wt.exists(), out
+    assert json.loads((tmp_path / "runs" / "old" / "run.json").read_text())["resumed_by"] == "slug1"
+
+
+def test_with_the_worktree_gone_the_branch_of_the_earlier_run_stays(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _resumed(tmp_path, repo, monkeypatch)
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and not run_dir.exists(), out
+    assert f"kept-worktree: '{wt}': already gone, but the branch stays: it can hold commits of run old, and" in out
+    assert _git(repo, "branch", "--list", "dirtywork/slug1").stdout
+
+
+def test_with_no_other_record_left_force_removes_the_worktree(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, resumed_from="old")
+    rc, out = _clean(capsys)
+    assert f"removes the worktree {wt}, which may hold the work of run old or of a later run, with any" in out
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0, out
+    assert not wt.exists() and not run_dir.exists()
+
+
+def test_clean_leaves_a_worktree_that_a_live_run_uses(tmp_path, repo, monkeypatch, capsys):
+    wt, run_dir, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    _sibling(tmp_path, "starting", wt, events=(), status="running", host_pid=os.getpid(), resumed_from="slug1")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 1 and wt.exists() and run_dir.exists()
+    assert f"skip-worktree: '{wt}': run starting is running in it; wait for it or stop it\n" in out
+
+
+@pytest.mark.parametrize("extra", [{"status": "running", "host_pid": 999999}, {"status": "completed", "host_pid": "me"}],
+                         ids=["dead", "ended"])
+def test_a_run_that_is_over_does_not_stop_a_clean(tmp_path, repo, monkeypatch, capsys, extra):
+    wt, _, _ = _run(tmp_path, repo, monkeypatch, events=("run_start",), export_status="ok")
+    extra = dict(extra, host_pid=os.getpid() if extra["host_pid"] == "me" else extra["host_pid"])
+    _sibling(tmp_path, "over", wt, **extra)
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and not wt.exists(), out
+
+
+def test_a_mark_that_names_another_run_stays(tmp_path, repo, monkeypatch, capsys):
+    wt, _, _ = _resumed(tmp_path, repo, monkeypatch)
+    old = _sibling(tmp_path, "old", wt, export_status="ok", started="2026-01-01", resumed_by="cleaned-since")
+    rc, out = _clean(capsys, force=True)
+    assert rc == 0 and (wt / "work.txt").exists(), out
+    assert json.loads((old / "run.json").read_text())["resumed_by"] == "cleaned-since"

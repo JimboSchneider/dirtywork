@@ -139,7 +139,7 @@ volume can hold the only copy of the work.
 
 | The work is | Do this |
 |---|---|
-| not there, because the container failed to start (`sandbox_error`, `turns` null, no `run_start` in the transcript) | nothing to review: no `review-start`, no verdict. Read `final_message` and launch the same run again. After a failed `resume` the worktree still holds the earlier run's work: resume the earlier run again, and never clean the failed resume with `--force` |
+| not there, because the container failed to start (`sandbox_error`, `turns` null, no `run_start` in the transcript) | nothing to review: no `review-start`, no verdict. Read `final_message` and launch the same run again. After a failed `resume` the earlier run is still open, with its work in the worktree: resume that one again |
 | right | record `accept`, then commit or PR the `dirtywork/<slug>` branch as you would any contributor's work |
 | right, and the next task builds on it | record `accept`, commit the branch, then start the next task with `dirtywork run --branch-from @<slug>` |
 | close | `dirtywork resume <slug> --feedback "<exactly what to change>"` |
