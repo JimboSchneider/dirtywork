@@ -14,6 +14,7 @@ from statistics import median
 
 from . import rundir
 from .osfs import open_nofollow
+from .resume import WORKER_EVENTS
 from .review import VERDICTS, start_review, record_verdict, effective_run_status, review_eligible, require_reviewable
 from .task_types import TASK_TYPE_OPTIONS, classify_task, is_demo, offloading_summary
 
@@ -304,8 +305,7 @@ def _never_started(metadata, transcript, status, warnings):
     damaged record proves nothing. A resume does not count: it can be the only run on the list that
     leads to the work of the run it continued."""
     return bool(status in _FAILED_START and transcript["end"] and not metadata.get("resumed_from")
-                and not (transcript["start"] or transcript["turns"] or transcript["tool_calls"])
-                and not (warnings or transcript["warnings"]))
+                and not (transcript["worker_started"] or warnings or transcript["warnings"]))
 
 
 def _unjudged(run):
@@ -410,7 +410,7 @@ class RunStore:
         if cached and cached[0] == signature:
             return cached[1]
         result = {"turns": 0, "tool_calls": 0, "activity": [], "start": {}, "end": {},
-                  "verify": None, "warnings": [], "available": False,
+                  "verify": None, "warnings": [], "available": False, "worker_started": False,
                   "timeline": [], "timeline_total": 0}
         activity = deque(maxlen=ACTIVITY_LIMIT)
         timeline = deque(maxlen=TIMELINE_LIMIT)
@@ -441,6 +441,7 @@ class RunStore:
                     kind = event["event"]
                     if kind == "run_start":
                         result["start"] = event
+                    result["worker_started"] |= kind in WORKER_EVENTS
                     result["turns"] += kind == "assistant"
                     result["tool_calls"] += kind == "tool_result"
                     if kind == "run_end":

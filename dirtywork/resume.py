@@ -87,15 +87,19 @@ def no_finished_export(run: dict) -> bool:
     return bool(run.get("volume")) and run.get("export_status") != "ok"
 
 
+# One of these events in a transcript proves that the worker started.
+WORKER_EVENTS = ("run_start", "assistant", "tool_result")
+
+
 def worker_never_started(run_dir: Path, run: dict) -> bool:
     """A Docker run with no finished export whose transcript proves that the worker never started: it
-    can be read, every line of it that is not empty is an event, and none is run_start, assistant or
-    tool_result. Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
+    can be read, every line of it that is not empty is an event, and none is one of WORKER_EVENTS.
+    Its volume can hold only a copy of the repository or, for a resume, of the worktree."""
     if not no_finished_export(run):
         return False
     try:
         with open(Path(run_dir) / "transcript.jsonl", "r", encoding="utf-8") as fh:
-            return all(json.loads(line).get("event") not in ("run_start", "assistant", "tool_result")
+            return all(json.loads(line).get("event") not in WORKER_EVENTS
                        for line in fh if line.strip())
     except (OSError, ValueError, AttributeError):  # AttributeError: a line that is not an object
         return False
