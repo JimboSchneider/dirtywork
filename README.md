@@ -72,10 +72,10 @@ Full model, known exposures and the host-mode caveats:
 |---|---|---|
 | Developed & benchmarked | macOS on Apple Silicon (M-series, unified memory) with LM Studio | all worker/bench numbers and model-sizing guidance in `docs/superpowers/bench/` were measured here |
 | CI-tested | Linux x86_64 (Ubuntu, Python 3.11 + 3.13) and macOS | unit suite on every push; the Docker sandbox live tests run on Linux in CI |
-| Not supported | Windows, outside WSL2 | after 0.16.0 every command stops with `Use dirtywork inside WSL2.` — note below |
+| Not supported | Windows, outside WSL2 | since 0.16.1 every command stops with `Use dirtywork inside WSL2.` — note below |
 
 **Windows: use WSL2** *(one report so far, 2026-08-27: runs cleanly — more welcome)*. Inside WSL2
-it's the CI-tested Linux path. Directly on Windows dirtywork does not run: after 0.16.0 every command
+it's the CI-tested Linux path. Directly on Windows dirtywork does not run: since 0.16.1 every command
 except `--version` and `--help` exits 2 there. What to get right in WSL2 — the first report hit the
 third and fourth:
 
