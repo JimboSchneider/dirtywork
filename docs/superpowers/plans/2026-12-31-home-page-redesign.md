@@ -1,14 +1,16 @@
 # A home page that shows the product first: plan
 
-**Goal:** rewrite `docs/index.html` as the page in the spec (`docs/superpowers/specs/2026-12-31-home-page-redesign-design.md`), and move the home page's `lastmod` in `docs/sitemap.xml` to 2026-12-31.
+**Goal:** rewrite `docs/index.html` as the page in the spec (`docs/superpowers/specs/2026-12-31-home-page-redesign-design.md`).
 
-**How:** one brief, run by the released dirtywork with a local model, on Jim's Mac. The page below is the tested reference; the result must equal it byte for byte (sha256 `386bc56ea4dad9193f89cf187ab98043553c3c113a115a21c2468531d1de7727`, 451 lines). The spec, this plan and the reference were written by Claude in a cloud session, which cannot run the worker. Nothing has been run yet: the ledger row and the review come with the run.
+**Updated on 2026-12-31, after the release of 0.16.1:** the page names 0.16.1 in its three places, and the checksum below is the new one. The step for `docs/sitemap.xml` is gone: PR #285 already set the home page's `lastmod` to 2026-12-31. If this page is merged on a later day, set that date to the day of the merge in the same pull request.
+
+**How:** one brief, run by the released dirtywork with a local model, on Jim's Mac. The page below is the tested reference; the result must equal it byte for byte (sha256 `b2579b745c652e56013c9062785ee36a12c494504bb9ce4d57278d8a26975777`, 451 lines). The spec, this plan and the reference were written by Claude in a cloud session, which cannot run the worker. Nothing has been run yet: the ledger row and the review come with the run.
 
 **Checks before the PR leaves draft**
 
 - `python3 -m pytest -q -p no:cacheprovider tests/test_site_check.py` passes (one version named, every sitemap URL has a file).
 - `shasum -a 256 docs/index.html` prints the sha256 above.
-- `python3 tools/site_check.py version` says `version: ok` (PyPI has 0.16.0).
+- `python3 tools/site_check.py version` says `version: ok` (PyPI has 0.16.1).
 - Look at the page in a browser at 1440px and at 390px, once in dark and once in light: no text cut off, nothing overlapping, the screenshot shows its top part, the Copy buttons copy.
 - After the merge, the `Website` workflow on `main` passes before the page is called live.
 
@@ -21,14 +23,13 @@
 ## Brief H1
 
 ``````text
-The home page of the website, `docs/index.html`, gets a new design: a sticky bar, a hero with the install line and a Copy button, the Worker Observatory screenshot right under it, three steps, the sandbox, measured numbers, the posts and a closing panel. Dark unless the reader asks for light. Only two files change, and the tests already cover them.
+The home page of the website, `docs/index.html`, gets a new design: a sticky bar, a hero with the install line and a Copy button, the Worker Observatory screenshot right under it, three steps, the sandbox, measured numbers, the posts and a closing panel. Dark unless the reader asks for light. Only one file changes, and the tests already cover it.
 
-Touch ONLY these files: `docs/index.html`, `docs/sitemap.xml`.
+Touch ONLY this file: `docs/index.html`.
 Use paths relative to the working directory, with no leading slash: `docs/index.html`, not `/work/docs/index.html`.
 Copy every backslash and quote character exactly as written in the blocks below and do not re-escape anything: the lines are HTML, CSS and JavaScript source and a backslash or quote must arrive as shown. Some lines hold characters outside ASCII, such as the middle dot, the arrows and the curly apostrophe; copy each as that same character, never as an escape or an HTML entity. Do not "fix" or reword any comment or string.
-Do not search or read a file before an edit: every block below is exact. Go straight from one step to the next.
+Do not search or read a file before an edit: every block below is exact. Then go straight to the check.
 `docs/index.html` exists and is replaced as a whole: write it with ONE write_file call holding the whole CONTENT below, never in pieces and never with append_file or edit_file.
-`docs/sitemap.xml` exists: change it with ONE edit_file call. edit_file takes exactly three arguments: `path`, `old_string` (the text of the OLD block) and `new_string` (the text of the NEW block).
 Do not change anything else.
 
 Fenced blocks are exact file text. Within each block the first and last lines are real content (nothing blank at either end). Blank lines inside a block are real and must be kept. The file ends with one newline after `</html>`.
@@ -298,7 +299,7 @@ CONTENT:
       <a href="#writing">Writing</a>
       <a href="orchestrator-setup.html">Setup guide</a>
     </div>
-    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest">GitHub<span class="sep"></span><span class="ver mono">v0.16.0 beta</span></a>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest">GitHub<span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
   </div>
 </nav>
 
@@ -370,7 +371,7 @@ CONTENT:
       <img src="assets/worker-observatory-dark.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run with its file changes and timed review controls, and the list of runs.">
     </picture>
   </figure>
-  <p class="window-foot">dirtywork 0.16.0 with illustrative sample data · <a href="assets/worker-observatory-dark.png">View full-size image</a> · Already installed? Run <code>pipx upgrade dirtywork</code> first.</p>
+  <p class="window-foot">dirtywork 0.16.1 with illustrative sample data · <a href="assets/worker-observatory-dark.png">View full-size image</a> · Already installed? Run <code>pipx upgrade dirtywork</code> first.</p>
   <div class="features">
     <div><h3>Know what needs you</h3><p>One line says how many runs are working and how many wait for your review.</p></div>
     <div><h3>See progress live</h3><p>Activity, verification evidence and file diffs as each worker action finishes.</p></div>
@@ -453,7 +454,7 @@ CONTENT:
   <div class="closing">
     <div class="closing-text">
       <div class="big">Give the dirty work to the model that's already running.</div>
-      <p>0.16.0 is a beta. It works on my setup, Bionic serving Qwen3.6 with Claude Code driving (Codex CLI and Grok Build in smaller tests), and it's young everywhere else. Flags and output may shift. <a href="https://github.com/JimboSchneider/dirtywork/issues">Tell me what breaks.</a></p>
+      <p>0.16.1 is a beta. It works on my setup, Bionic serving Qwen3.6 with Claude Code driving (Codex CLI and Grok Build in smaller tests), and it's young everywhere else. Flags and output may shift. <a href="https://github.com/JimboSchneider/dirtywork/issues">Tell me what breaks.</a></p>
     </div>
     <div class="install-row">
       <code><span class="p">$ </span>pipx install dirtywork</code>
@@ -493,22 +494,7 @@ CONTENT:
 </html>
 `````
 
-## STEP 2
-FILE: docs/sitemap.xml
-KIND: edit_file
-OLD has 1 line, NEW has 1 line.
-
-OLD:
-`````text
-  <url><loc>https://dirtywork.run/</loc><lastmod>2026-12-30</lastmod></url>
-`````
-
-NEW:
-`````text
-  <url><loc>https://dirtywork.run/</loc><lastmod>2026-12-31</lastmod></url>
-`````
-
-When both steps are done, run the check and finish with a one-line summary.
+When the step is done, run the check and finish with a one-line summary.
 ``````
 
 **Run it with:** the invocation in `CLAUDE.md`, `--verify "python3 -m pytest -q -p no:cacheprovider tests/test_site_check.py"`.
