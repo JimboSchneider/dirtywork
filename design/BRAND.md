@@ -91,8 +91,26 @@ Choosing among them is part of choosing the direction.
 
 ## Selected design direction
 
-**Open.** Three directions that differ in more than colour are to be explored
-as small coded mockups, and the owner selects one. See "Directions explored".
+**D, "The house style, carried through".** The owner selected it on
+2026-12-31 from the four directions under "Directions explored".
+
+- The home page that went live on 2026-12-31 is the house style, and it stays.
+- The articles move into it: the same header, typeface, colours, cards and
+  footer, with the text in a narrow column and the evidence at the full width
+  where it needs it.
+- A run is shown as a run record: a card that says what it is and where it
+  comes from, the lines of the run, and what the reviewer decided.
+
+Why: it removes the largest fault the review found, that the home page and an
+article do not look like one product, and it does so without a new look. The
+owner preferred it to the three bolder directions. It is the least distinctive
+of the four, and that is accepted.
+
+**Open with the selection:** two lines under "Project-specific anti-patterns"
+were confirmed before it and do not fit D as it was shown. D keeps green as the
+colour of links, buttons and small labels, and it keeps the small labels that
+repeat the menu. Until the owner says which gives way, the pages follow the
+mockup.
 
 ## What exists today
 
@@ -187,8 +205,8 @@ together, and how dirtywork relates to the Dirt Simple Solutions identity.
 Four directions were built on 2026-12-31 as small coded mockups of the home
 page and of one article ("Every Failure Was the Harness"), with the words and
 figures of the live site. Each was rendered at 1440 and 390 pixels in dark and
-in light, read by an independent critic and revised once. **None is selected
-yet.** When the owner selects one, this section says which and why.
+in light, read by an independent critic and revised once. **The owner selected
+D**; see "Selected design direction".
 
 A, B and C are the three radically different directions that `DESIGN.md` asks
 for. At a first look the owner found them a stretch, so D was added for
