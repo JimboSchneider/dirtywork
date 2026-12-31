@@ -369,7 +369,7 @@ JSON object (not JSONL), written at run start and merge-updated at run end.
 | `image_digest` | start | registry digest from `RepoDigests`, or null for a locally built image — provenance only |
 | `image_pinned` | start | true only when the maintained default image was pinned and enforced |
 | `host_pid` | start | the CLI's pid; `resume` uses it to refuse a run still in progress |
-| `host_start` | start | names the start of the process `host_pid`, so that a later process with the same number is not taken for the run. Only for comparing: the text differs between systems. null when the system does not say; absent in older records, where a live process with that number counts as the run until there is a verdict |
+| `host_start` | start | new after 0.16.0, not in that release: names the start of the process `host_pid`, so that a later process with the same number is not taken for the run. Only for comparing: the text differs between systems. null when the system does not say; absent in older records, where a live process with that number counts as the run until there is a verdict |
 | `started` | start | UTC ISO-8601 |
 | `sandbox` | start | `"docker"` \| `"none"` |
 | `ended` | end | UTC ISO-8601. Written before the container and volume are removed. From `dirtywork runs end` it is the time of the last transcript entry, and absent when there is none |

@@ -97,12 +97,6 @@ A finished worker is not an accepted result, so the two are said apart:
 | Superseded | a later run continued this one |
 | Benchmark or demo | no verdict, and not counted as waiting |
 
-A run whose worker never started, because its container failed to start for example,
-has no label here and does not wait for a review: there is nothing to look at, and the
-run itself says **Nothing to review**. That needs proof in the run's own records. When
-one is missing or damaged the run stays on the list, and so does a `resume` that failed
-to start, because it can be the only run on the list that leads to the earlier work.
-
 The ending beside it is the recorded status in words, such as **Worker finished**,
 **Check failed**, **Stopped at the turn limit** or **Changes could not be
 exported**. A run that stored no reason reads **Ending not recorded**. Hover over
@@ -640,15 +634,11 @@ of whether the run is still going:
   volume may hold work and what to do next. It refuses a run whose process is
   alive, one with no usable process id in its record, and one whose transcript
   is there but cannot be read; `--all` skips a run whose process is alive.
-  A process id means something only on the machine that started the run. When
-  another program has taken over the number, dirtywork sees that by the start of
-  the process, which each run records (`host_start`), and a run with a verdict
-  counts as over in any case. Only a run without a verdict whose start cannot be
-  compared (a record from an older release, or a system that did not say) can
-  still be held up by another program: the message names the number so that you
-  can look; run the command again when that program has ended. A closed run
-  counts in the dashboard's median duration, with the time from its start to its
-  last transcript entry.
+  A process id means something only on the machine that started the run, and
+  another program may have taken over the number: the message names it so that
+  you can look. If it is another program, run the command again when that
+  program has ended. A closed run counts in the dashboard's median duration,
+  with the time from its start to its last transcript entry.
 - `dirtywork runs show <slug> [--diff] [--markdown] [--out FILE]` — the run's
   summary fields, its full `run.json`, and a timeline reconstructed from the
   transcript; `--diff` also prints `diff.patch`. `--markdown` renders the same
@@ -1105,10 +1095,6 @@ are not part of the installed package.
   — `--repo`'s git object store failed validation (a symlinked or missing
   `objects` directory, or one that escapes the git common dir). Verify
   the repo with `git -C <repo> fsck`, or use `--sandbox none`.
-- **status `sandbox_error` with `turns` null, usually after a second** — the
-  container did not start, so the worker never did. The worktree and branch of a
-  new run are removed again and there is nothing to review: read `final_message`
-  and launch the run again.
 - **status `sandbox_error`** — a docker command failed or timed out mid-run
   (daemon hang, container killed unexpectedly twice in a row, etc.); the
   worktree may be partially or not exported. Check `run_end.error` in the
