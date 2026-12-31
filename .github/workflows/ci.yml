@@ -28,11 +28,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install pytest
+      - run: python -m pip install pytest pytest-xdist
       # The same script that people and the cloud Stop hook run: the unit suite and
       # the dashboard tests. The live suite (-m live) needs a running LM Studio and
-      # is excluded by the default addopts in pyproject.toml.
+      # is excluded by the default addopts in pyproject.toml. Only here the unit
+      # suite runs in parallel, one process per core: in one process it took nine
+      # minutes on macOS, and the gate waited for it.
       - run: bash scripts/check.sh
+        env:
+          PYTEST_ADDOPTS: "-n auto"
 
   docker-live:
     # The unit suite above only ever talks to a FakeDocker — this job is
