@@ -86,10 +86,14 @@ Never merge a PR or cut a release without an explicit per-action go-ahead: a
 version on PyPI can't be replaced, and a merge that touches `docs/` is live on
 dirtywork.run right away.
 Change the version on the website only after PyPI has the release: CI fails
-otherwise (`tools/site_check.py version`).
+otherwise (`tools/site_check.py version`). The version stands in the header of
+all 14 pages, and twice more on the home page (the line under the dashboard
+picture and the closing paragraph). The command for the headers is under
+"After a release" in `docs/superpowers/plans/2026-12-31-site-house-style.md`;
+the other two are changed by hand.
 After any `docs/` merge, wait for the `Website` workflow on `main` to pass
-before calling a post live: it checks the Pages build and every sitemap URL
-(Pages is not a PR check).
+before calling a post live: it checks the Pages build, every sitemap URL and
+the stylesheet (Pages is not a PR check).
 
 ## Pull request descriptions
 
@@ -109,8 +113,11 @@ Before a significant change to how the website (`docs/`) or the dashboard
 is designed) and `design/BRAND.md` (what dirtywork looks and feels like).
 Start a new page or screen from `design/UX_BRIEF_TEMPLATE.md`.
 
-- The worker does not read those files. The brief carries every value the
-  page needs.
+- The worker does not read those files. The brief carries every rule the work
+  needs and names the classes and tokens to use: the website's are in
+  `docs/assets/site.css` (the home page has more in its own style block), the
+  dashboard's in `dirtywork/dashboard_assets/style.css`. Only what is new
+  stands in the brief as an exact value.
 - Run the critique loop of `design/DESIGN.md` section 10 in a real browser, at
   desktop and phone width, in dark and in light. Say under Details in the pull
   request that it was run, or that it was not and why.

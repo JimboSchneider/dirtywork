@@ -88,8 +88,10 @@ because it predates this process, or because a redesign brief was written
 as a standalone document outside it (a plans file, a ticket, a design-review
 doc).
 
-In dirtywork this is the case: the home page, the article pages and the
-dashboard were designed in specs and plans under `docs/superpowers/`.
+In dirtywork this was the case until 2026-12-31: the home page, the article
+pages and the dashboard were designed in specs and plans under
+`docs/superpowers/`. Their decisions are now gathered in `BRAND.md`, and the
+website is built from it.
 
 When this happens:
 
@@ -127,7 +129,7 @@ Examples:
 These are sources of visual language, not instructions to create a themed
 novelty interface.
 
-For example, dirtywork takes its look from a log book and a receipt. It should
+For example, dirtywork takes its look from a receipt and a run record. It should
 not render a paper receipt with torn edges and the type of a till printer.
 
 Instead, it borrows:
@@ -136,8 +138,8 @@ Instead, it borrows:
 - a fixed order of the entries
 - monospace for what was typed or recorded
 - a verdict at the end, set apart
-- hairlines, not boxes inside boxes
-- dates and run names as the archive's own metadata
+- hairlines between the entries, not a box around each
+- a bar that says what the record is and where it comes from
 
 The metaphor should influence the design without overwhelming usability.
 
@@ -430,7 +432,12 @@ filling the gap with generic design conventions.
 In dirtywork a page is built by the worker that dirtywork runs, from a brief
 (the dogfood rule in `CLAUDE.md`). The worker does not read this file or
 `BRAND.md`. Whoever writes the brief reads both, and the brief carries every
-token and rule the page needs as exact values.
+rule the work needs. It names the classes and tokens to use: for the website
+those of `docs/assets/site.css`, and for the home page also those of its own
+style block; for the dashboard those of
+`dirtywork/dashboard_assets/style.css`. Only what is new stands in the brief
+as exact values, with the file it goes into. An article has no style block, so
+a new form for an article goes into `docs/assets/site.css`.
 
 ---
 
