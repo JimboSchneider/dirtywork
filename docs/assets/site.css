@@ -113,7 +113,10 @@ a:hover { color: var(--local-hover); }
   .nav-links a:focus-visible { outline-offset: -2px; }
   /* A keyboard user in the row sees every link, with its whole focus ring. */
   .nav-links:has(a:focus-visible) { flex-wrap: wrap; overflow: visible; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
-  /* The place the reader is in comes first, where it can be seen. With the keyboard the row keeps its written order. */
+}
+/* Phones: the row is longer than the screen there, so the place the reader is in comes first, where it can
+   be seen. With the keyboard the row keeps its written order. A wider screen shows the row as it is written. */
+@media (max-width: 39.99rem) {
   .nav-links a[aria-current] { order: -1; }
   .nav-links:has(a:focus-visible) a[aria-current] { order: 0; }
 }
@@ -245,6 +248,10 @@ article pre .c, article pre .comment { color: var(--code-dim); }
 article pre .err { color: var(--code-fail); }
 article .record pre, article .terminal pre { margin-top: 0; border-width: 0; border-radius: 0; }
 article .record pre { border-top-width: 1px; }
+/* A log alone has less room at its sides from 48rem up, so that its longest line, 79 characters, stays whole. */
+@media (min-width: 48rem) { article .terminal pre { padding-left: 0.75rem; padding-right: 0.75rem; } }
+/* The text after a box stands as far from it as the line that leads to it. */
+article pre + p { margin-top: 1.5rem; }
 /* A box with a line that is longer than the column holds, 76 characters, gets more room. */
 article pre.block { max-width: 48rem; }
 /* Phones: a comment behind a command has no room there. It stands under its command, set in twice as
