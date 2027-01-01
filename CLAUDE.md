@@ -101,3 +101,17 @@ get the point from the first two or three sentences.
 - Explain any name a reader wouldn't know, or use everyday words instead.
 - List only the risky paths the PR touches, not the ones it leaves alone.
 - Test counts, build and review notes go last, under Details.
+
+## Design
+
+Before a significant change to how the website (`docs/`) or the dashboard
+(`dirtywork/dashboard_assets/`) looks, read `design/DESIGN.md` (how dirtywork
+is designed) and `design/BRAND.md` (what dirtywork looks and feels like).
+Start a new page or screen from `design/UX_BRIEF_TEMPLATE.md`.
+
+- The worker does not read those files. The brief carries every value the
+  page needs.
+- Run the critique loop of `design/DESIGN.md` section 10 in a real browser, at
+  desktop and phone width, in dark and in light. Say under Details in the pull
+  request that it was run, or that it was not and why.
+- The owner chooses the visual direction. Explore, and ask.
