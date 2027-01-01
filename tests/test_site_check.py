@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,6 +31,40 @@ def site(tmp_path, monkeypatch):
 
 # --- the real docs/ ---
 
+SHEET = "assets/site.css"
+
+
+def read(name: str) -> str:
+    return (DOCS / name).read_text(encoding="utf-8")
+
+
+def part(page: str, start: str, end: str) -> str:
+    """The one piece of a page from `start` to the next `end`, both included."""
+    assert page.count(start) == 1, start
+    return start + page.split(start)[1].split(end)[0] + end
+
+
+def rules(css: str) -> str:
+    """A stylesheet without its comments."""
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+
+def declarations(css: str) -> set[tuple[str, str, str]]:
+    """Every (media query, selector, property) that a stylesheet sets."""
+    found, blocks = set(), []
+    for text, mark in re.findall(r"([^{};]*)([{};])", rules(css)):
+        text = " ".join(text.split())
+        if mark == "{":
+            blocks.append(text)
+            continue
+        if blocks and ":" in text:
+            media = " ".join(block for block in blocks if block.startswith("@"))
+            found |= {(media, one.strip(), text.split(":")[0]) for one in blocks[-1].split(",")}
+        if mark == "}":
+            blocks.pop()
+    return found
+
+
 def test_the_website_names_one_version():
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     assert len(load_tool("site_check").named_versions(html)) == 1
@@ -51,6 +86,28 @@ def test_every_article_leads_home():
 
 def test_all_posts_has_a_place_to_land():
     assert 'id="writing"' in (DOCS / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_home_page_repeats_nothing_of_the_house_style():
+    own = declarations(part(read("index.html"), "<style>", "</style>").removeprefix("<style>"))
+    assert own & declarations(read(SHEET)) == set()
+    assert [prop for _, _, prop in own if prop.startswith("--")] == []
+
+
+def test_the_house_style_is_written_right():
+    css = rules(read(SHEET))
+    assert css.count("{") == css.count("}")
+    # Two colons before one semicolon: the semicolon between two declarations is missing.
+    assert re.findall(r"[^;{}]*:[^;{}]*:[^;{}]*[;}]", css) == []
+
+
+def test_the_house_style_asks_no_other_site_and_uses_only_its_tokens():
+    css = read(SHEET)
+    own = part(read("index.html"), "<style>", "</style>")
+    assert re.findall(r"@import|@font-face|url\(|https?:", css + own) == []
+    tokens = {prop for _, _, prop in declarations(css) if prop.startswith("--")}
+    used = set(re.findall(r"var\((--[\w-]+)", css + read("index.html")))
+    assert {name for name in used - tokens if not re.fullmatch(r"--[lu]\d", name)} == set()
 
 
 # --- version ---
