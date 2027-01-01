@@ -191,9 +191,11 @@ seen it on the pages.
 - A grid of 75rem with 1.5rem at each side, so 72rem inside, centred.
 - An article's text stands in a column of 40rem in the middle of that grid.
   Evidence that needs more room gets it: a table with five or more columns, a
-  row of figures, more than two role cards and a diagram take the whole grid.
-  A table with three or four columns takes what its words need. A table with
-  two columns and one run stay in the column.
+  row of figures (from 64rem, where they stand in one row), more than two role
+  cards and a diagram take the whole grid. A command or a listing with a line
+  of more than 76 characters, which is what the column holds, gets 48rem. A
+  table with three or four columns takes what its words need. A table with two
+  columns and one run stay in the column.
 - The home page has the weave on its ground. An article has the same ground,
   flat.
 - One small label above an article's title says what kind of post it is and
@@ -208,11 +210,22 @@ seen it on the pages.
   is left out.
 - On a phone a table row becomes a few short lines, each value with its word
   (**Open** for the tables the mockup did not have). A log and a command wrap,
-  figures stand two by two, cards stand under each other. Only a diagram
-  scrolls, inside its frame.
-- On paper a table stays a table (**Open**).
-- Breakpoints: 22.5, 30, 32, 40, 48, 60, 62 and 64rem, and 760px for the
-  diagrams.
+  and what wraps goes on set in by 2 characters, so that it is not read as the
+  next command. Figures stand two by two, cards stand under each other. Only a
+  diagram scrolls, inside its frame.
+- What stays in one piece (**Open**): a flag, a date, a range (20-40), a
+  number with the sign of its unit (6 GB, 240 ms) and a command of up to 25
+  characters. A number with a word (20 minutes) may break in running text, as
+  in any text; in a record, a table or a figure it does not. A longer command
+  is whole from 48rem up. On a phone it breaks at a space or behind a slash,
+  not inside a word with a hyphen. A comment behind a command is dimmer than
+  the command; on a phone it stands under it, set in by 4 characters.
+- With text set so large that a phone holds fewer than 20rem, all of this may
+  break, because a page must not scroll sideways.
+- On paper a table stays a table, a card is not cut in two, and a heading
+  stays with its text (**Open**).
+- Breakpoints: 20, 22.5, 30, 32, 40, 48, 60, 62, 64 and 75rem, and 760px for
+  the diagrams.
 
 ### Imagery and iconography
 
