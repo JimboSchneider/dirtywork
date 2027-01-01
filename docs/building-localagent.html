@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>Building localagent</title>
 <meta name="description" content="How a frontier model designed, built, and shipped a harness that delegates coding work to free local LLMs — and how the first run found a real money bug.">
 <link rel="canonical" href="https://dirtywork.run/building-localagent.html">
@@ -16,276 +18,37 @@
 <meta name="twitter:title" content="Building localagent">
 <meta name="twitter:description" content="How a frontier model designed, built, and shipped a harness that delegates coding work to free local LLMs — and how the first run found a real money bug.">
 <meta name="twitter:image" content="https://dirtywork.run/og-card.png">
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --local-soft: #E2F0E8;
-    --frontier: #A66A1E;
-    --frontier-soft: #F4EBDD;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-accent: #7FC79E;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611;
-      --bg-raise: #171D17;
-      --bg-inset: #1C231C;
-      --ink: #E4EAE4;
-      --ink-soft: #A7B2A8;
-      --ink-faint: #828E84;
-      --line: #2A322A;
-      --local: #4EC58C;
-      --local-soft: #17251D;
-      --frontier: #D9A468;
-      --frontier-soft: #272015;
-      --code-bg: #0B0F0B;
-      --code-ink: #CFDCCF;
-      --code-accent: #7FC79E;
-      --code-dim: #6E7B6F;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #111611;
-    --bg-raise: #171D17;
-    --bg-inset: #1C231C;
-    --ink: #E4EAE4;
-    --ink-soft: #A7B2A8;
-    --ink-faint: #828E84;
-    --line: #2A322A;
-    --local: #4EC58C;
-    --local-soft: #17251D;
-    --frontier: #D9A468;
-    --frontier-soft: #272015;
-    --code-bg: #0B0F0B;
-    --code-ink: #CFDCCF;
-    --code-accent: #7FC79E;
-    --code-dim: #6E7B6F;
-  }
-
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem;
-    line-height: 1.65;
-  }
-  .wrap { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-
-  .display, h1, h2, h3 {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif;
-  }
-  h1, h2, h3 { text-wrap: balance; }
-  .mono, code, pre, .stat-num, .bar-label {
-    font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace;
-  }
-
-  /* ---------- hero ---------- */
-  header { padding: 4.5rem 0 2.5rem; }
-  .eyebrow {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--local);
-    margin: 0 0 1.1rem;
-  }
-  h1 {
-    font-size: clamp(2.2rem, 6vw, 3.1rem);
-    font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.015em;
-    margin: 0 0 1.2rem;
-  }
-  .standfirst {
-    font-size: 1.2rem;
-    line-height: 1.55;
-    color: var(--ink-soft);
-    margin: 0 0 2.2rem;
-    max-width: 38rem;
-  }
-  .standfirst strong { color: var(--ink); font-weight: 600; }
-
-  .terminal {
-    background: var(--code-bg);
-    border-radius: 8px;
-    padding: 1.1rem 1.25rem 1.2rem;
-    overflow-x: auto;
-    box-shadow: 0 1px 0 var(--line);
-  }
-  .terminal pre {
-    margin: 0;
-    color: var(--code-ink);
-    font-size: 0.82rem;
-    line-height: 1.6;
-  }
-  .terminal .c { color: var(--code-dim); }
-  .terminal .k { color: var(--code-accent); }
-  .term-cap {
-    font-size: 0.8rem;
-    color: var(--ink-faint);
-    margin: 0.6rem 0 0;
-    font-style: italic;
-  }
-
-  /* ---------- sections ---------- */
-  section { margin-top: 3.6rem; }
-  .sec-mark {
-    display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.6rem;
-  }
-  .sec-mark .n {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.78rem;
-    color: var(--local);
-    letter-spacing: 0.08em;
-  }
-  h2 { font-size: 1.5rem; font-weight: 600; margin: 0; }
-  h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 44rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul, ol { padding-left: 1.4rem; margin: 1rem 0; }
-  li { margin: 0.45rem 0; }
-  li::marker { color: var(--ink-faint); }
-  strong { font-weight: 600; }
-  em { font-style: italic; }
-
-  code {
-    background: var(--bg-inset);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-    font-size: 0.86em;
-  }
-  pre.block {
-    background: var(--code-bg);
-    color: var(--code-ink);
-    border-radius: 8px;
-    padding: 1rem 1.2rem;
-    overflow-x: auto;
-    font-size: 0.82rem;
-    line-height: 1.6;
-    margin: 1.2rem 0;
-  }
-  pre.block code { background: none; padding: 0; font-size: inherit; color: inherit; }
-  pre .c { color: var(--code-dim); }
-
-  blockquote {
-    margin: 1.4rem 0;
-    padding: 0.1rem 0 0.1rem 1.1rem;
-    border-left: 3px solid var(--local);
-    color: var(--ink-soft);
-    font-style: italic;
-  }
-
-  /* ---------- two-tier table ---------- */
-  .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.5rem 0; }
-  @media (max-width: 560px) { .tiers { grid-template-columns: 1fr; } }
-  .tier {
-    border-radius: 8px;
-    padding: 1.1rem 1.2rem 1.2rem;
-    border: 1px solid var(--line);
-    background: var(--bg-raise);
-  }
-  .tier .who {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    margin: 0 0 0.5rem;
-  }
-  .tier.frontier .who { color: var(--frontier); }
-  .tier.local .who { color: var(--local); }
-  .tier .role { font-size: 0.95rem; color: var(--ink-soft); margin: 0; }
-  .tier .cost {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.78rem;
-    margin: 0.8rem 0 0;
-  }
-  .tier.frontier .cost { color: var(--frontier); }
-  .tier.local .cost { color: var(--local); }
-
-  /* ---------- stats ---------- */
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    gap: 1px;
-    background: var(--line);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    margin: 1.6rem 0;
-  }
-  .stat { background: var(--bg-raise); padding: 0.95rem 1rem 1rem; }
-  .stat-num {
-    font-size: 1.35rem;
-    font-weight: 600;
-    color: var(--local);
-    font-variant-numeric: tabular-nums;
-    display: block;
-  }
-  .stat.amber .stat-num { color: var(--frontier); }
-  .stat-cap { font-size: 0.78rem; color: var(--ink-faint); line-height: 1.35; display: block; margin-top: 0.15rem;
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif; }
-
-  /* ---------- convergence chart ---------- */
-  .chart {
-    border: 1px solid var(--line);
-    background: var(--bg-raise);
-    border-radius: 8px;
-    padding: 1.2rem 1.2rem 0.9rem;
-    margin: 1.5rem 0;
-  }
-  .chart-title { font-size: 0.78rem; color: var(--ink-faint); margin: 0 0 1rem;
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
-  .bars { display: flex; align-items: flex-end; gap: 0.6rem; height: 90px; margin: 2.6rem 0 1.6rem; }
-  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; height: 100%; justify-content: flex-end; position: relative; }
-  .bar { flex: none; width: 100%; max-width: 2.6rem; background: var(--local); border-radius: 3px 3px 0 0; opacity: 0.85; }
-  .bar.zero { background: var(--line); height: 3px !important; }
-  .bar-label { font-size: 0.68rem; color: var(--ink-faint); left: 0; position: absolute; right: 0; text-align: center; top: calc(100% + 0.35rem); }
-  .bar-n { font-family: ui-monospace, "SF Mono", "Menlo", monospace; font-size: 0.7rem; color: var(--ink-soft); }
-
-  .footnote {
-    margin-top: 4rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.3rem;
-    font-size: 0.88rem;
-    color: var(--ink-faint);
-  }
-</style>
 </head>
 <body>
 
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<div class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
 <header>
-  <p class="eyebrow">Session postmortem · 2026-08-14</p>
+  <p class="eyebrow">Session postmortem · <span class="nb">2026-08-14</span></p>
   <h1>Building localagent</h1>
   <p class="standfirst">How a frontier model designed, built, and shipped a harness
   that delegates coding work to <strong>free local LLMs</strong> — and how the first
   production run found a real money bug. One day, end to end.</p>
 
   <div class="terminal">
-<pre><span class="c">$ localagent run --repo ~/repos/invoicr "Add Vitest unit tests for format.ts…"</span>
+<pre><span class="c">$ localagent run <span class="nb">--repo</span> ~/repos/invoicr "Add Vitest unit tests for format.ts…"</span>
 {
   <span class="k">"status"</span>: <span class="k">"completed"</span>,
   "turns": 12,
@@ -350,13 +113,13 @@
   <p>About 600 lines of Python 3.9, standard library only — the system Python on macOS runs
   it with zero setup. One module per concern:</p>
 <pre class="block"><code>localagent/
-  __main__.py     <span class="c"># CLI: preflight → worktree → run → one JSON object on stdout</span>
-  runner.py       <span class="c"># agent loop: tool dispatch, context trimming, strike limits</span>
-  llm.py          <span class="c"># urllib client for LM Studio's OpenAI-compatible API</span>
-  tools.py        <span class="c"># read / write / edit / list / grep / bash</span>
-  guardrails.py   <span class="c"># path confinement + bash denylist + minimal env</span>
-  workspace.py    <span class="c"># worktree lifecycle, CLAUDE.md injection</span>
-  transcript.py   <span class="c"># JSONL event log, flushed per line (tail -f friendly)</span></code></pre>
+  __main__.py     <span class="comment"># CLI: preflight → worktree → run → one JSON object on stdout</span>
+  runner.py       <span class="comment"># agent loop: tool dispatch, context trimming, strike limits</span>
+  llm.py          <span class="comment"># urllib client for LM Studio's <span class="nb">OpenAI-compatible</span> API</span>
+  tools.py        <span class="comment"># read / write / edit / list / grep / bash</span>
+  guardrails.py   <span class="comment"># path confinement + bash denylist + minimal env</span>
+  workspace.py    <span class="comment"># worktree lifecycle, CLAUDE.md injection</span>
+  transcript.py   <span class="comment"># JSONL event log, flushed per line (tail <span class="nb">-f</span> friendly)</span></code></pre>
   <h3>Key mechanics</h3>
   <ul>
     <li><strong>Native tool calling.</strong> LM Studio speaks the OpenAI <code>tools</code> API —
@@ -413,7 +176,7 @@
   <ul>
     <li><em>Does the advertised timeout actually bound every blocking call?</em> It didn't:
     the HTTP client had its own 600s timeout; grep had a fixed 30s.</li>
-    <li><em>What happens on</em> <code>{"choices":[{"message":null}]}</code>? Malformed-but-valid
+    <li><em>What happens on</em> <code class="long">{"choices":[{"message":null}]}</code>? Malformed-but-valid
     JSON is a whole bug class distinct from invalid JSON.</li>
     <li><em>Is the recovery path protocol-valid?</em> A synthesized tool result with an empty
     <code>tool_call_id</code> passes your fake-client tests and gets rejected by a strict real
@@ -456,7 +219,7 @@
     <code>Number.EPSILON</code> (2.2e-16) is <em>smaller than the ULP at magnitude 10</em>
     (~1.8e-15), so the nudge vanishes in float addition: <code>round2(10.075) → 10.07</code>.
     The fix rounds on the decimal the user sees, via a decimal shift —
-    <code>Number(Math.abs(n) + "e2")</code> reparses the shortest decimal representation, so
+    <code class="long">Number(Math.abs(n) + "e2")</code> reparses the shortest decimal representation, so
     <code>"10.075e2"</code> is exactly <code>1007.5</code>.</li>
   </ol>
   <blockquote>A test-writing delegation turned into a shipped fix for invoice-money
@@ -469,7 +232,7 @@
   tool-calling-capable coding model; git; any language with an HTTP client. Prove the
   load-bearing assumption first — one curl with a <code>tools</code> array, per model.</p>
   <p><strong>Or don't build — clone.</strong> The finished harness is MIT-licensed at
-  <a href="https://github.com/JimboSchneider/localagent">github.com/JimboSchneider/localagent</a>
+  <a href="https://github.com/JimboSchneider/localagent">github.com/<wbr>JimboSchneider/<wbr>localagent</a>
   — stdlib-only, pipx-installable, with the full spec and ten-task plan in
   <span class="mono">docs/</span>. The recipe below is for building your own anyway,
   which is where the fun is.</p>
@@ -488,7 +251,7 @@
     <code>ERROR:</code> string the model can read and self-correct from. Enforce it with
     hostile tests: binary files, broken symlinks, read-only files.</li>
     <li><strong>Worktree lifecycle:</strong> salted-slug branches, provenance-aware cleanup,
-    and <code>git rev-parse --git-path info/exclude</code> (correct even in linked worktrees)
+    and <code class="long">git <span class="nb">rev-parse</span> <span class="nb">--git-path</span> info/exclude</code> (correct even in linked worktrees)
     to hide your worktree dir.</li>
     <li><strong>The loop,</strong> with all three bounds from day one, and defensive parsing
     of <em>every</em> response field — assume <code>message</code> can be null,
@@ -552,7 +315,7 @@
     merged behind CI gates.</li>
   </ul>
   <p>Also since publishing: the project is MIT-licensed, CI-gated on three
-  platform/Python legs, and pip-installable — <code>pipx install dirtsimple-agent</code>
+  platform/Python legs, and pip-installable — <code class="long">pipx install <span class="nb">dirtsimple-agent</span></code>
   (every obvious name was taken or tripped PyPI's similarity filter; the installed
   command is still <code>localagent</code>).</p>
 
@@ -565,14 +328,28 @@ frontier models do the thinking, local models do the dirty work.</p>
 
 </section>
 
-<p><strong>Next:</strong> <a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a> — the same-evening sequel, in which the tool executes its own rename.</p>
+<p class="closing"><strong>Next<span class="sr-only">:</span></strong> <a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a><span class="sr-only"> — </span><span class="sum">the same-evening sequel, in which the tool executes its own rename.</span></p>
 
-<p class="footnote">Written from the session record, 2026-08-14. Source and design docs:
-<a href="https://github.com/JimboSchneider/localagent">github.com/JimboSchneider/localagent</a>
+<p class="all-posts"><a href="/#writing">All posts</a></p>
+<p class="footnote">Written from the session record, <span class="nb">2026-08-14</span>. Source and design docs:
+<a href="https://github.com/JimboSchneider/localagent">github.com/<wbr>JimboSchneider/<wbr>localagent</a>
 (<span class="mono">docs/superpowers/specs</span> and
 <span class="mono">docs/superpowers/plans</span> hold the original spec and the ten-task
 implementation plan).</p>
-</div>
+</article>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
 
 </body>
 </html>

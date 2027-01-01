@@ -3,7 +3,7 @@
 
     site_check.py version               PyPI has the version that the website names
     site_check.py build OWNER/REPO SHA  GitHub Pages has built that commit (needs `gh`)
-    site_check.py pages                 every page of the sitemap loads
+    site_check.py pages                 every page of the sitemap loads, and so does the stylesheet
 
 Exit 0: yes. Exit 1: no. Exit 2: it could not be found out.
 """
@@ -22,6 +22,8 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 PYPI = "https://pypi.org/pypi/dirtywork/{}/json"
+# Every page takes its look from this file, and the sitemap does not list it.
+STYLESHEET = "https://dirtywork.run/assets/site.css"
 PAUSE_SECONDS = 15
 # GitHub's cache may serve an old answer for ten minutes. A page that is missing
 # there gets that long to appear. An old 200 cannot be told from a new one; the
@@ -110,9 +112,10 @@ def check_build(repo: str, sha: str) -> str | None:
 
 
 def check_pages() -> str | None:
-    waiting = dict.fromkeys(sitemap_urls((DOCS / "sitemap.xml").read_text(encoding="utf-8")))
-    if not waiting:
+    pages = sitemap_urls((DOCS / "sitemap.xml").read_text(encoding="utf-8"))
+    if not pages:
         return "docs/sitemap.xml lists no page"
+    waiting = dict.fromkeys([*pages, STYLESHEET])
     for _ in _rounds(WAIT_SECONDS):
         statuses = {url: fetch_status(url) for url in waiting}
         waiting = {url: status for url, status in statuses.items() if status != "200"}

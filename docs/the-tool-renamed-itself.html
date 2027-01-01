@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>The Tool Renamed Itself</title>
 <meta name="description" content="dirtywork renamed itself — its local-model worker ran the rename in an isolated worktree, broke its own launcher, and proved the new name in production.">
 <link rel="canonical" href="https://dirtywork.run/the-tool-renamed-itself.html">
@@ -16,213 +18,43 @@
 <meta name="twitter:title" content="The Tool Renamed Itself">
 <meta name="twitter:description" content="dirtywork renamed itself — its local-model worker ran the rename in an isolated worktree, broke its own launcher, and proved the new name in production.">
 <meta name="twitter:image" content="https://dirtywork.run/og-card.png">
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --local-soft: #E2F0E8;
-    --frontier: #A66A1E;
-    --frontier-soft: #F4EBDD;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-accent: #7FC79E;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611;
-      --bg-raise: #171D17;
-      --bg-inset: #1C231C;
-      --ink: #E4EAE4;
-      --ink-soft: #A7B2A8;
-      --ink-faint: #828E84;
-      --line: #2A322A;
-      --local: #4EC58C;
-      --local-soft: #17251D;
-      --frontier: #D9A468;
-      --frontier-soft: #272015;
-      --code-bg: #0B0F0B;
-      --code-ink: #CFDCCF;
-      --code-accent: #7FC79E;
-      --code-dim: #6E7B6F;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #111611;
-    --bg-raise: #171D17;
-    --bg-inset: #1C231C;
-    --ink: #E4EAE4;
-    --ink-soft: #A7B2A8;
-    --ink-faint: #828E84;
-    --line: #2A322A;
-    --local: #4EC58C;
-    --local-soft: #17251D;
-    --frontier: #D9A468;
-    --frontier-soft: #272015;
-    --code-bg: #0B0F0B;
-    --code-ink: #CFDCCF;
-    --code-accent: #7FC79E;
-    --code-dim: #6E7B6F;
-  }
-
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem;
-    line-height: 1.65;
-  }
-  .wrap { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-
-  .display, h1, h2, h3 {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif;
-  }
-  h1, h2, h3 { text-wrap: balance; }
-  .mono, code, pre, .stat-num { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-
-  header { padding: 4.5rem 0 2.5rem; }
-  .eyebrow {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--local);
-    margin: 0 0 1.1rem;
-  }
-  h1 {
-    font-size: clamp(2.2rem, 6vw, 3.1rem);
-    font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.015em;
-    margin: 0 0 1.2rem;
-  }
-  .standfirst {
-    font-size: 1.2rem;
-    line-height: 1.55;
-    color: var(--ink-soft);
-    margin: 0 0 2.2rem;
-    max-width: 38rem;
-  }
-  .standfirst strong { color: var(--ink); font-weight: 600; }
-
-  .terminal {
-    background: var(--code-bg);
-    border-radius: 8px;
-    padding: 1.1rem 1.25rem 1.2rem;
-    overflow-x: auto;
-    box-shadow: 0 1px 0 var(--line);
-  }
-  .terminal pre {
-    margin: 0;
-    color: var(--code-ink);
-    font-size: 0.82rem;
-    line-height: 1.6;
-  }
-  .terminal .c { color: var(--code-dim); }
-  .terminal .k { color: var(--code-accent); }
-  .terminal .err { color: #E08A8A; }
-  .term-cap {
-    font-size: 0.8rem;
-    color: var(--ink-faint);
-    margin: 0.6rem 0 0;
-    font-style: italic;
-  }
-
-  section { margin-top: 3.6rem; }
-  .sec-mark {
-    display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.6rem;
-  }
-  .sec-mark .n {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.78rem;
-    color: var(--local);
-    letter-spacing: 0.08em;
-  }
-  h2 { font-size: 1.5rem; font-weight: 600; margin: 0; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 44rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul, ol { padding-left: 1.4rem; margin: 1rem 0; }
-  li { margin: 0.45rem 0; }
-  li::marker { color: var(--ink-faint); }
-  strong { font-weight: 600; }
-  em { font-style: italic; }
-
-  code {
-    background: var(--bg-inset);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-    font-size: 0.86em;
-  }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    gap: 1px;
-    background: var(--line);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    margin: 1.6rem 0;
-  }
-  .stat { background: var(--bg-raise); padding: 0.95rem 1rem 1rem; }
-  .stat-num {
-    font-size: 1.35rem;
-    font-weight: 600;
-    color: var(--local);
-    font-variant-numeric: tabular-nums;
-    display: block;
-  }
-  .stat.amber .stat-num { color: var(--frontier); }
-  .stat-cap { font-size: 0.78rem; color: var(--ink-faint); line-height: 1.35; display: block; margin-top: 0.15rem;
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif; }
-
-  .footnote {
-    margin-top: 4rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.3rem;
-    font-size: 0.88rem;
-    color: var(--ink-faint);
-  }
-</style>
 </head>
 <body>
 
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<div class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
 <header>
-  <p class="eyebrow">Session postmortem · 2026-08-14 · part two</p>
+  <p class="eyebrow">Session postmortem · <span class="nb">2026-08-14 · part two</span></p>
   <h1>The Tool Renamed Itself</h1>
   <p class="standfirst">A follow-up to <a href="building-localagent.html">Building localagent</a>,
   written the same evening. The tool in that post no longer exists. It has a
   <strong>better name</strong> now — and it did a good share of the renaming.</p>
 
   <div class="terminal">
-<pre><span class="c">$ localagent run --repo ~/repos/localagent "Update the docs for the rename…"</span>
-<span class="err">command not found: localagent</span>   <span class="c"># exit 127 — task one renamed the launcher</span>
-<span class="c">$ bin/dirtywork run --repo ~/repos/localagent "Update the docs for the rename…"</span>
+<pre><span class="c">$ localagent run <span class="nb">--repo</span> ~/repos/localagent "Update the docs for the rename…"</span>
+<span class="err">command not found: localagent</span>   <span class="comment"># exit 127 — task one renamed the launcher</span>
+<span class="c">$ bin/dirtywork run <span class="nb">--repo</span> ~/repos/localagent "Update the docs for the rename…"</span>
 {
   <span class="k">"status"</span>: <span class="k">"completed"</span>,
-  "worktree": ".worktrees/<span class="k">dw-</span>this-project-was-just-renamed…",
-  "branch": "<span class="k">dirtywork/</span>this-project-was-just-renamed…"
+  "worktree": ".worktrees/<b>dw-</b>this-project-was-just-renamed…",
+  "branch": "<b>dirtywork/</b>this-project-was-just-renamed…"
 }</pre>
   </div>
   <p class="term-cap">The rename, validating itself mid-rename.</p>
@@ -288,7 +120,7 @@
   renaming the harness it was running inside of.</p>
   <p>Task one went cleanly, and in the right order: the worker updated the test
   expectations first, ran the suite to watch it fail with
-  <code>ModuleNotFoundError: No module named 'dirtywork'</code> — red for the right
+  <code class="long">ModuleNotFoundError: No module named 'dirtywork'</code> — red for the right
   reason — then renamed the package and brought all 133 tests back to green. 24 turns.
   The task review approved it with nothing to fix.</p>
 </section>
@@ -360,12 +192,26 @@
   Now the name says so.</p>
 </section>
 
+<p class="all-posts"><a href="/#writing">All posts</a></p>
 <p class="footnote">Written from the session record, later the same evening as
 <a href="building-localagent.html">part one</a>. Source:
-<a href="https://github.com/JimboSchneider/dirtywork">github.com/JimboSchneider/dirtywork</a> ·
+<a href="https://github.com/JimboSchneider/dirtywork">github.com/<wbr>JimboSchneider/<wbr>dirtywork</a> ·
 install: <span class="mono">pipx install dirtywork</span> ·
 <a href="https://dirtywork.run">dirtywork.run</a></p>
-</div>
+</article>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
 
 </body>
 </html>

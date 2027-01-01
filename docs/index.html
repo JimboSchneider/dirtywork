@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>dirtywork</title>
 <meta name="description" content="dirtywork delegates coding tasks to free local LLMs in isolated git worktrees, so your frontier model only plans and reviews. pipx install dirtywork.">
 <link rel="canonical" href="https://dirtywork.run/">
@@ -30,62 +31,7 @@
 }
 </script>
 <style>
-  /* Dark is the default look; a reader who asks for light gets light. */
-  :root {
-    color-scheme: dark light;
-    --bg: #0A0D0A;
-    --panel: #0F140F;
-    --panel-2: #141A14;
-    --code-bg: #070A07;
-    --line: #232B23;
-    --line-strong: #2A332A;
-    --ink: #E8EEE8;
-    --ink-soft: #A9B4AA;
-    --ink-faint: #8A968B;
-    --code-ink: #CFDCCF;
-    --code-dim: #7A877B;
-    --local: #4EC58C;
-    --local-hover: #7FDDAE;
-    --on-local: #06120B;
-    --local-tint: #0E1912;
-    --local-edge: #1E3A2A;
-    --pill-bg: #17301F;
-    --pill-ink: #7FDDAE;
-    --frontier: #E0A962;
-    --frontier-tint: #15120C;
-    --frontier-edge: #3A2E1C;
-    --mark: #E8A33D;
-    --nav-bg: rgba(10, 13, 10, 0.86);
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #F7F8F6;
-      --panel: #FFFFFF;
-      --panel-2: #EEF1ED;
-      --code-bg: #10150F;
-      --line: #D9DFDA;
-      --line-strong: #C9D1CB;
-      --ink: #1B221D;
-      --ink-soft: #4A544D;
-      --ink-faint: #5C665F;
-      --code-ink: #D6E2D6;
-      --code-dim: #7C8A7D;
-      --local: #0E7A4E;
-      --local-hover: #0A5C3A;
-      --on-local: #FFFFFF;
-      --local-tint: #E2F0E8;
-      --local-edge: #B9DCC8;
-      --pill-bg: #E2F0E8;
-      --pill-ink: #0A5C3A;
-      --frontier: #8F5A16;
-      --frontier-tint: #F4EBDD;
-      --frontier-edge: #E2CCA8;
-      --mark: #B8741C;
-      --nav-bg: rgba(247, 248, 246, 0.9);
-    }
-  }
-
-  * { box-sizing: border-box; }
+  /* The house style is in assets/site.css. Here is only what no other page has. */
   /* A faint carbon-fibre weave on the ground, fainter in light. */
   body {
     background-image:
@@ -109,66 +55,11 @@
         linear-gradient(#F4F6F3 25%, #F6F7F5 25%, #F6F7F5 50%, transparent 50%, transparent 75%, #F4F5F2 75%, #F4F5F2);
     }
   }
-  html { scroll-behavior: smooth; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body {
-    margin: 0;
-    background-color: var(--bg);
-    color: var(--ink);
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-    font-size: 1rem;
-    line-height: 1.6;
-  }
-  code, pre, .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", monospace; }
-  /* A command in running text stays in one piece: without this "--agent" breaks after its dashes. */
-  p code, .nb { white-space: nowrap; }
-  a { color: var(--local); text-underline-offset: 2px; }
-  a:hover { color: var(--local-hover); }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--local); outline-offset: 3px; border-radius: 6px; }
-  .skip { position: absolute; left: -999px; }
-  .skip:focus { left: 1rem; top: 1rem; z-index: 10; background: var(--panel); padding: 0.6rem 1rem; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  /* Only the sides are set here: a padding shorthand would cancel the space above each section. */
-  .wrap { max-width: 75rem; margin: 0 auto; padding-left: 1.5rem; padding-right: 1.5rem; }
   section { padding-top: clamp(4.5rem, 10vw, 7.5rem); }
   #observatory { padding-top: 1.5rem; }
-
-  /* ---------- nav ---------- */
-  .nav { position: sticky; top: 0; z-index: 5; background: var(--nav-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-  .nav .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 2rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
-  .brand { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.75rem; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
-  .brand:hover { color: var(--ink); }
-  .brand-mark { width: 2.2rem; height: auto; fill: var(--mark); color: var(--ink); }
-  .brand .dot, .wordmark .dot { color: var(--local); }
-  .nav-links { display: flex; gap: 1.5rem; font-size: 0.9rem; flex: 1 1 auto; min-width: 0; }
-  .nav-links a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink-soft); text-decoration: none; white-space: nowrap; }
-  .nav-links a:hover { color: var(--ink); }
-  .gh { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); color: var(--ink); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
-  .gh:hover { color: var(--ink); background: var(--panel-2); }
-  .gh .sep { width: 1px; height: 1rem; background: var(--line-strong); }
-  .gh .ver { position: relative; top: 1px; font-size: 0.75rem; color: var(--local); }
-  /* Narrow screens: the mark and the release share the first row, the links get a second row
-     that scrolls sideways, and the bar scrolls away with the page. */
-  @media (max-width: 62rem) {
-    .nav { position: static; }
-    .nav .wrap { gap: 0 1rem; }
-    /* The row runs to the edge of the screen, and its end fades to show that it goes on. */
-    .nav-links { order: 3; flex: 0 0 calc(100% + 1.5rem); margin-right: -1.5rem; gap: 1.25rem; overflow-x: auto; scrollbar-width: none; padding-right: 2.5rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); }
-    .nav-links::-webkit-scrollbar { display: none; }
-    .nav-links a:focus-visible { outline-offset: -2px; }
-    /* A keyboard user in the row sees every link, with its whole focus ring. */
-    .nav-links:has(a:focus-visible) { flex-wrap: wrap; overflow: visible; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
-  }
   /* Where the bar stays at the top, a jump or a focus must not end up under it. */
   @media (min-width: 62.01rem) {
-    #observatory, main a, main button, footer a { scroll-margin-top: 5rem; }
-  }
-  /* Phones: the pill shows the release alone, so it fits beside the mark. The word stays for screen readers. */
-  @media (max-width: 30rem) {
-    .nav .wrap { gap: 0 0.5rem; }
-    .gh { padding: 0 0.7rem; }
-    .gh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .gh .sep { display: none; }
+    #observatory, main button { scroll-margin-top: 5rem; }
   }
 
   /* ---------- hero ---------- */
@@ -192,8 +83,8 @@
   .install-row .p { color: var(--ink-faint); user-select: none; }
   .copy { min-width: 5.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-2); color: var(--ink); font-weight: 500; font-size: 0.9rem; font-family: inherit; cursor: pointer; }
   .copy:hover { border-color: var(--ink-faint); }
-  .drivers { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--ink-faint); }
-  .drivers span + span { padding: 0.15rem 0.6rem; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--frontier); }
+  .drivers { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); font-size: 0.82rem; color: var(--ink-faint); }
+  .drivers b { font-weight: 500; color: var(--frontier); }
   .actions { margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
   .btn { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 3rem; padding: 0 1.3rem; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
   .btn-primary { background: var(--local); color: var(--on-local); }
@@ -217,11 +108,14 @@
   .window-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1.1rem; border-bottom: 1px solid var(--line); font-size: 0.82rem; color: var(--ink-faint); }
   .lights { display: flex; gap: 0.45rem; }
   .lights span { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--line-strong); }
-  .window-bar code { flex: 1 1 12rem; }
+  /* The command has a line of its own when it needs one; the narrowest phones leave out the three lights for it. */
+  .window-bar code { flex: 1 1 auto; }
+  @media (max-width: 22.49rem) { .lights { display: none; } }
   .window picture { display: block; position: relative; }
-  .window img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; }
-  /* The picture is cropped to its top part; the fade shows that it goes on. */
-  .window picture::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
+  /* The picture is cropped to one run and its review: rows 690 to 2655 of 2948, from the top of the
+     run's panel to the end of its diff. The short fade shows that it goes on. A new capture needs new values. */
+  .window img { display: block; width: 100%; height: auto; aspect-ratio: 2560 / 1965; object-fit: cover; object-position: 0 70.2%; }
+  .window picture::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.5%; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
   .window-foot { margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--ink-faint); }
   .window-foot a { white-space: nowrap; }
   /* The full-size link opens the picture of the theme the reader sees. */
@@ -232,8 +126,6 @@
   .features p { margin: 0.35rem 0 0; font-size: 0.95rem; color: var(--ink-soft); }
 
   /* ---------- sections ---------- */
-  .kicker { font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--local); }
-  .kicker.frontier { color: var(--frontier); }
   h2 { margin: 0.9rem 0 0; max-width: 48rem; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; text-wrap: balance; }
   .section-lede { margin: 1.1rem 0 0; max-width: 40rem; font-size: 1.05rem; color: var(--ink-soft); }
   .cards { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
@@ -248,13 +140,12 @@
   .grid-lines code { font-size: 0.95rem; color: var(--local); }
   .grid-lines p { margin: 0.5rem 0 0; font-size: 0.9rem; color: var(--ink-soft); }
   .note { margin: 1.1rem 0 0; font-size: 0.88rem; color: var(--ink-faint); }
-  .stats { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem 1.25rem; }
-  .stats + .note { margin-top: 2rem; }
-  .stat { border-top: 2px solid var(--local); padding-top: 1.25rem; }
-  .stat.frontier { border-top-color: var(--frontier); }
-  .stat .big { font-size: 3.5rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
-  .stat p { margin: 0.75rem 0 0; font-size: 0.95rem; color: var(--ink-soft); }
-  .stat p code { color: var(--ink); }
+  .stats + .note { margin-top: 2rem; max-width: 48rem; }
+  /* What the run record shows, beside it: words left and card right, as in the hero. */
+  .receipt { margin-top: 3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 3rem; align-items: center; }
+  .receipt h3 { margin: 0; max-width: 26rem; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.02em; font-weight: 600; text-wrap: balance; }
+  .receipt p { margin: 0.75rem 0 0; max-width: 40rem; font-size: 0.95rem; color: var(--ink-soft); text-wrap: pretty; }
+  .receipt p code { color: var(--ink); }
   .posts { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
   .post { display: block; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 1.5rem; color: var(--ink); text-decoration: none; }
   .post:hover { color: var(--ink); border-color: var(--line-strong); }
@@ -272,13 +163,6 @@
   .closing .install-row { margin: 0; flex: 0 1 auto; align-items: stretch; }
   .closing .install-row .p { color: var(--code-dim); }
   .closing .install-row code { flex: 0 1 auto; padding: 0.75rem 1rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font-size: 0.95rem; }
-  footer { padding-top: 4.5rem; padding-bottom: 3.5rem; }
-  .foot { border-top: 1px solid var(--line); padding-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; font-size: 0.9rem; color: var(--ink-faint); }
-  .foot a { color: var(--ink-soft); }
-  .foot > a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-  .foot .wordmark { color: var(--ink); font-weight: 800; }
-  .foot .credit { flex: 1 1 auto; text-align: right; }
-  @media (max-width: 60rem) { .foot .credit { text-align: left; } }
 
   /* ---------- widths ---------- */
   .features p, .card p, .grid-lines p, .stat p, .post .sum, .note, .fineprint, .closing-text p, .archive a { text-wrap: pretty; }
@@ -290,6 +174,7 @@
     .stats, .posts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (min-width: 64rem) {
+    .receipt { grid-template-columns: minmax(0, 1fr) minmax(0, 40rem); }
     .features, .grid-lines { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .cards > :last-child { grid-column: auto; }
@@ -302,9 +187,6 @@
     .install-row code { font-size: 1rem; }
     .install-row .copy, .btn { flex: 1 1 100%; }
     .btn { justify-content: center; }
-    .drivers { gap: 0.4rem; }
-    .drivers span:first-child { flex: 1 1 100%; }
-    .drivers span + span { padding: 0.15rem 0.45rem; }
     .window-bar { flex-wrap: nowrap; }
     .window-bar > span:last-child { display: none; }
     .window img { width: 190%; }
@@ -314,8 +196,11 @@
     .closing { padding: 2rem 1.5rem; }
     .closing .install-row, .closing .install-row code { flex: 1 1 100%; }
     .closing .install-row code { padding: 0.75rem; }
-    .foot { gap: 0 1.5rem; }
-    .foot .credit { margin-top: 0.5rem; }
+  }
+  /* Paper: the commands get a line round them, because their ground is white there, and no card is cut in two. */
+  @media print {
+    .card pre { border: 1px solid var(--line); }
+    .features > div, .card, .receipt, .post { break-inside: avoid; }
   }
   @media (forced-colors: active) {
     .btn-primary, .news .tag { border: 1px solid; }
@@ -353,7 +238,7 @@
         <code><span class="p">$ </span>pipx install dirtywork</code>
         <button class="copy" type="button" data-copy="pipx install dirtywork" hidden>Copy</button>
       </div>
-      <div class="drivers"><span>Driven by</span><span>Claude Code</span><span>Codex CLI</span><span>Grok Build</span></div>
+      <div class="drivers">Driven by <b>Claude Code</b>, <b>Codex CLI</b> or <b>Grok Build</b></div>
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="orchestrator-setup.html">Read the setup guide</a>
@@ -404,10 +289,10 @@
     dimensions, and revision above whenever dashboard UI changes.
   -->
   <figure class="window" style="margin: 0">
-    <div class="window-bar"><span class="lights" aria-hidden="true"><span></span><span></span><span></span></span><code>dirtywork dashboard --open</code><span>Worker Observatory</span></div>
+    <div class="window-bar"><span class="lights" aria-hidden="true"><span></span><span></span><span></span></span><code>dirtywork dashboard <span class="nb">--open</span></code><span>Worker Observatory &middot; sample data</span></div>
     <picture>
       <source srcset="assets/worker-observatory-light.png" media="(prefers-color-scheme: light)">
-      <img src="assets/worker-observatory-dark.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing how many runs wait for review, an example run that needs review, and the list of runs.">
+      <img src="assets/worker-observatory-dark.png" width="2560" height="2948" loading="lazy" decoding="async" alt="Worker Observatory showing an example run that needs review, with its Start Review, Accept and Reject controls and its changed lines, beside the list of runs.">
     </picture>
   </figure>
   <p class="window-foot">dirtywork 0.16.1 with illustrative sample data&nbsp;&middot; <a class="if-dark" href="assets/worker-observatory-dark.png">View full-size image</a><a class="if-light" href="assets/worker-observatory-light.png">View full-size image</a>&nbsp;&middot; Already installed? Run <code>pipx upgrade dirtywork</code> first.</p>
@@ -459,14 +344,29 @@
 </section>
 
 <section id="receipts" class="wrap" aria-labelledby="receipts-heading">
-  <div class="kicker frontier mono">Receipts, not testimonials</div>
+  <div class="kicker mono">Receipts, not testimonials</div>
   <h2 id="receipts-heading">Measured on the machine it was built on.</h2>
   <div class="stats">
     <div class="stat"><div class="big">68 s</div><p>Four briefs side by side with <code>dirtywork batch</code>, against 238&nbsp;s one after another. All four correct.</p></div>
     <div class="stat"><div class="big">6.6 ms</div><p>Browser work per dashboard refresh with 780 <span class="nb">made-up</span> runs, down from 43.7&nbsp;ms.</p></div>
-    <div class="stat frontier"><div class="big">$0</div><p>Per worker run on your own hardware. Your frontier model only spends tokens on planning and review.</p></div>
+    <div class="stat"><div class="big">$0</div><p>Per worker run on your own hardware. Your frontier model only spends tokens on planning and review.</p></div>
   </div>
-  <p class="note">The first two figures are from <a href="one-line-one-report.html">One Line, One Report</a> (2026-12-31). Batch trial on a Mac with 12 cores for Docker, 3 CPUs and 6 GB per run. $0 is the price: a local model charges nothing per token. The electricity is yours.</p>
+  <p class="note">The first two figures are from <a href="one-line-one-report.html">One Line, One Report</a> <span class="nb">(2026-12-31)</span>. Batch trial on a Mac with 12 cores for Docker, 3&nbsp;CPUs and 6&nbsp;GB per run. $0 is the price: a local model charges nothing per token. The electricity is yours.</p>
+  <div class="receipt">
+    <div>
+      <h3>Every run leaves a transcript. The review adds the verdict.</h3>
+      <p><code>dirtywork runs list</code> shows every run. In this one Codex CLI wrote the brief, checked the result on the host and recorded the verdict.</p>
+    </div>
+    <figure class="record">
+      <figcaption class="record-bar"><b>Run record</b><span>Receipt from <a href="there-was-nothing-to-format.html">There Was Nothing to Format</a> <span class="nb">(2026-08-29)</span></span></figcaption>
+      <dl class="record-lines">
+        <div><dt>Task</dt><dd>Edge-case tests for a formatting module</dd></div>
+        <div><dt>Checks</dt><dd>Typecheck passed. Tests <span class="nb">31 of 31</span> focused, <span class="nb">112 of 112</span> overall</dd></div>
+        <div><dt>Main branch</dt><dd>Untouched</dd></div>
+        <div class="ruling"><dt>Verdict</dt><dd class="word">Accepted</dd></div>
+      </dl>
+    </figure>
+  </div>
 </section>
 
 <section id="writing" class="wrap" aria-labelledby="writing-heading">
@@ -506,7 +406,7 @@
 
 <footer class="wrap">
   <div class="foot">
-    <span class="wordmark">dirtywork<span class="dot">.</span></span>
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
     <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
     <a href="https://pypi.org/project/dirtywork/">PyPI</a>
     <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>

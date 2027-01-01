@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
+from html import unescape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +32,50 @@ def site(tmp_path, monkeypatch):
 
 # --- the real docs/ ---
 
+SHEET = "assets/site.css"
+OWN_LABEL = re.compile(r"--[lu](\d): '((?:\\'|[^'])*)'")
+
+
+def read(name: str) -> str:
+    return (DOCS / name).read_text(encoding="utf-8")
+
+
+def articles() -> list[str]:
+    return sorted(page.name for page in DOCS.glob("*.html") if page.name != "index.html")
+
+
+def plain(markup: str) -> str:
+    """What a reader sees of a piece of markup: its text, without the tags."""
+    return unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def part(page: str, start: str, end: str) -> str:
+    """The one piece of a page from `start` to the next `end`, both included."""
+    assert page.count(start) == 1, start
+    return start + page.split(start)[1].split(end)[0] + end
+
+
+def rules(css: str) -> str:
+    """A stylesheet without its comments."""
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+
+def declarations(css: str) -> set[tuple[str, str, str]]:
+    """Every (media query, selector, property) that a stylesheet sets."""
+    found, blocks = set(), []
+    for text, mark in re.findall(r"([^{};]*)([{};])", rules(css)):
+        text = " ".join(text.split())
+        if mark == "{":
+            blocks.append(text)
+            continue
+        if blocks and ":" in text:
+            media = " ".join(block for block in blocks if block.startswith("@"))
+            found |= {(media, one.strip(), text.split(":")[0]) for one in blocks[-1].split(",")}
+        if mark == "}":
+            blocks.pop()
+    return found
+
+
 def test_the_website_names_one_version():
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     assert len(load_tool("site_check").named_versions(html)) == 1
@@ -41,16 +87,108 @@ def test_every_page_of_the_sitemap_has_a_file():
     assert [url for url in urls if not (DOCS / (url[len(SITE):] or "index.html")).is_file()] == []
 
 
-def test_every_article_leads_home():
-    line = ('<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a>'
-            '<a href="/#writing">All posts</a></nav>')
-    pages = sorted(page for page in DOCS.glob("*.html") if page.name != "index.html")
-    assert pages
-    assert [page.name for page in pages if line not in page.read_text(encoding="utf-8")] == []
+def test_every_article_has_the_home_pages_header_and_footer():
+    home = read("index.html")
+    header = part(home, '<nav class="nav"', "</nav>").replace('href="#', 'href="/#')
+    footer = part(home, "<footer", "</footer>")
+    assert articles()
+    for place in re.findall(r'href="/#(\w+)"', header):
+        assert home.count(f' id="{place}"') == 1, place
+    for name in articles():
+        page = read(name)
+        own = part(page, '<nav class="nav"', "</nav>")
+        assert re.sub(r' aria-current="\w+"', "", own) == header, name
+        guide = name == "orchestrator-setup.html"
+        here = 'orchestrator-setup.html" aria-current="page"' if guide else '/#writing" aria-current="true"'
+        assert own.count("aria-current") == own.count(here) == 1, name
+        assert part(page, "<footer", "</footer>") == footer, name
+        assert page.count('<p class="all-posts"><a href="/#writing">All posts</a></p>') == 1, name
+        assert page.count('<main id="main">') == page.count('href="#main"') == 1, name
+        assert page.count('</article>\n</main>\n') == 1, name
+
+
+def test_every_page_gets_its_look_from_one_file():
+    link = f'<link rel="stylesheet" href="{SHEET}">'
+    for name in ["index.html", *articles()]:
+        assert read(name).count(link) == read(name).count('rel="stylesheet"') == 1, name
+    assert [name for name in articles() if "<style" in read(name)] == []
+    assert load_tool("site_check").STYLESHEET == SITE + SHEET
+
+
+def test_the_house_style_knows_every_class_of_an_article():
+    known = {one for _, rule, _ in declarations(read(SHEET)) for one in re.findall(r"\.([a-z][\w-]*)", rule)}
+    used = {one for name in articles() for many in re.findall(r' class="([^"]*)"', read(name)) for one in many.split()}
+    # These three need no rule: the design gives them the plain form.
+    assert used - known <= {"amber", "human", "k"}
+
+
+def test_a_long_command_can_wrap_on_a_phone():
+    for name in articles():
+        text = re.sub(r"<pre.*?</pre>", "", read(name), flags=re.S)
+        commands = [plain(code) for code in re.findall(r"<code>(.*?)</code>", text, re.S)]
+        # A command without a class never breaks. A longer one would push a phone sideways: it needs class="long".
+        assert [command for command in commands if len(command) > 25] == [], name
+
+
+def test_a_page_loads_nothing_from_another_site():
+    for name in ["index.html", *articles()]:
+        assert re.findall(r'\bsrc(?:set)?="(?:[^"]*[\s,])?(?:\w+:)?//[^"]*"', read(name)) == [], name
+
+
+def test_an_article_runs_no_script():
+    for name in articles():
+        assert re.findall(r'<script(?! type="application/ld\+json">)', read(name)) == [], name
+
+
+def test_a_table_carries_its_headings_for_phones():
+    sheet = read(SHEET)
+    for name in articles():
+        for table in re.findall(r"<table.*?</table>", read(name), re.S):
+            tag = table.split(">")[0]
+            heads = [plain(head) for head in re.findall(r"<th[ >].*?</th>", table)]
+            labels = OWN_LABEL.findall(tag)
+            assert labels or len(heads) < 3, name
+            for number, label in labels:
+                said = label.replace("\\'", "'").strip()
+                assert said.casefold() == heads[int(number) - 1].casefold(), name
+            # The stylesheet prints every label that a table names. A table of lines names one for each column but the first.
+            assert [one for one in re.findall(r"--[lu]\d", tag) if f"var({one})" not in sheet] == [], name
+            in_front = range(2, len(heads) + 1) if re.search(r'class="[^"]*\blines\b', tag) else []
+            assert re.findall(r"--l(\d)", tag) == [str(number) for number in in_front], name
+
+
+def test_the_link_to_another_post_is_a_card_with_one_link():
+    for name in articles():
+        page = read(name)
+        assert re.findall(r"<p><strong>(?:Next|Previous)\b", page) == [], name
+        for card in re.findall(r'<p class="closing">.*?</p>', page, re.S):
+            assert card.count("<a ") == 1, name
 
 
 def test_all_posts_has_a_place_to_land():
     assert 'id="writing"' in (DOCS / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_home_page_repeats_nothing_of_the_house_style():
+    own = declarations(part(read("index.html"), "<style>", "</style>").removeprefix("<style>"))
+    assert own & declarations(read(SHEET)) == set()
+    assert [prop for _, _, prop in own if prop.startswith("--")] == []
+
+
+def test_the_house_style_is_written_right():
+    css = rules(read(SHEET))
+    assert css.count("{") == css.count("}")
+    # Two colons before one semicolon: the semicolon between two declarations is missing.
+    assert re.findall(r"[^;{}]*:[^;{}]*:[^;{}]*[;}]", css) == []
+
+
+def test_the_house_style_asks_no_other_site_and_uses_only_its_tokens():
+    css = read(SHEET)
+    own = part(read("index.html"), "<style>", "</style>")
+    assert re.findall(r"@import|@font-face|url\(|https?:", css + own) == []
+    tokens = {prop for _, _, prop in declarations(css) if prop.startswith("--")}
+    used = set(re.findall(r"var\((--[\w-]+)", css + read("index.html")))
+    assert {name for name in used - tokens if not re.fullmatch(r"--[lu]\d", name)} == set()
 
 
 # --- version ---
@@ -166,18 +304,19 @@ def _sitemap(tmp_path, *names):
 
 def test_pages_asks_again_only_for_what_did_not_load(site, tmp_path, monkeypatch):
     _sitemap(tmp_path, "", "new.html")
-    asked, answers = [], ["200", "404", "200"]
+    asked, answers = [], ["200", "404", "200", "200"]
     monkeypatch.setattr(site, "fetch_status", lambda url: asked.append(url) or answers.pop(0))
     assert site.main(["pages"]) == 0
-    assert asked == [SITE, f"{SITE}new.html", f"{SITE}new.html"]
+    assert asked == [SITE, f"{SITE}new.html", f"{SITE}assets/site.css", f"{SITE}new.html"]
     assert site.slept == [site.PAUSE_SECONDS]
 
 
-def test_pages_names_the_page_that_never_loads(site, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("gone", ["gone.html", "assets/site.css"])
+def test_pages_names_the_address_that_never_loads(site, tmp_path, monkeypatch, capsys, gone):
     _sitemap(tmp_path, "", "gone.html")
-    monkeypatch.setattr(site, "fetch_status", lambda url: "404" if "gone" in url else "200")
+    monkeypatch.setattr(site, "fetch_status", lambda url: "404" if gone in url else "200")
     assert site.main(["pages"]) == 1
-    assert capsys.readouterr().err == f"{SITE}gone.html does not load (404)\n"
+    assert capsys.readouterr().err == f"{SITE}{gone} does not load (404)\n"
     assert sum(site.slept) == site.WAIT_SECONDS
 
 

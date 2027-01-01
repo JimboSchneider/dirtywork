@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>You Don’t Need a Chainsaw for Every Cut · dirtywork</title>
 <meta name="description" content="Why dirtywork uses frontier models for judgment and local models for bounded execution: proportional intelligence, responsible compute, and evidence before merge.">
 <link rel="canonical" href="https://dirtywork.run/you-dont-need-a-chainsaw.html">
@@ -31,87 +33,29 @@
   "publisher": { "@type": "Organization", "name": "Dirt Simple Solutions" }
 }
 </script>
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --frontier: #A66A1E;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611; --bg-raise: #171D17; --bg-inset: #1C231C;
-      --ink: #E4EAE4; --ink-soft: #A7B2A8; --ink-faint: #828E84;
-      --line: #2A322A; --local: #4EC58C; --frontier: #D9A468;
-      --code-bg: #0B0F0B; --code-ink: #CFDCCF; --code-dim: #6E7B6F;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem; line-height: 1.65;
-  }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-  .display, h1, h2, h3 { font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; }
-  .mono, code, pre { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-  header { padding: 4.5rem 0 2.4rem; }
-  .eyebrow { color: var(--local); font-family: ui-monospace, "SF Mono", monospace; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 1.1rem; }
-  h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-weight: 700; line-height: 1.06; letter-spacing: -.02em; margin: 0 0 1.25rem; text-wrap: balance; }
-  .standfirst { color: var(--ink-soft); font-size: 1.2rem; line-height: 1.55; max-width: 40rem; margin: 0; }
-  .standfirst strong { color: var(--ink); }
-  section { margin-top: 3.5rem; }
-  h2 { border-top: 1px solid var(--line); font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin: 0 0 1.2rem; padding-top: 1.5rem; text-wrap: balance; }
-  h3 { font-size: 1.08rem; margin: 2rem 0 .6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 46rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul { margin: 1rem 0; padding-left: 1.4rem; }
-  li { margin: .45rem 0; }
-  blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
-  blockquote p { margin: .45rem 0; }
-  pre { background: var(--code-bg); border-radius: 9px; color: var(--code-ink); font-size: .86rem; line-height: 1.65; overflow-x: auto; padding: 1.15rem 1.25rem; }
-  code { font-size: .88em; }
-  table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
-  th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
-  th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-  figure { margin: 2.4rem max(-3.5rem, 50% - 50vw + 1rem) 2.8rem; }
-  figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
-  figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
-  .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
-  .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
-  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
-  .wide { margin-bottom: 0; }
-  .wide:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; }
-  .full { font-size: .82rem; margin: 0 0 2.1rem; text-align: center; }
-  .full a { display: inline-block; line-height: 44px; }
-  @media screen and (max-width: 760px) {
-    .wide { overflow-x: auto; padding-bottom: .6rem; scrollbar-color: var(--ink-faint) transparent; }
-    .wide img { max-width: none; width: 60rem; }
-    .wide figcaption { left: 0; position: sticky; }
-  }
-  @media print { .full { display: none; } .wide { margin-bottom: 2.8rem; } }
-</style>
 </head>
 <body>
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<main class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
   <header>
-    <p class="eyebrow">Opinion · 2026-08-24</p>
+    <p class="eyebrow">Opinion · <span class="nb">2026-08-24</span></p>
     <h1>You Don’t Need a Chainsaw for Every Cut</h1>
     <p class="standfirst">Why dirtywork uses frontier models for judgment and local models for execution: <strong>proportional intelligence, responsible compute, and evidence before merge.</strong></p>
   </header>
@@ -215,9 +159,24 @@ accept, revise, or escalate</pre>
     <p>You don’t need a chainsaw for every cut. Sometimes the right tool is already running on the machine beside you.</p>
   </section>
 
-  <p class="closing"><strong>Previous:</strong> <a href="the-reviews-outranked-the-spec.html">The Reviews Outranked the Spec</a> — the release where the approved spec kept losing arguments.</p>
+  <p class="closing"><strong>Previous<span class="sr-only">:</span></strong> <a href="the-reviews-outranked-the-spec.html">The Reviews Outranked the Spec</a><span class="sr-only"> — </span><span class="sum">the release where the approved spec kept losing arguments.</span></p>
+  <p class="all-posts"><a href="/#writing">All posts</a></p>
   <p class="footnote">Drafted with ChatGPT from my notes; fact-checked and reviewed with Claude (Fable 5); edited by me.</p>
-  <p class="footnote">dirtywork is open source at <a href="https://github.com/JimboSchneider/dirtywork">github.com/JimboSchneider/dirtywork</a>. Contributions, model reports, benchmarks, and real-world failure stories are welcome.</p>
+  <p class="footnote">dirtywork is open source at <a href="https://github.com/JimboSchneider/dirtywork">github.com/<wbr>JimboSchneider/<wbr>dirtywork</a>. Contributions, model reports, benchmarks, and real-world failure stories are welcome.</p>
+</article>
 </main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
+
 </body>
 </html>

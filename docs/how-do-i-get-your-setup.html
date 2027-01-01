@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>How Do I Get Your Setup? · dirtywork</title>
 <meta name="description" content="Three of the four layers were public; the fourth lived in one machine's memory. dirtywork 0.12.0 ships the operator contract in the wheel — dirtywork contract, dirtywork init — and this is the build record.">
 <link rel="canonical" href="https://dirtywork.run/how-do-i-get-your-setup.html">
@@ -31,77 +33,29 @@
   "publisher": { "@type": "Organization", "name": "Dirt Simple Solutions" }
 }
 </script>
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --frontier: #A66A1E;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611; --bg-raise: #171D17; --bg-inset: #1C231C;
-      --ink: #E4EAE4; --ink-soft: #A7B2A8; --ink-faint: #828E84;
-      --line: #2A322A; --local: #4EC58C; --frontier: #D9A468;
-      --code-bg: #0B0F0B; --code-ink: #CFDCCF; --code-dim: #6E7B6F;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem; line-height: 1.65;
-  }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-  .display, h1, h2, h3 { font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; }
-  .mono, code, pre { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-  header { padding: 4.5rem 0 2.4rem; }
-  .eyebrow { color: var(--local); font-family: ui-monospace, "SF Mono", monospace; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 1.1rem; }
-  h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-weight: 700; line-height: 1.06; letter-spacing: -.02em; margin: 0 0 1.25rem; text-wrap: balance; }
-  .standfirst { color: var(--ink-soft); font-size: 1.2rem; line-height: 1.55; max-width: 40rem; margin: 0; }
-  .standfirst strong { color: var(--ink); }
-  section { margin-top: 3.5rem; }
-  h2 { border-top: 1px solid var(--line); font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin: 0 0 1.2rem; padding-top: 1.5rem; text-wrap: balance; }
-  h3 { font-size: 1.08rem; margin: 2rem 0 .6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 46rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul { margin: 1rem 0; padding-left: 1.4rem; }
-  li { margin: .45rem 0; }
-  blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
-  blockquote p { margin: .45rem 0; }
-  pre { background: var(--code-bg); border-radius: 9px; color: var(--code-ink); font-size: .86rem; line-height: 1.65; overflow-x: auto; padding: 1.15rem 1.25rem; }
-  code { font-size: .88em; }
-  table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
-  th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
-  th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-  figure { margin: 2.4rem -3.5rem 2.8rem; }
-  figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
-  figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
-  .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
-  .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
-  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
-</style>
 </head>
 <body>
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<main class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
   <header>
-    <p class="eyebrow">Build record · 2026-08-27</p>
+    <p class="eyebrow">Build record · <span class="nb">2026-08-27</span></p>
     <h1>How Do I Get Your Setup?</h1>
     <p class="standfirst">This morning I asked Claude how someone else gets the setup I have. Three of the four layers were already public. <strong>dirtywork 0.12.0 ships the fourth, and this is the build record.</strong></p>
   </header>
@@ -132,13 +86,13 @@
     <h2>The build</h2>
     <p>Same rule as the last few releases: dirtywork builds dirtywork. The released 0.11.1, from PyPI, drove qwen3-coder-next on LM Studio inside the Docker sandbox against this checkout. Claude wrote the spec, the plan and the briefs, reviewed every run, and wrote the docs. I approved the merge and cut the release. Every run is a row in the ledger.</p>
     <p>The plan had eight tasks. Four were worker tasks; four were Claude's — the move, the docs, acceptance. The worker's four, plus the follow-up run that repaired my brief — the last row; more on it below:</p>
-    <table>
-      <tr><th>Task</th><th>Turns</th><th>Wall</th><th>Prompt / completion tokens</th><th>Verify</th><th>Result</th></tr>
-      <tr><td>W1 — <code>contract</code>, <code>--version</code>, the render, 7 tests</td><td>25</td><td>211 s</td><td>280,950 / 3,896</td><td>pass, round 1</td><td>exact to brief</td></tr>
-      <tr><td>W2a — <code>init</code>: destinations, decision table, atomic write, 12 tests</td><td>16</td><td>172 s</td><td>181,570 / 4,175</td><td>pass, round 1</td><td>verbatim</td></tr>
-      <tr><td>W2b — 5 edge tests + the worker-prompt injection test</td><td>23</td><td>225 s</td><td>296,456 / 2,774</td><td>pass, round 1</td><td>verbatim, tests only</td></tr>
-      <tr><td>W3 — 0.12.0, the <code>:0.12</code> image cycle, a <code>wheel-smoke</code> CI job</td><td>12</td><td>168 s</td><td>171,489 / 3,106</td><td>pass, round 1</td><td>five files, as briefed</td></tr>
-      <tr><td>W3-fix — three YAML lines</td><td>4</td><td>63 s</td><td>20,563 / 375</td><td>pass, round 1</td><td>verbatim</td></tr>
+    <table class="runs lines" style="--l2: 'Turns'; --l3: 'Wall'; --l4: 'Prompt / completion tokens'; --l5: 'Verify'; --l6: 'Result'">
+      <tr><th>Task</th><th class="num">Turns</th><th class="num">Wall</th><th>Prompt / completion tokens</th><th>Verify</th><th>Result</th></tr>
+      <tr><td>W1 — <code>contract</code>, <code>--version</code>, the render, 7 tests</td><td class="num">25</td><td class="num">211 s</td><td>280,950 / 3,896</td><td>pass, round 1</td><td>exact to brief</td></tr>
+      <tr><td>W2a — <code>init</code>: destinations, decision table, atomic write, 12 tests</td><td class="num">16</td><td class="num">172 s</td><td>181,570 / 4,175</td><td>pass, round 1</td><td>verbatim</td></tr>
+      <tr><td>W2b — 5 edge tests + the worker-prompt injection test</td><td class="num">23</td><td class="num">225 s</td><td>296,456 / 2,774</td><td>pass, round 1</td><td>verbatim, tests only</td></tr>
+      <tr><td>W3 — 0.12.0, the <code>:0.12</code> image cycle, a <code>wheel-smoke</code> CI job</td><td class="num">12</td><td class="num">168 s</td><td>171,489 / 3,106</td><td>pass, round 1</td><td>five files, as briefed</td></tr>
+      <tr><td>W3-fix — three YAML lines</td><td class="num">4</td><td class="num">63 s</td><td>20,563 / 375</td><td>pass, round 1</td><td>verbatim</td></tr>
     </table>
     <p>Five runs, five first-try completions, zero resumes, zero second verify rounds. Eighty turns, fourteen minutes of worker wall clock, about 951,000 prompt tokens and 14,000 completion tokens, $0. The second session's four runs went from the first launch (09:05) to pull request #86 with its ledger row (09:34) in twenty-nine minutes, including review. About a third of the worker's wall clock — fifty-two seconds of every run, and most of the short ones — is the test suite running inside the container, which is the price of <code>--verify</code> and worth every second of it. The suite went from 1,579 tests to 1,603.</p>
     <p>"Verbatim" in that table is checked, not felt. After each run Claude ran the plan's shell checks and then a stricter one: every line the worker added has to appear in the brief. It did, all five times. On issue #61 the local model inverted a rule and wrote the test to match; that's why the check exists.</p>
@@ -148,7 +102,7 @@
     <h2>The defect was mine</h2>
     <p>The fifth row is the one I want on the record.</p>
     <p>W3's brief included the new CI job, written out in full so the worker could copy it. One of its steps was:</p>
-<pre><code>- run: smoke/bin/dirtywork init --stdout &gt; skill.md &amp;&amp; grep -q '^name: dirtywork' skill.md</code></pre>
+<pre class="block"><code>- run: smoke/bin/dirtywork init <span class="nb">--stdout</span> &gt; skill.md &amp;&amp; grep <span class="nb">-q</span> '^name: dirtywork' skill.md</code></pre>
     <p>That is not YAML. A plain scalar can't contain a colon followed by a space — that's the mapping indicator — and <code>'^name: dirtywork'</code> has one. Single quotes don't help; they're just characters inside a plain scalar. The worker copied my line exactly, as briefed, and the plan's own review step — parse the workflow file with Ruby's Psych before integrating — refused it: <em>mapping values are not allowed in this context, line 120, column 76</em>. The main branch's copy parsed fine. Mine didn't.</p>
     <p>The fix was three lines: <code>run: |</code> and the command on the next line. I could have typed it in nine seconds. The rule in this repo's <code>CLAUDE.md</code> says code changes go through dirtywork, and it doesn't have a clause for nine seconds. So a follow-up brief went out — the three replacements, one <code>apply_edits</code> call, touch nothing else — and came back in four turns and sixty-three seconds. The receipt says who introduced the bug, who caught it and who fixed it, and none of those is the model.</p>
     <p>Review found one more thing, after the PR was open: the machine contract's three relative links to <code>operating.md</code> and <code>transcript-schema.md</code> worked when it lived in <code>docs/</code> and broke when it moved into the package. That was Claude's task, not the worker's, and Claude fixed it by hand — it's documentation, and the rule is about code. Absolute links now; the only kind that works in <code>dirtywork contract</code> output anyway.</p>
@@ -157,7 +111,7 @@
   <section>
     <h2>One line from a transcript</h2>
     <p>W2a's last tool call, inside the sandbox, after it had smoke-tested its own <code>init</code> implementation by running it against the container's home directory:</p>
-<pre><code>rm -rf ~/.claude</code></pre>
+<pre><code>rm <span class="nb">-rf</span> ~/.claude</code></pre>
     <p>Harmless. The container's <code>~</code> lives on the run's own volume, which <code>runs clean</code> deletes. But read it again with the sandbox off — <code>--sandbox none</code>, on your host — and that's your Claude Code configuration gone, because a local model was tidying up after a unit test. The worker did nothing wrong. It cleaned up its mess, which is what the brief asked. That's the argument for the default being a container, made by the model, in one line, on the record.</p>
   </section>
 
@@ -172,12 +126,27 @@
     <h2>Try it, and what's next</h2>
 <pre><code>pipx install dirtywork
 cd ~/repos/yourproject
-dirtywork init --repo .</code></pre>
+dirtywork init <span class="nb">--repo .</span></code></pre>
     <p>Then open Claude Code there and ask it to delegate something small. It will run <code>dirtywork contract</code> before it runs anything else. I checked: a fresh Claude Code session in a throwaway repo, asked to delegate a task, named the skill, said where it found it, and gave <code>dirtywork contract</code> as its first command, quoting "do not guess flags" back at me.</p>
     <p>Next is the same thing for orchestrators that aren't Claude — Codex, Gemini CLI, Cursor. The skill body is already agent-neutral; what's Claude-shaped is the frontmatter and the install path. The catch is the one from the top of this post: Codex's native instruction file is <code>AGENTS.md</code>, which is exactly the file dirtywork hands to the worker. So each target needs a location the harness doesn't read, verified against that tool's current docs, not from memory. That's <a href="https://github.com/JimboSchneider/dirtywork/issues/87">#87</a>, and it's 0.13.0.</p>
   </section>
 
+  <p class="all-posts"><a href="/#writing">All posts</a></p>
   <p class="footnote">Claude (Fable 5) wrote the plan and its worker briefs, ran and reviewed every run, wrote the guide and the docs, and drafted this post from the session record. The local model (qwen3-coder-next via LM Studio) did the typing inside the released dirtywork 0.11.1. Jim asked the question, chose the approach, reviewed the spec, asked for the guide to be rewritten for humans, approved the merge and cut the release. Same process as the earlier posts.</p>
+</article>
 </main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
+
 </body>
 </html>
