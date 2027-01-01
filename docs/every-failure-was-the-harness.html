@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>Every Failure Was the Harness</title>
 <meta name="description" content="A 16-task Docker-sandbox build: a free local model did the typing, a frontier model planned and reviewed and ruled, a human decided what ships. The full run record — turns, tokens, bugs, rulings.">
 <link rel="canonical" href="https://dirtywork.run/every-failure-was-the-harness.html">
@@ -16,264 +18,48 @@
 <meta name="twitter:title" content="Every Failure Was the Harness">
 <meta name="twitter:description" content="A 16-task Docker-sandbox build: a free local model did the typing, a frontier model planned and reviewed and ruled, a human decided what ships. The full run record — turns, tokens, bugs, rulings.">
 <meta name="twitter:image" content="https://dirtywork.run/og-card.png">
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --local-soft: #E2F0E8;
-    --frontier: #A66A1E;
-    --frontier-soft: #F4EBDD;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-accent: #7FC79E;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611;
-      --bg-raise: #171D17;
-      --bg-inset: #1C231C;
-      --ink: #E4EAE4;
-      --ink-soft: #A7B2A8;
-      --ink-faint: #828E84;
-      --line: #2A322A;
-      --local: #4EC58C;
-      --local-soft: #17251D;
-      --frontier: #D9A468;
-      --frontier-soft: #272015;
-      --code-bg: #0B0F0B;
-      --code-ink: #CFDCCF;
-      --code-accent: #7FC79E;
-      --code-dim: #6E7B6F;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #111611;
-    --bg-raise: #171D17;
-    --bg-inset: #1C231C;
-    --ink: #E4EAE4;
-    --ink-soft: #A7B2A8;
-    --ink-faint: #828E84;
-    --line: #2A322A;
-    --local: #4EC58C;
-    --local-soft: #17251D;
-    --frontier: #D9A468;
-    --frontier-soft: #272015;
-    --code-bg: #0B0F0B;
-    --code-ink: #CFDCCF;
-    --code-accent: #7FC79E;
-    --code-dim: #6E7B6F;
-  }
-
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem;
-    line-height: 1.65;
-  }
-  .wrap { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-
-  .display, h1, h2, h3 {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif;
-  }
-  h1, h2, h3 { text-wrap: balance; }
-  .mono, code, pre, .stat-num { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-
-  header { padding: 4.5rem 0 2.5rem; }
-  .eyebrow {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--local);
-    margin: 0 0 1.1rem;
-  }
-  h1 {
-    font-size: clamp(2.2rem, 6vw, 3.1rem);
-    font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.015em;
-    margin: 0 0 1.2rem;
-  }
-  .standfirst {
-    font-size: 1.2rem;
-    line-height: 1.55;
-    color: var(--ink-soft);
-    margin: 0 0 2.2rem;
-    max-width: 38rem;
-  }
-  .standfirst strong { color: var(--ink); font-weight: 600; }
-
-  .terminal {
-    background: var(--code-bg);
-    border-radius: 8px;
-    padding: 1.1rem 1.25rem 1.2rem;
-    overflow-x: auto;
-    box-shadow: 0 1px 0 var(--line);
-  }
-  .terminal pre {
-    margin: 0;
-    color: var(--code-ink);
-    font-size: 0.82rem;
-    line-height: 1.6;
-  }
-  .terminal .c { color: var(--code-dim); }
-  .terminal .k { color: var(--code-accent); }
-  .terminal .err { color: #E08A8A; }
-  .term-cap {
-    font-size: 0.8rem;
-    color: var(--ink-faint);
-    margin: 0.6rem 0 0;
-    font-style: italic;
-  }
-
-  section { margin-top: 3.6rem; }
-  .sec-mark {
-    display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.6rem;
-  }
-  .sec-mark .n {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.78rem;
-    color: var(--local);
-    letter-spacing: 0.08em;
-  }
-  h2 { font-size: 1.5rem; font-weight: 600; margin: 0; }
-  h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 44rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul, ol { padding-left: 1.4rem; margin: 1rem 0; }
-  li { margin: 0.45rem 0; }
-  li::marker { color: var(--ink-faint); }
-  strong { font-weight: 600; }
-  em { font-style: italic; }
-
-  code {
-    background: var(--bg-inset);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-    font-size: 0.86em;
-  }
-
-  blockquote {
-    margin: 1.4rem 0;
-    padding: 0.1rem 0 0.1rem 1.1rem;
-    border-left: 3px solid var(--local);
-    color: var(--ink-soft);
-    font-style: italic;
-  }
-
-  .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
-  @media (max-width: 560px) { .tiers { grid-template-columns: 1fr; } }
-  .tier {
-    border-radius: 8px;
-    padding: 1.1rem 1.2rem 1.2rem;
-    border: 1px solid var(--line);
-    background: var(--bg-raise);
-  }
-  .tier .who {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    margin: 0 0 0.5rem;
-  }
-  .tier.frontier .who { color: var(--frontier); }
-  .tier.local .who { color: var(--local); }
-  .tier.human .who { color: var(--ink-faint); }
-  .tier .role { font-size: 0.9rem; color: var(--ink-soft); margin: 0; }
-  .tier .cost {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.76rem;
-    margin: 0.8rem 0 0;
-  }
-  .tier.frontier .cost { color: var(--frontier); }
-  .tier.local .cost { color: var(--local); }
-  .tier.human .cost { color: var(--ink-faint); }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    gap: 1px;
-    background: var(--line);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    margin: 1.6rem 0;
-  }
-  .stat { background: var(--bg-raise); padding: 0.95rem 1rem 1rem; }
-  .stat-num {
-    font-size: 1.35rem;
-    font-weight: 600;
-    color: var(--local);
-    font-variant-numeric: tabular-nums;
-    display: block;
-  }
-  .stat.amber .stat-num { color: var(--frontier); }
-  .stat-cap { font-size: 0.78rem; color: var(--ink-faint); line-height: 1.35; display: block; margin-top: 0.15rem;
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif; }
-
-  .tblwrap { overflow-x: auto; margin: 1.5rem 0; border: 1px solid var(--line); border-radius: 8px; }
-  table.runs { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: var(--bg-raise); }
-  table.runs caption { display: none; }
-  table.runs th, table.runs td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  table.runs th {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif;
-    font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase;
-    color: var(--ink-faint); background: var(--bg-inset);
-  }
-  table.runs td.review { white-space: normal; color: var(--ink-soft); min-width: 16rem; }
-  table.runs td.num { font-family: ui-monospace, "SF Mono", "Menlo", monospace; font-variant-numeric: tabular-nums; }
-  table.runs tr.totals td { font-weight: 600; border-top: 2px solid var(--line); background: var(--bg-inset); }
-  table.runs tr:last-child td { border-bottom: none; }
-
-  .footnote {
-    margin-top: 4rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.3rem;
-    font-size: 0.88rem;
-    color: var(--ink-faint);
-  }
-</style>
 </head>
 <body>
 
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<div class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
 <header>
-  <p class="eyebrow">Session postmortem · 2026-08-16 → 08-17 · part three</p>
+  <p class="eyebrow">Session postmortem · <span class="nb">2026-08-16 → 08-17 · part three</span></p>
   <h1>Every Failure Was the Harness</h1>
   <p class="standfirst">A follow-up to <a href="building-localagent.html">Building localagent</a> and
   <a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a>. Same bet, one Docker sandbox
   later: a frontier model <strong>planned, reviewed, and ruled</strong>; a free local model
   <strong>did the typing</strong>; I decided what merges and ships. This post is the receipts.</p>
 
-  <div class="terminal">
-<pre><span class="c">$ dirtywork run --repo ~/repos/dirtywork "Task 6: bash lifecycle helpers…"</span>
+  <figure class="record">
+  <figcaption class="record-bar"><b>Run record</b><span>Receipt for Task 6</span></figcaption>
+<pre><span class="c">$ dirtywork run <span class="nb">--repo</span> ~/repos/dirtywork "Task 6: bash lifecycle helpers…"</span>
 { <span class="k">"status"</span>: <span class="k">"completed"</span>, "commit": "cfbe595", "tests": 331 }
 <span class="c">$ # worker then calls a tool named `finish` — it doesn't exist</span>
-<span class="err">unknown tool 'finish' × 3 → malformed-call limit → run aborted</span>
+<span class="err">unknown tool 'finish' × 3 → <span class="nb">malformed-call</span> limit → run aborted</span>
 { <span class="k">"status"</span>: <span class="k">"model_error"</span> }</pre>
-  </div>
+  <dl class="record-lines">
+    <div><dt>Worker</dt><dd><span class="mono by-local">qwen3-coder-next</span>, <span class="nb">26 turns</span>, <span class="nb">2.7m wall</span></dd></div>
+    <div class="ruling"><dt>Review</dt><dd>committed, then 3&times; fake <code>finish</code> call</dd></div>
+  </dl>
+  </figure>
   <p class="term-cap">The work was already committed. The run failed because it succeeded.</p>
 </header>
 
@@ -354,20 +140,20 @@
   <code>model_error</code> — including the one above. Ten representative rows, in order:</p>
 
   <div class="tblwrap">
-  <table class="runs">
+  <table class="runs" style="--u4: ' turns'; --u5: ' wall'">
   <caption>SP2 worker scoreboard, representative rows</caption>
-  <thead><tr><th>Run</th><th>Model</th><th>Status</th><th>Turns</th><th>Wall</th><th>Review</th></tr></thead>
+  <thead><tr><th>Run</th><th>Model</th><th>Status</th><th class="num">Turns</th><th class="num">Wall</th><th>Review</th></tr></thead>
   <tbody>
-  <tr><td>T1 impl</td><td>qwen3-coder-next</td><td>completed</td><td class="num">58</td><td class="num">2.4m</td><td class="review">2 Important, both plan-mandated</td></tr>
-  <tr><td>T1 fix1</td><td>qwen3-coder-next</td><td>max_turns</td><td class="num">40</td><td class="num">0.9m</td><td class="review">no commit — <code>cd</code> guardrail false positive</td></tr>
-  <tr><td>T1 fix3</td><td>qwen3-coder-next</td><td>completed</td><td class="num">23</td><td class="num">1.1m</td><td class="review">4/4 addressed</td></tr>
-  <tr><td>T6 impl</td><td>qwen3-coder-next</td><td>model_error</td><td class="num">26</td><td class="num">2.7m</td><td class="review">committed, then 3× fake <code>finish</code> call</td></tr>
-  <tr><td>T7a [qwen3-coder-next]</td><td>qwen3-coder-next</td><td>completed</td><td class="num">34</td><td class="num">1.8m</td><td class="review">2 Important — winner, committed as instructed</td></tr>
-  <tr><td>T7a [Qwen3.6-35B-A3B]</td><td>Qwen3.6-35B-A3B</td><td>completed</td><td class="num">23</td><td class="num">2.1m</td><td class="review">same 2 defects — did not commit</td></tr>
-  <tr><td>T7b [Qwen3.6-35B-A3B]</td><td>Qwen3.6-35B-A3B</td><td>completed*</td><td class="num">16</td><td class="num">3.2m</td><td class="review">empty final message, 2 tests failing, no commit</td></tr>
-  <tr><td>T12 fix1 [escalated]</td><td>Sonnet</td><td>completed</td><td class="num">n/a</td><td class="num">13.4m</td><td class="review">9/9 addressed, Opus re-review</td></tr>
-  <tr><td>T15 impl</td><td>qwen3-coder-next</td><td>max_turns</td><td class="num">80</td><td class="num">5.2m</td><td class="review">suite written; 4/7 live pass — found a real reset race</td></tr>
-  <tr><td>Final fix wave [escalated]</td><td>Sonnet</td><td>completed</td><td class="num">n/a</td><td class="num">22.9m</td><td class="review">8/8 addressed, Opus re-review; live 10/10</td></tr>
+  <tr><td>T1 impl</td><td class="by-local">qwen3-coder-next</td><td>completed</td><td class="num">58</td><td class="num">2.4m</td><td class="review">2 Important, both plan-mandated</td></tr>
+  <tr><td>T1 fix1</td><td class="by-local">qwen3-coder-next</td><td>max_turns</td><td class="num">40</td><td class="num">0.9m</td><td class="review">no commit — <code>cd</code> guardrail false positive</td></tr>
+  <tr><td>T1 fix3</td><td class="by-local">qwen3-coder-next</td><td>completed</td><td class="num">23</td><td class="num">1.1m</td><td class="review">4/4 addressed</td></tr>
+  <tr><td>T6 impl</td><td class="by-local">qwen3-coder-next</td><td>model_error</td><td class="num">26</td><td class="num">2.7m</td><td class="review">committed, then 3× fake <code>finish</code> call</td></tr>
+  <tr><td>T7a [qwen3-coder-next]</td><td class="by-local">qwen3-coder-next</td><td>completed</td><td class="num">34</td><td class="num">1.8m</td><td class="review">2 Important — winner, committed as instructed</td></tr>
+  <tr><td>T7a [Qwen3.6-35B-A3B]</td><td class="by-local">Qwen3.6-35B-A3B</td><td>completed</td><td class="num">23</td><td class="num">2.1m</td><td class="review">same 2 defects — did not commit</td></tr>
+  <tr><td>T7b [Qwen3.6-35B-A3B]</td><td class="by-local">Qwen3.6-35B-A3B</td><td>completed*</td><td class="num">16</td><td class="num">3.2m</td><td class="review">empty final message, 2 tests failing, no commit</td></tr>
+  <tr><td>T12 fix1 [escalated]</td><td class="by-frontier">Sonnet</td><td>completed</td><td class="num">n/a</td><td class="num">13.4m</td><td class="review">9/9 addressed, Opus re-review</td></tr>
+  <tr><td>T15 impl</td><td class="by-local">qwen3-coder-next</td><td>max_turns</td><td class="num">80</td><td class="num">5.2m</td><td class="review">suite written; 4/7 live pass — found a real reset race</td></tr>
+  <tr><td>Final fix wave [escalated]</td><td class="by-frontier">Sonnet</td><td>completed</td><td class="num">n/a</td><td class="num">22.9m</td><td class="review">8/8 addressed, Opus re-review; live 10/10</td></tr>
   <tr class="totals"><td colspan="2">50 runs total</td><td>35 / 12 / 3</td><td colspan="3">completed / max_turns / model_error</td></tr>
   </tbody>
   </table>
@@ -378,10 +164,10 @@
     <div class="stat"><span class="stat-num">~44.7M</span><span class="stat-cap">local prompt tokens</span></div>
     <div class="stat"><span class="stat-num">~348k</span><span class="stat-cap">local completion tokens</span></div>
     <div class="stat"><span class="stat-num">~232 min</span><span class="stat-cap">local wall-clock, total</span></div>
-    <div class="stat amber"><span class="stat-num">58 → 12–27</span><span class="stat-cap">turns per task, before/after two harness fixes</span></div>
+    <div class="stat amber"><span class="stat-num">58 → <span class="nb">12–27</span></span><span class="stat-cap">turns per task, before/after two harness fixes</span></div>
   </div>
 
-  <p>Local runs took 1–4 minutes each. Sonnet and Opus reviews took 3–15 minutes each.
+  <p>Local runs took <span class="nb">1–4</span> minutes each. Sonnet and Opus reviews took <span class="nb">3–15</span> minutes each.
   Reviews dominated the wall-clock — not the model. All of this ran on one Apple M5 Max
   with 128&nbsp;GB of RAM. The full ledger — every run, every ruling — lives in the repo at
   <code>docs/superpowers/bench/</code>, if you want to check my arithmetic.</p>
@@ -410,7 +196,7 @@
   a cheaper fix — an end-of-brief checklist baked into every worker prompt: <em>run the
   suite, <code>git add -A</code>, commit, then summarize.</em> The third, the missing
   "done" signal, is still open; it's first on the list for the next harness pass. Turns per
-  task fell from 58 on Task 1 to a 12–27
+  task fell from 58 on Task 1 to a <span class="nb">12–27</span>
   range afterward. Same model. Different harness.</p>
 </section>
 
@@ -422,7 +208,7 @@
   function it had been told, elsewhere in the same brief, to keep verbatim. The fix wasn't
   a smarter model — it was weaving every ruling directly into the body of the instructions
   the worker was already reading closely.</p>
-  <p>A related tax: any brief that said "compare your work with commit X" cost 20–40 turns
+  <p>A related tax: any brief that said "compare your work with commit X" cost <span class="nb">20–40</span> turns
   of the model running <code>git show | grep</code> against itself, hunting for the target
   text. Inlining the exact text it needed to match made that cost disappear.</p>
   <p>And a recurring finding that was really about the plan, not the worker: the reviewer
@@ -546,16 +332,30 @@
   it.</p>
 </section>
 
-<p><strong>Previous:</strong> <a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a> —
-part two, in which the tool executes its own rename.</p>
+<p class="closing"><strong>Previous<span class="sr-only">:</span></strong> <a href="the-tool-renamed-itself.html">The Tool Renamed Itself</a><span class="sr-only"> —
+</span><span class="sum">part two, in which the tool executes its own rename.</span></p>
 
+<p class="all-posts"><a href="/#writing">All posts</a></p>
 <p class="footnote">Claude (Fable 5) planned, reviewed, and ruled on this session, and drafted
 this post from the session record — the same ledger linked above. Jim edited it. Same process
 as the two earlier posts. Source:
-<a href="https://github.com/JimboSchneider/dirtywork">github.com/JimboSchneider/dirtywork</a> ·
+<a href="https://github.com/JimboSchneider/dirtywork">github.com/<wbr>JimboSchneider/<wbr>dirtywork</a> ·
 install: <span class="mono">pipx install dirtywork</span> ·
 <a href="https://dirtywork.run">dirtywork.run</a></p>
-</div>
+</article>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
 
 </body>
 </html>

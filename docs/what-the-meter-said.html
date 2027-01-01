@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>What the Meter Said</title>
 <meta name="description" content="A follow-up to Every Failure Was the Harness: SP3 measured its own run while it ran — per-turn speed, memory pressure, model time versus tool time — and the instrumentation, not judgment, found several of the day's biggest wins.">
 <link rel="canonical" href="https://dirtywork.run/what-the-meter-said.html">
@@ -16,251 +18,30 @@
 <meta name="twitter:title" content="What the Meter Said">
 <meta name="twitter:description" content="A follow-up to Every Failure Was the Harness: SP3 measured its own run while it ran — per-turn speed, memory pressure, model time versus tool time — and the instrumentation, not judgment, found several of the day's biggest wins.">
 <meta name="twitter:image" content="https://dirtywork.run/og-card.png">
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --local-soft: #E2F0E8;
-    --frontier: #A66A1E;
-    --frontier-soft: #F4EBDD;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-accent: #7FC79E;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611;
-      --bg-raise: #171D17;
-      --bg-inset: #1C231C;
-      --ink: #E4EAE4;
-      --ink-soft: #A7B2A8;
-      --ink-faint: #828E84;
-      --line: #2A322A;
-      --local: #4EC58C;
-      --local-soft: #17251D;
-      --frontier: #D9A468;
-      --frontier-soft: #272015;
-      --code-bg: #0B0F0B;
-      --code-ink: #CFDCCF;
-      --code-accent: #7FC79E;
-      --code-dim: #6E7B6F;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #111611;
-    --bg-raise: #171D17;
-    --bg-inset: #1C231C;
-    --ink: #E4EAE4;
-    --ink-soft: #A7B2A8;
-    --ink-faint: #828E84;
-    --line: #2A322A;
-    --local: #4EC58C;
-    --local-soft: #17251D;
-    --frontier: #D9A468;
-    --frontier-soft: #272015;
-    --code-bg: #0B0F0B;
-    --code-ink: #CFDCCF;
-    --code-accent: #7FC79E;
-    --code-dim: #6E7B6F;
-  }
-
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem;
-    line-height: 1.65;
-  }
-  .wrap { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-
-  .display, h1, h2, h3 {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif;
-  }
-  h1, h2, h3 { text-wrap: balance; }
-  .mono, code, pre, .stat-num { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-
-  header { padding: 4.5rem 0 2.5rem; }
-  .eyebrow {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--local);
-    margin: 0 0 1.1rem;
-  }
-  h1 {
-    font-size: clamp(2.2rem, 6vw, 3.1rem);
-    font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.015em;
-    margin: 0 0 1.2rem;
-  }
-  .standfirst {
-    font-size: 1.2rem;
-    line-height: 1.55;
-    color: var(--ink-soft);
-    margin: 0 0 2.2rem;
-    max-width: 38rem;
-  }
-  .standfirst strong { color: var(--ink); font-weight: 600; }
-
-  .terminal {
-    background: var(--code-bg);
-    border-radius: 8px;
-    padding: 1.1rem 1.25rem 1.2rem;
-    overflow-x: auto;
-    box-shadow: 0 1px 0 var(--line);
-  }
-  .terminal pre {
-    margin: 0;
-    color: var(--code-ink);
-    font-size: 0.82rem;
-    line-height: 1.6;
-  }
-  .terminal .c { color: var(--code-dim); }
-  .terminal .k { color: var(--code-accent); }
-  .terminal .err { color: #E08A8A; }
-  .term-cap {
-    font-size: 0.8rem;
-    color: var(--ink-faint);
-    margin: 0.6rem 0 0;
-    font-style: italic;
-  }
-
-  section { margin-top: 3.6rem; }
-  .sec-mark {
-    display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.6rem;
-  }
-  .sec-mark .n {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.78rem;
-    color: var(--local);
-    letter-spacing: 0.08em;
-  }
-  h2 { font-size: 1.5rem; font-weight: 600; margin: 0; }
-  h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 44rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul, ol { padding-left: 1.4rem; margin: 1rem 0; }
-  li { margin: 0.45rem 0; }
-  li::marker { color: var(--ink-faint); }
-  strong { font-weight: 600; }
-  em { font-style: italic; }
-
-  code {
-    background: var(--bg-inset);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-    font-size: 0.86em;
-  }
-
-  blockquote {
-    margin: 1.4rem 0;
-    padding: 0.1rem 0 0.1rem 1.1rem;
-    border-left: 3px solid var(--local);
-    color: var(--ink-soft);
-    font-style: italic;
-  }
-
-  .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
-  @media (max-width: 560px) { .tiers { grid-template-columns: 1fr; } }
-  .tier {
-    border-radius: 8px;
-    padding: 1.1rem 1.2rem 1.2rem;
-    border: 1px solid var(--line);
-    background: var(--bg-raise);
-  }
-  .tier .who {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    margin: 0 0 0.5rem;
-  }
-  .tier.frontier .who { color: var(--frontier); }
-  .tier.local .who { color: var(--local); }
-  .tier.human .who { color: var(--ink-faint); }
-  .tier .role { font-size: 0.9rem; color: var(--ink-soft); margin: 0; }
-  .tier .cost {
-    font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-    font-size: 0.76rem;
-    margin: 0.8rem 0 0;
-  }
-  .tier.frontier .cost { color: var(--frontier); }
-  .tier.local .cost { color: var(--local); }
-  .tier.human .cost { color: var(--ink-faint); }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    gap: 1px;
-    background: var(--line);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    margin: 1.6rem 0;
-  }
-  .stat { background: var(--bg-raise); padding: 0.95rem 1rem 1rem; }
-  .stat-num {
-    font-size: 1.35rem;
-    font-weight: 600;
-    color: var(--local);
-    font-variant-numeric: tabular-nums;
-    display: block;
-  }
-  .stat.amber .stat-num { color: var(--frontier); }
-  .stat-cap { font-size: 0.78rem; color: var(--ink-faint); line-height: 1.35; display: block; margin-top: 0.15rem;
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif; }
-
-  .tblwrap { overflow-x: auto; margin: 1.5rem 0; border: 1px solid var(--line); border-radius: 8px; }
-  table.runs { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: var(--bg-raise); }
-  table.runs caption { display: none; }
-  table.runs th, table.runs td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  table.runs th {
-    font-family: "Avenir Next", "Avenir", "Segoe UI", sans-serif;
-    font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase;
-    color: var(--ink-faint); background: var(--bg-inset);
-  }
-  table.runs td.review { white-space: normal; color: var(--ink-soft); min-width: 16rem; }
-  table.runs td.num { font-family: ui-monospace, "SF Mono", "Menlo", monospace; font-variant-numeric: tabular-nums; }
-  table.runs tr.totals td { font-weight: 600; border-top: 2px solid var(--line); background: var(--bg-inset); }
-  table.runs tr:last-child td { border-bottom: none; }
-
-  .footnote {
-    margin-top: 4rem;
-    border-top: 1px solid var(--line);
-    padding-top: 1.3rem;
-    font-size: 0.88rem;
-    color: var(--ink-faint);
-  }
-</style>
 </head>
 <body>
 
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<div class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
 <header>
-  <p class="eyebrow">Session postmortem · 2026-08-17 → 08-18 · part four</p>
+  <p class="eyebrow">Session postmortem · <span class="nb">2026-08-17 → 08-18 · part four</span></p>
   <h1>What the Meter Said</h1>
   <p class="standfirst">A follow-up to <a href="every-failure-was-the-harness.html">Every Failure Was the Harness</a>. Same bet, one sub-project later: a frontier model planned, reviewed, and ruled; a free local model did the typing; I decided what merges. The difference this time is that we measured the run <em>while it was running</em> — per-turn speed, memory pressure, model time versus tool time — and several of the day's biggest wins came out of the instrumentation rather than out of anybody's judgment.</p>
 </header>
@@ -269,7 +50,7 @@
   <div class="sec-mark"><span class="n">01</span><h2>First: the plan was stale</h2></div>
   <p>SP3 is the extensibility pass: a tool registry, provider adapters (including the Anthropic API), the <code>runs</code> command family, <code>dirtywork bench</code>, and <code>--allow-commit</code>. Sixteen tasks, 39 commits, built with dirtywork itself. Everything below comes from the run's own record, linked at the bottom.</p>
   <p>The SP3 plan was written on the 16th, against pre-SP2.5 code. Then SP2.5 shipped as 0.5.0/0.5.1 and rewrote <code>runner.py</code> and <code>__main__.py</code> underneath it. Two tasks in the plan mandated "full rewrites" of exactly those files. Executing the plan as written would have deleted shipped behaviour.</p>
-  <p>So the plan got re-baselined before Task 1: two Opus revision agents (one on the header and Tasks 1–8, one on Tasks 9–15 plus a new Task 16 for <code>--allow-commit</code>), spliced and committed as docs. Then a pre-flight scan over the revised plan: 53 plan-vs-code pairs across 16 tasks, <strong>0 shipped-code drift misses, 3 blockers, 10 defects, 9 notes</strong>. The blockers were small — an empty <code>base_url</code> handled as falsy instead of <code>None</code>, two shipped tests the rewrite block didn't know existed. Cheap to fix in a document. Not cheap to fix after a local model has faithfully typed the wrong thing.</p>
+  <p>So the plan got re-baselined before Task 1: two Opus revision agents (one on the header and Tasks <span class="nb">1–8</span>, one on Tasks <span class="nb">9–15</span> plus a new Task 16 for <code>--allow-commit</code>), spliced and committed as docs. Then a pre-flight scan over the revised plan: 53 plan-vs-code pairs across 16 tasks, <strong>0 shipped-code drift misses, 3 blockers, 10 defects, 9 notes</strong>. The blockers were small — an empty <code>base_url</code> handled as falsy instead of <code>None</code>, two shipped tests the rewrite block didn't know existed. Cheap to fix in a document. Not cheap to fix after a local model has faithfully typed the wrong thing.</p>
 </section>
 
 <section>
@@ -277,9 +58,9 @@
   <p>Twenty qwen runs with a surviving <code>run.json</code> — 13 completed, 5 max_turns, 1 context_exhausted, 1 model_error — plus the crashed first attempt at task-6c, whose record its own retry overwrote. It's in the table below anyway. 981 turns, 167.3 minutes of wall clock, 33.7M prompt tokens, 233,795 completion tokens, all local, all free.</p>
 
   <div class="tblwrap">
-  <table class="runs">
+  <table class="runs" style="--u3: ' turns'; --u4: ' wall'">
   <caption>SP3 worker scoreboard, all recorded runs</caption>
-  <thead><tr><th>Run</th><th>Status</th><th>Turns</th><th>Wall</th></tr></thead>
+  <thead><tr><th>Run</th><th>Status</th><th class="num">Turns</th><th class="num">Wall</th></tr></thead>
   <tbody>
   <tr><td>smoke</td><td>completed</td><td class="num">2</td><td class="num">0.1m</td></tr>
   <tr><td>task-1</td><td>completed</td><td class="num">6</td><td class="num">0.9m</td></tr>
@@ -317,9 +98,9 @@
   <p>Then we reloaded qwen at 131,072 context instead of 65,536, and the shape of the whole day changed:</p>
 
   <div class="tblwrap">
-  <table class="runs">
+  <table class="runs lines" style="--u1: ' context'; --l2: 'Model time per turn'; --l3: 'Prompt tok/s (model time)'; --l4: 'The runs'">
   <caption>Local model throughput at 65k vs 131k context</caption>
-  <thead><tr><th>Context</th><th>Model time per turn</th><th>Prompt tok/s (model time)</th><th>The runs</th></tr></thead>
+  <thead><tr><th>Context</th><th class="num">Model time per turn</th><th class="num">Prompt tok/s (model time)</th><th>The runs</th></tr></thead>
   <tbody>
   <tr><td class="num">65k</td><td class="num">14.4–16.5 s</td><td class="num">~2,700–3,300</td><td class="review">task-6 (120 turns, 29.4m), task-6a (119, 32.9m)</td></tr>
   <tr><td class="num">131k</td><td class="num">2.6–3.8 s</td><td class="num">~13,300–13,900</td><td class="review">task-6b (120, 5.3m), task-6c run 2 (100, 6.8m)</td></tr>
@@ -327,14 +108,14 @@
   </table>
   </div>
 
-  <p>Same model, same machine, same tasks — roughly 3–5× the per-turn speed. The cause is prompt-cache thrash: at 65k the context trimmer was evicting history nearly every turn, which invalidates the cache, which means re-processing the prompt from scratch. Task 6b did 120 turns in 5.3 minutes. Task 6 run 1 did 120 turns in 29.4.</p>
-  <p>The greed had a limit. Two 131k slots running concurrently (Task 7 alongside Task 13) worked at first — about 10% per-worker slowdown for ~1.9× aggregate throughput. Then the sampler caught the memory walking up: 51.9 GB wired and 13.8 GB free a minute in; 55.9 GB wired and 1.2 GB free fifteen seconds before LM Studio crashed and took both in-flight runs down with it. Those are the two <code>model_error</code> rows. One slot at 131k peaks around 66 GB wired on this box, which is the configuration that survives.</p>
+  <p>Same model, same machine, same tasks — roughly <span class="nb">3–5</span>× the per-turn speed. The cause is prompt-cache thrash: at 65k the context trimmer was evicting history nearly every turn, which invalidates the cache, which means re-processing the prompt from scratch. Task 6b did 120 turns in 5.3 minutes. Task 6 run 1 did 120 turns in 29.4.</p>
+  <p>The greed had a limit. Two 131k slots running concurrently (Task 7 alongside Task 13) worked at first — about 10% per-worker slowdown for ~1.9× aggregate throughput. Then the sampler caught the memory walking up: <span class="nb">51.9 GB</span> wired and <span class="nb">13.8 GB</span> free a minute in; <span class="nb">55.9 GB</span> wired and <span class="nb">1.2 GB</span> free fifteen seconds before LM Studio crashed and took both in-flight runs down with it. Those are the two <code>model_error</code> rows. One slot at 131k peaks around <span class="nb">66 GB</span> wired on this box, which is the configuration that survives.</p>
   <p>Two pieces of Task 6 still needed Sonnet to finish the last mile: 6b (qwen switched the runner and got 65 of 71 tests green; the remaining six were SP2.5 reply-classification semantics) and 6c (36 of 40 <code>test_main</code> green). Sonnet closed both, 6.1 and 11.7 minutes. Two of sixteen tasks needed an escalation. I'd rather write that down than round it off.</p>
 </section>
 
 <section>
   <div class="sec-mark"><span class="n">04</span><h2>Tool time, not model time</h2></div>
-  <p>Halfway through the back half, the model-versus-tool split said something I didn't expect: for tasks 8 through 14, <strong>57–81% of wall-clock was tool time, not model time.</strong> The slowest individual calls were pytest runs at 121, 183, 276, 277 seconds. The same suite took about 30 seconds on the host.</p>
+  <p>Halfway through the back half, the model-versus-tool split said something I didn't expect: for tasks 8 through 14, <strong><span class="nb">57–81</span>% of wall-clock was tool time, not model time.</strong> The slowest individual calls were pytest runs at 121, 183, 276, 277 seconds. The same suite took about 30 seconds on the host.</p>
   <p>Reproducing it took one command. Host mode sets <code>HOME</code> to the worktree by design, and that dropped <code>VOLTA_HOME</code> — so the <code>node</code> shim on <code>PATH</code> resolved to volta, volta found no toolchain under the new <code>HOME</code>, and re-downloaded Node into the worktree. Every single run. (That also explained the <code>.volta/</code> junk that had been appearing in worker trees since Task 13, which I'd noticed and not chased.)</p>
   <p>The fix is on this branch: <code>VOLTA_HOME</code>, <code>RUSTUP_HOME</code>, <code>CARGO_HOME</code>, <code>NVM_DIR</code> and <code>PYENV_ROOT</code> are carried into the worker environment when set. The worker-env full suite went from 276 seconds to 36. It's the same lesson as SP2.5's <code>PYTHONPATH</code> fix, one category up: HOME-keyed toolchain managers have to be pointed home. Workers still launched from the released 0.5.1 for the rest of the run, so Tasks 15 and 16 paid the tax anyway — that's why their walls look the way they do in the table.</p>
   <p>A new macOS update was also lurking in the shadows, mocking us. I'll let that one stand without further investigation.</p>
@@ -362,7 +143,7 @@
 <section>
   <div class="sec-mark"><span class="n">06</span><h2>The meter</h2></div>
   <p>Here's the part I keep having to explain: <strong>the frontier tokens did not go down.</strong></p>
-  <p>The SP3 day was the largest frontier day in these logs — about 3.4M output tokens, 23.3M cache writes, 909M cache reads on 08-17. The Opus plan re-baseline plus the pre-flight scan was roughly 27% of it by API-list-equivalent weighting. Against that, about 47M prompt tokens went to the local model on the same day — that figure covers the tail of SP2.5 as well as SP3, which between them account for 44 local runs on the 17th.</p>
+  <p>The SP3 day was the largest frontier day in these logs — about 3.4M output tokens, 23.3M cache writes, 909M cache reads on <span class="nb">08-17</span>. The Opus plan re-baseline plus the pre-flight scan was roughly 27% of it by API-list-equivalent weighting. Against that, about 47M prompt tokens went to the local model on the same day — that figure covers the tail of SP2.5 as well as SP3, which between them account for 44 local runs on the 17th.</p>
   <p>What changed isn't the volume. It's what the volume buys. Frontier tokens moved out of implementation and into planning, orchestration and review — six-lens reviews and skeptic verification are not cheap, and they're where the 21 confirmed findings came from. The local model absorbed the typing.</p>
   <p>On the subscription side: the meter at 19:41 CDT read 27% of the 5-hour session window, 10% weekly across all models, 11% weekly on Fable — after about 27 hours covering SP2.5 and most of SP3. I'm not going to convert that into a dollar saving, because I don't pay per token and I'd be making the number up. The honest framing is the same one as last time: what gets rationed is frontier attention, and this is a tool for spending it carefully.</p>
 </section>
@@ -374,26 +155,40 @@
     <li>Toolchain roots carried into the worker environment (and then guarded, after the final review noticed what that opened).</li>
     <li><code>--allow-commit</code>, host mode only, so a run's branch comes back as real history instead of a dirty worktree — plus the <code>runs clean</code> refusals that make it safe to clean up.</li>
     <li>Provider adapters and <code>--provider</code>, with the Anthropic API as the second implementation that proved the seam was real.</li>
-    <li><code>dirtywork runs list/show/export/clean/verdict</code>, and <code>dirtywork bench</code> — which means the next version of the table above can build itself.</li>
+    <li><code class="long">dirtywork runs list/<wbr>show/<wbr>export/<wbr>clean/<wbr>verdict</code>, and <code>dirtywork bench</code> — which means the next version of the table above can build itself.</li>
   </ul>
   <p>The branch is complete: 39 commits, gates green, 0.6.0 proposed and not yet applied. The PR and the release are mine to call, and I haven't called them yet.</p>
-  <p>If you want to check the arithmetic, it's all in the repo. The per-run scoreboard and metrics are in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-worker-scoreboard.md">superpowers/bench/2026-08-17-sp3-worker-scoreboard.md</a>, the decision-by-decision ledger in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-sdd-ledger.md">superpowers/bench/2026-08-17-sp3-sdd-ledger.md</a>, the model-versus-tool split in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-run-split.md">superpowers/bench/2026-08-17-sp3-run-split.md</a>, and the previous sub-project's numbers — same model, same box, at 65k — in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp2.5-worker-scoreboard.md">superpowers/bench/2026-08-17-sp2.5-worker-scoreboard.md</a>. Or skip the reading and run <code>dirtywork bench</code> against your own models on your own box. That's what it's for.</p>
+  <p>If you want to check the arithmetic, it's all in the repo. The per-run scoreboard and metrics are in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-worker-scoreboard.md">superpowers/<wbr>bench/<wbr>2026-08-17-sp3-worker-scoreboard.md</a>, the decision-by-decision ledger in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-sdd-ledger.md">superpowers/<wbr>bench/<wbr>2026-08-17-sp3-sdd-ledger.md</a>, the model-versus-tool split in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp3-run-split.md">superpowers/<wbr>bench/<wbr>2026-08-17-sp3-run-split.md</a>, and the previous sub-project's numbers — same model, same box, at 65k — in <a href="https://github.com/JimboSchneider/dirtywork/blob/main/docs/superpowers/bench/2026-08-17-sp2.5-worker-scoreboard.md">superpowers/<wbr>bench/<wbr>2026-08-17-sp2.5-worker-scoreboard.md</a>. Or skip the reading and run <code>dirtywork bench</code> against your own models on your own box. That's what it's for.</p>
 </section>
 
 <p>One caveat, same as always: this is one machine — an Apple M5 Max with 128&nbsp;GB of unified memory — running one plan with one local model family. It is a record, not a benchmark. The 65k-versus-131k numbers in particular are a property of this box's memory, and yours will differ.</p>
 
 <p>A frontier model planned, reviewed, and ruled. A free local model did 981 turns of typing. I decided what merges. Every number here came from that run's own record, which is still the only way I know to ask you to believe it.</p>
 
-<p><strong>Previous:</strong> <a href="every-failure-was-the-harness.html">Every Failure Was the Harness</a> —
-part three, the Docker sandbox build.</p>
+<p class="closing"><strong>Previous<span class="sr-only">:</span></strong> <a href="every-failure-was-the-harness.html">Every Failure Was the Harness</a><span class="sr-only"> —
+</span><span class="sum">part three, the Docker sandbox build.</span></p>
 
+<p class="all-posts"><a href="/#writing">All posts</a></p>
 <p class="footnote">Claude (Fable 5) planned, reviewed, and ruled on this session, and drafted
 this post from the session record linked above. Jim edited it. Same process as the three
 earlier posts. Source:
-<a href="https://github.com/JimboSchneider/dirtywork">github.com/JimboSchneider/dirtywork</a> ·
+<a href="https://github.com/JimboSchneider/dirtywork">github.com/<wbr>JimboSchneider/<wbr>dirtywork</a> ·
 install: <span class="mono">pipx install dirtywork</span> ·
 <a href="https://dirtywork.run">dirtywork.run</a></p>
-</div>
+</article>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
 
 </body>
 </html>

@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <title>One Line, One Report · dirtywork</title>
 <meta name="description" content="dirtywork 0.16.0: the dashboard opens on one line that says what needs you, the review keeps up with you, and dirtywork batch runs several briefs at once with one report.">
 <link rel="canonical" href="https://dirtywork.run/one-line-one-report.html">
@@ -31,77 +33,29 @@
   "publisher": { "@type": "Organization", "name": "Dirt Simple Solutions" }
 }
 </script>
-<style>
-  :root {
-    --bg: #F7F8F6;
-    --bg-raise: #FFFFFF;
-    --bg-inset: #EEF1ED;
-    --ink: #1B221D;
-    --ink-soft: #4A544D;
-    --ink-faint: #657069;
-    --line: #D9DFDA;
-    --local: #0E7A4E;
-    --frontier: #A66A1E;
-    --code-bg: #10150F;
-    --code-ink: #D6E2D6;
-    --code-dim: #7C8A7D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #111611; --bg-raise: #171D17; --bg-inset: #1C231C;
-      --ink: #E4EAE4; --ink-soft: #A7B2A8; --ink-faint: #828E84;
-      --line: #2A322A; --local: #4EC58C; --frontier: #D9A468;
-      --code-bg: #0B0F0B; --code-ink: #CFDCCF; --code-dim: #6E7B6F;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
-    font-size: 1.0625rem; line-height: 1.65;
-  }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 6rem; }
-  .display, h1, h2, h3 { font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; }
-  .mono, code, pre { font-family: ui-monospace, "SF Mono", "Menlo", "Cascadia Mono", monospace; }
-  header { padding: 4.5rem 0 2.4rem; }
-  .eyebrow { color: var(--local); font-family: ui-monospace, "SF Mono", monospace; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 1.1rem; }
-  h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-weight: 700; line-height: 1.06; letter-spacing: -.02em; margin: 0 0 1.25rem; text-wrap: balance; }
-  .standfirst { color: var(--ink-soft); font-size: 1.2rem; line-height: 1.55; max-width: 40rem; margin: 0; }
-  .standfirst strong { color: var(--ink); }
-  section { margin-top: 3.5rem; }
-  h2 { border-top: 1px solid var(--line); font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin: 0 0 1.2rem; padding-top: 1.5rem; text-wrap: balance; }
-  h3 { font-size: 1.08rem; margin: 2rem 0 .6rem; }
-  p { margin: 1rem 0; }
-  a { color: var(--local); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  a:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; border-radius: 2px; }
-  .site { align-items: center; display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; margin: 0 auto; max-width: 46rem; padding: .5rem 1.25rem 0; }
-  .site a { color: var(--ink-faint); display: inline-block; font-family: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", sans-serif; font-size: .9rem; line-height: 44px; text-decoration: none; }
-  .site a:hover { color: var(--ink); text-decoration: underline; }
-  .site .home { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
-  .site .home span { color: var(--local); }
-  .site + .wrap > header { padding-top: 2.75rem; }
-  ul { margin: 1rem 0; padding-left: 1.4rem; }
-  li { margin: .45rem 0; }
-  blockquote { border-left: 3px solid var(--frontier); color: var(--ink); font-size: 1.22rem; margin: 1.8rem 0; padding: .1rem 0 .1rem 1.2rem; }
-  blockquote p { margin: .45rem 0; }
-  pre { background: var(--code-bg); border-radius: 9px; color: var(--code-ink); font-size: .86rem; line-height: 1.65; overflow-x: auto; padding: 1.15rem 1.25rem; }
-  code { font-size: .88em; }
-  table { border-collapse: collapse; display: block; margin: 1.4rem 0; overflow-x: auto; width: 100%; }
-  th, td { border-bottom: 1px solid var(--line); padding: .7rem .85rem; text-align: left; vertical-align: top; }
-  th { color: var(--ink-faint); font-family: ui-monospace, "SF Mono", monospace; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-  figure { margin: 2.4rem -3.5rem 2.8rem; }
-  figure img { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 12px; display: block; height: auto; width: 100%; }
-  figcaption { color: var(--ink-faint); font-size: .82rem; margin: .7rem .2rem 0; text-align: center; }
-  .closing { border-top: 1px solid var(--line); color: var(--ink-soft); margin-top: 3.5rem; padding-top: 1.3rem; }
-  .footnote { color: var(--ink-faint); font-size: .9rem; margin-top: 2.5rem; }
-  @media (max-width: 760px) { figure { margin-left: 0; margin-right: 0; } }
-</style>
 </head>
 <body>
-<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a><a href="/#writing">All posts</a></nav>
-<main class="wrap">
+<a class="skip" href="#main">Skip to the content</a>
+
+<nav class="nav" aria-label="Site">
+  <div class="wrap">
+    <a class="brand" href="/"><svg class="brand-mark" viewBox="55 106 700 589" aria-hidden="true"><use href="/favicon.svg#mark"/></svg><span>dirtywork<span class="dot">.</span></span></a>
+    <div class="nav-links">
+      <a href="/#how">How it works</a>
+      <a href="/#observatory">Observatory</a>
+      <a href="/#safety">Safety</a>
+      <a href="/#receipts">Receipts</a>
+      <a href="/#writing" aria-current="true">Writing</a>
+      <a href="orchestrator-setup.html">Setup guide</a>
+    </div>
+    <a class="gh" href="https://github.com/JimboSchneider/dirtywork/releases/latest"><span class="gh-label">GitHub</span><span class="sep"></span><span class="ver mono">v0.16.1 beta</span></a>
+  </div>
+</nav>
+
+<main id="main">
+<article class="wrap">
   <header>
-    <p class="eyebrow">Release · 2026-12-31</p>
+    <p class="eyebrow">Release · <span class="nb">2026-12-31</span></p>
     <h1>One Line, One Report</h1>
     <p class="standfirst">dirtywork 0.16.0 is on PyPI. <strong>The dashboard says what needs you in one line, and dirtywork batch runs several briefs at once with one report.</strong></p>
   </header>
@@ -128,23 +82,23 @@
   <section>
     <h2>One report</h2>
     <p><code>dirtywork batch</code> takes a list of small, independent briefs for one repository, keeps four of them working at a time, and ends with one report:</p>
-<pre><code>dirtywork batch briefs.json --repo ~/repos/site --name footer-links --verify "node --test"</code></pre>
+<pre class="block"><code>dirtywork batch briefs.json <span class="nb">--repo</span> ~/repos/site <span class="nb">--name</span> <span class="nb">footer-links</span> <span class="nb">--verify</span> "node <span class="nb">--test"</span></code></pre>
     <p>A brief can bring its own check, model or limits. If any brief is wrong, nothing starts, and each wrong one is listed by its number with its first problem. Ctrl-C stops the whole batch and still gives you the report.</p>
-    <p>Each brief is an ordinary run in its own worktree, so you review, resume and judge it like any other. <code>dirtywork runs list --batch footer-links</code> shows them together, and so does the new <strong>Batch</strong> choice in the dashboard, which keeps Next run to review inside the batch.</p>
+    <p>Each brief is an ordinary run in its own worktree, so you review, resume and judge it like any other. <code class="long">dirtywork runs list <span class="nb">--batch</span> <span class="nb">footer-links</span></code> shows them together, and so does the new <strong>Batch</strong> choice in the dashboard, which keeps Next run to review inside the batch.</p>
     <p>It doesn't order the briefs or merge their results. A brief that needs another's work belongs in a later batch.</p>
   </section>
 
   <section>
     <h2>Faster</h2>
-    <p>Running briefs side by side is the point of <code>batch</code>. In a trial with four briefs, each checked by dirtywork's full test suite, the four took 68 seconds side by side and 238 seconds one after another, all of them correct. That was on a Mac with 12 cores for Docker and 3 CPUs and 6 GB for each run.</p>
-    <p>The dashboard got faster too. With 780 made-up runs, each refresh of the page went from 43.7 ms of browser work to 6.6 ms, and a key press in the search field from 33 ms to between 2.7 and 5.4 ms. A long run list no longer makes the page feel slow.</p>
+    <p>Running briefs side by side is the point of <code>batch</code>. In a trial with four briefs, each checked by dirtywork's full test suite, the four took 68 seconds side by side and 238 seconds one after another, all of them correct. That was on a Mac with 12 cores for Docker and 3 CPUs and <span class="nb">6 GB</span> for each run.</p>
+    <p>The dashboard got faster too. With 780 made-up runs, each refresh of the page went from <span class="nb">43.7 ms</span> of browser work to <span class="nb">6.6 ms</span>, and a key press in the search field from <span class="nb">33 ms</span> to between 2.7 and <span class="nb">5.4 ms</span>. A long run list no longer makes the page feel slow.</p>
   </section>
 
   <section>
     <h2>Also in 0.16.0</h2>
     <ul>
-      <li><code>dirtywork init --agent grok</code> sets up Grok Build as the orchestrator.</li>
-      <li><code>dirtywork runs list --repo PATH</code> lists one repository's runs, and each run records its reasoning effort.</li>
+      <li><code class="long">dirtywork init <span class="nb">--agent</span> grok</code> sets up Grok Build as the orchestrator.</li>
+      <li><code class="long">dirtywork runs list <span class="nb">--repo</span> PATH</code> lists one repository's runs, and each run records its reasoning effort.</li>
       <li>The README says what to do when a run is stopped partway. Unfinished work never counts as accepted.</li>
       <li>The dashboard and the website have a tab icon.</li>
     </ul>
@@ -152,13 +106,28 @@
 
   <section>
     <h2>Try it</h2>
-<pre><code>pipx upgrade dirtywork        # or: pipx install dirtywork
-dirtywork dashboard --open</code></pre>
+<pre><code>pipx upgrade dirtywork        <span class="comment"># or: pipx install dirtywork</span>
+dirtywork dashboard <span class="nb">--open</span></code></pre>
     <p>It's still a beta. It works on my setup, Bionic serving Qwen3.6 with Claude Code as the orchestrator. Codex CLI and Grok Build have driven it in smaller tests, and it's young everywhere else. If it breaks on yours, tell me what happened.</p>
     <p>Claude wrote and tested the dashboard change first, and then dirtywork 0.15.0 had a local model rebuild it from fourteen briefs, byte for byte, in 16 runs. How that went is the next post.</p>
   </section>
 
+  <p class="all-posts"><a href="/#writing">All posts</a></p>
   <p class="footnote">Claude drafted this post from the 0.15.1 and 0.16.0 designs, the run ledgers and the dashboard itself. Jim tried the dashboard mockup and approved both designs.</p>
+</article>
 </main>
+
+<footer class="wrap">
+  <div class="foot">
+    <a class="wordmark" href="/">dirtywork<span class="dot">.</span></a>
+    <a href="https://github.com/JimboSchneider/dirtywork">GitHub</a>
+    <a href="https://pypi.org/project/dirtywork/">PyPI</a>
+    <a href="https://github.com/JimboSchneider/dirtywork#readme">Docs / README</a>
+    <a href="https://www.youtube.com/@dirtyworkrun">YouTube</a>
+    <a href="https://claude.ai/u/jimboschneider">Claude profile</a>
+    <span class="credit">A <a href="https://dirtsimplesolutions.com">Dirt Simple Solutions</a> project&nbsp;&middot; MIT licensed</span>
+  </div>
+</footer>
+
 </body>
 </html>

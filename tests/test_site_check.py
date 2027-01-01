@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import threading
+from html import unescape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,10 +33,20 @@ def site(tmp_path, monkeypatch):
 # --- the real docs/ ---
 
 SHEET = "assets/site.css"
+OWN_LABEL = re.compile(r"--[lu](\d): '((?:\\'|[^'])*)'")
 
 
 def read(name: str) -> str:
     return (DOCS / name).read_text(encoding="utf-8")
+
+
+def articles() -> list[str]:
+    return sorted(page.name for page in DOCS.glob("*.html") if page.name != "index.html")
+
+
+def plain(markup: str) -> str:
+    """What a reader sees of a piece of markup: its text, without the tags."""
+    return unescape(re.sub(r"<[^>]+>", "", markup))
 
 
 def part(page: str, start: str, end: str) -> str:
@@ -76,12 +87,82 @@ def test_every_page_of_the_sitemap_has_a_file():
     assert [url for url in urls if not (DOCS / (url[len(SITE):] or "index.html")).is_file()] == []
 
 
-def test_every_article_leads_home():
-    line = ('<nav class="site" aria-label="Site"><a class="home" href="/">dirtywork<span>.</span></a>'
-            '<a href="/#writing">All posts</a></nav>')
-    pages = sorted(page for page in DOCS.glob("*.html") if page.name != "index.html")
-    assert pages
-    assert [page.name for page in pages if line not in page.read_text(encoding="utf-8")] == []
+def test_every_article_has_the_home_pages_header_and_footer():
+    home = read("index.html")
+    header = part(home, '<nav class="nav"', "</nav>").replace('href="#', 'href="/#')
+    footer = part(home, "<footer", "</footer>")
+    assert articles()
+    for place in re.findall(r'href="/#(\w+)"', header):
+        assert home.count(f' id="{place}"') == 1, place
+    for name in articles():
+        page = read(name)
+        own = part(page, '<nav class="nav"', "</nav>")
+        assert re.sub(r' aria-current="\w+"', "", own) == header, name
+        guide = name == "orchestrator-setup.html"
+        here = 'orchestrator-setup.html" aria-current="page"' if guide else '/#writing" aria-current="true"'
+        assert own.count("aria-current") == own.count(here) == 1, name
+        assert part(page, "<footer", "</footer>") == footer, name
+        assert page.count('<p class="all-posts"><a href="/#writing">All posts</a></p>') == 1, name
+        assert page.count('<main id="main">') == page.count('href="#main"') == 1, name
+        assert page.count('</article>\n</main>\n') == 1, name
+
+
+def test_every_page_gets_its_look_from_one_file():
+    link = f'<link rel="stylesheet" href="{SHEET}">'
+    for name in ["index.html", *articles()]:
+        assert read(name).count(link) == read(name).count('rel="stylesheet"') == 1, name
+    assert [name for name in articles() if "<style" in read(name)] == []
+    assert load_tool("site_check").STYLESHEET == SITE + SHEET
+
+
+def test_the_house_style_knows_every_class_of_an_article():
+    known = {one for _, rule, _ in declarations(read(SHEET)) for one in re.findall(r"\.([a-z][\w-]*)", rule)}
+    used = {one for name in articles() for many in re.findall(r' class="([^"]*)"', read(name)) for one in many.split()}
+    # These three need no rule: the design gives them the plain form.
+    assert used - known <= {"amber", "human", "k"}
+
+
+def test_a_long_command_can_wrap_on_a_phone():
+    for name in articles():
+        text = re.sub(r"<pre.*?</pre>", "", read(name), flags=re.S)
+        commands = [plain(code) for code in re.findall(r"<code>(.*?)</code>", text, re.S)]
+        # A command without a class never breaks. A longer one would push a phone sideways: it needs class="long".
+        assert [command for command in commands if len(command) > 25] == [], name
+
+
+def test_a_page_loads_nothing_from_another_site():
+    for name in ["index.html", *articles()]:
+        assert re.findall(r'\bsrc(?:set)?="(?:[^"]*[\s,])?(?:\w+:)?//[^"]*"', read(name)) == [], name
+
+
+def test_an_article_runs_no_script():
+    for name in articles():
+        assert re.findall(r'<script(?! type="application/ld\+json">)', read(name)) == [], name
+
+
+def test_a_table_carries_its_headings_for_phones():
+    sheet = read(SHEET)
+    for name in articles():
+        for table in re.findall(r"<table.*?</table>", read(name), re.S):
+            tag = table.split(">")[0]
+            heads = [plain(head) for head in re.findall(r"<th[ >].*?</th>", table)]
+            labels = OWN_LABEL.findall(tag)
+            assert labels or len(heads) < 3, name
+            for number, label in labels:
+                said = label.replace("\\'", "'").strip()
+                assert said.casefold() == heads[int(number) - 1].casefold(), name
+            # The stylesheet prints every label that a table names. A table of lines names one for each column but the first.
+            assert [one for one in re.findall(r"--[lu]\d", tag) if f"var({one})" not in sheet] == [], name
+            in_front = range(2, len(heads) + 1) if re.search(r'class="[^"]*\blines\b', tag) else []
+            assert re.findall(r"--l(\d)", tag) == [str(number) for number in in_front], name
+
+
+def test_the_link_to_another_post_is_a_card_with_one_link():
+    for name in articles():
+        page = read(name)
+        assert re.findall(r"<p><strong>(?:Next|Previous)\b", page) == [], name
+        for card in re.findall(r'<p class="closing">.*?</p>', page, re.S):
+            assert card.count("<a ") == 1, name
 
 
 def test_all_posts_has_a_place_to_land():
