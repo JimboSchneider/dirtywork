@@ -25,13 +25,13 @@
 
 **Checks before the pull request**
 
-- `tests/test_site_check.py` passes with 33 tests after brief 1, 36 after brief 2 and 43 after brief 3. On `main` it has 32. Brief 4 adds no test.
+- `tests/test_site_check.py` passes with 33 tests after brief 1, 36 after brief 2 and 43 after brief 3. Before this change it had 32. Brief 4 adds no test.
 - On the built branch, after brief 4, the Python suite passes on the host with Docker blocked (5,577 passed, 1 skipped), and so do the 219 dashboard tests. `tools/site_check.py version` says ok.
 - The conversion command of brief 3 was run inside the worker's image before the runs, without a network. Its 13 pages are the same bytes as from a run on a Mac.
 - In Chrome, with the site served from the built branch: the two tables under "Checked in a browser" in the spec.
 - After each run the worker's files have the sums its brief names. The gate checks them too, and after brief 3 also that the helper script is gone. The sums above are those after brief 4.
 
-**The critique loop** of `design/DESIGN.md` section 10 (that file comes with its own pull request) was run on the reference before the build and on the built branch after it, at 1440 by 900 and at 390 by 844, in dark and in light. The critics looked at their own pictures in each round. These are the pictures that Claude looked at:
+**The critique loop** of `design/DESIGN.md` section 10 (on `main` since PR #296) was run on the reference before the build and on the built branch after it, at 1440 by 900 and at 390 by 844, in dark and in light. The critics looked at their own pictures in each round. These are the pictures that Claude looked at:
 
 - Before the build, on the reference: the top of "Every Failure Was the Harness" (1440 dark, 390 light), its scoreboard (390 dark) and the card at its end (390 light); the receipts of the home page (1440 dark); the command boxes of the setup guide (390 dark); a quote of "You Don't Need a Chainsaw for Every Cut" (1440 dark); the chart of "Building localagent" (1440 light); the table of "How Do I Get Your Setup?" (390 light); and "Every Failure Was the Harness" with forced colours (1440).
 - After the build, on the built branch: the top of the home page (1440 dark) and its receipts (1440 light); the top of "Every Failure Was the Harness" (390 dark) and its scoreboard (390 light); the commands of the setup guide (390 dark); the chart of "Building localagent" (1440 light); a quote of "You Don't Need a Chainsaw for Every Cut" (390 light); the card at the end of "What the Meter Said" (1440 dark).
@@ -47,7 +47,7 @@
 - **The script names the two dashes by their numbers** (`chr(8211)`, `chr(8212)`), so that every block of a brief is plain ASCII and a slip in the copy cannot turn an escape into a character.
 - **Bottom-up within a file**, so that the line numbers a brief quotes are those of the file when that step's turn comes.
 - **No edit can succeed twice.** After each of the 43 edits its OLD is no longer in the file. The conversion command fails a second time because the script is gone, and a repeated write_file leaves the same file.
-- **The sitemap date** is the day of the build for the one article whose words changed. The home page's line has that date already. If the pull request is merged on a later day, both dates are corrected by hand just before the merge.
+- **The sitemap date** is the day of the build for the one article whose words changed. The home page's line has that date already. The pull request was merged on the same day (US Central time), so both dates stand.
 
 **After a release** the number in the header of all 14 pages changes with one command, here for a release X.Y.Z:
 

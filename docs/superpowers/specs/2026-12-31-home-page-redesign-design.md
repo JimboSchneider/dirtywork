@@ -1,6 +1,8 @@
 # A home page that shows the product first
 
-Date: 2026-12-31. Status: the owner asked for a fresher, more premium dirtywork.run, looked at a mockup of this page and said to open this PR. Merging it is his call. The page was corrected the same day, after it was first opened in a browser; the last section says what changed.
+Date: 2026-12-31. Status: the owner asked for a fresher, more premium dirtywork.run, looked at a mockup of this page and said to open this PR. Merging it was the owner's call. The page was corrected the same day, after it was first opened in a browser; the last section says what changed.
+
+Note, 2026-12-31: this page has been live since PR #280, and PR #295 changed it the same day: the dashboard picture shows one run and its review, apart from the `dw_` mark amber now stands only for the frontier side, the three agents are plain words, a run record stands under the figures, and the shared rules moved to `docs/assets/site.css`. Where this spec and `design/BRAND.md` disagree, `design/BRAND.md` is the one to follow.
 
 ## Why
 
@@ -8,7 +10,7 @@ The home page reads like a README. It is one 46rem column in a serif body face, 
 
 ## What changes
 
-Only `docs/index.html`. No other page, picture or file. (The home page's `lastmod` in `docs/sitemap.xml` is 2026-12-31 since PR #285; it changes only if this page is merged on a later day.)
+Only `docs/index.html`. No other page, picture or file. (The home page's `lastmod` in `docs/sitemap.xml` is 2026-12-31 since PR #285. The page was merged on that day, so it stands.)
 
 - **Layout and type.** A 75rem grid instead of the 46rem column. One sans stack for everything, from the reader's own system fonts (Inter where it is installed), plus the monospace stack for code. No web fonts and no request to any other site.
 - **Dark first, light kept.** The page is dark unless the reader asks for light; light keeps today's colours. The colour roles stay as they are: amber is the frontier side, green the local side. The ground has a faint carbon-fibre weave in both themes, fainter in light, drawn in CSS with no image file.
