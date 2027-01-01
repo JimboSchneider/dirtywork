@@ -7,10 +7,12 @@ dirtywork looks and feels like: the website (dirtywork.run, the pages under
 **Status: a direction is selected.** dirtywork shipped before this file
 existed. This file gathers what the specs already decided and what the product
 shows today. The owner confirmed the identity on 2026-12-31 and selected
-direction D on the same day. Its grammar and its tokens are below, and they
-hold for the website. The dashboard keeps its own look until the owner decides
+direction D on the same day. The website was built in direction D and has been
+live in it since 2026-12-31. Its grammar and its tokens are below, and they hold
+for the website. The dashboard keeps its own look until the owner decides
 otherwise. Three points under "Mark and brand usage" are still open; the build
-of D uses the mark as the home page does today and changes nothing about it.
+of D uses the mark as the home page did before it and changes nothing about
+it.
 
 Each statement carries one of these marks:
 
@@ -86,8 +88,9 @@ these two:
 
 - the receipt and the ledger ("Receipts, not testimonials", the scoreboard):
   the form of every figure and every table;
-- the run record (the terminal block with a real run under an article's title,
-  the stage bar Started / Activity / Verify / Review): the form of every run;
+- the run record (the card with a real run on the home page and under the
+  title of a post, the stage bar Started / Activity / Verify / Review): the
+  form of a run. Two posts still show the log alone under their title;
 - the two seats (frontier and local, judgment and electricity, the handoff
   between them): they stay as the pair of role cards and as the two colours;
 - the workshop (dirty work, grunt work, the chainsaw and the string) and the
@@ -106,8 +109,12 @@ these two:
 - A run is shown as a run record: a card that says what it is and where it
   comes from, the lines of the run, and what the reviewer decided.
 
+The website is built this way and has been live since 2026-12-31. What was
+built, what was checked and what is known and left is in
+`docs/superpowers/specs/2026-12-31-site-house-style-design.md`.
+
 Why: it removes the largest fault the review found, that the home page and an
-article do not look like one product, and it does so without a new look. The
+article did not look like one product, and it does so without a new look. The
 owner preferred it to the three bolder directions. It is the least distinctive
 of the four, and that is accepted.
 
@@ -279,40 +286,62 @@ asks for reduced motion.
 ## What exists today
 
 All **Observed** unless a source is named. This is a description, not a rule.
-It describes the product before direction D is built, and it is brought up to
-date when that is live.
+It describes the product since the website went live in direction D on
+2026-12-31. The rules the website follows are under "Visual grammar"; this
+section says what a reader meets.
 
-- **Three design languages.** The home page (system sans, 75rem grid,
-  green-black ground with a weave, dark first), the 13 article pages (Avenir
-  Next headings over Charter text, one narrow column, light first, above it
-  only a short row with the name and "All posts") and the dashboard
-  (blue-slate ground, cyan accent in its default theme, dense instrument
-  layout). With the names removed, a reader would not place the home page and
-  an article in the same product.
-- **Typography.** No font is loaded anywhere (**Recorded**, home page spec), so
-  each page shows what the reader's machine has. The home page names Inter
-  first; the articles name Avenir Next and Charter, which mostly exist on
-  Apple systems only. Monospace carries labels, dates, commands and figures.
+- **Two design languages.** The website (system sans, 75rem grid, green-black
+  ground, dark first with a light version) and the dashboard (blue-slate
+  ground, cyan accent in its default theme, dense instrument layout). The home
+  page and the 13 article pages have the same header and footer and take their
+  look from one stylesheet, `docs/assets/site.css`; the home page keeps the
+  rules that only it uses in its own style block. The home page's ground has a
+  weave, an article's is flat. With the names removed, a reader would place
+  the home page and an article in the same product, and would still not place
+  the dashboard with them.
+- **Typography.** No font is loaded on the website (**Recorded**, home page
+  spec), so each page shows what the reader's machine has. Every page of the
+  website names Inter first and then the system's sans, for headings and for
+  reading. Monospace carries commands, logs, the recorded cells of tables, the
+  release number, small labels, the dates of posts, the numbers of sections
+  and steps, and the numbers and labels of the chart. The articles have no
+  serif any more.
 - **Colour.** **Recorded:** amber is the frontier side, green is the local
-  side (home page spec). Today the rule has exceptions: amber also heads the
-  receipts section and the "$0" figure, article labels are green whatever the
-  role, and in the dashboard amber means "Needs review". The same role has
-  different values on the home page and in the articles.
-- **Geometry.** Rounded rectangles and pills on the home page (radii of 10,
-  12, 14, 16, 18 and 20px and full pills), thin rules in the articles, 1px
-  hairlines everywhere. The square cuts and the underscore of the `dw_` mark
-  appear nowhere else.
+  side (home page spec). In the pages themselves amber now stands only for the
+  frontier side, and for the `dw_` mark, which has an amber of its own. Green
+  is the local side and also the site's one accent, so it keeps two jobs. The
+  home page and the articles have the same values. The pictures keep their own
+  colours: in the dashboard capture amber is "Needs review". In the dashboard
+  amber means that something wants a look, for example "Needs review", "In
+  review", and a run that stopped at a limit, was interrupted or changed
+  nothing.
+- **Geometry.** Rounded rectangles on the website: 16px on the articles (3px
+  on top of a chart's bars), and 10, 12, 14, 16, 18 and 20px on the home page.
+  One post has only text and a quote, and no such box. Full pills for the
+  GitHub button and the "New" tag; the news link of the home page looks like
+  one while its text stands on one line. Hairlines of 1px, and a few lines of
+  2px. No shadows, but for a soft one inside one of the two diagrams. The
+  square cuts and the underscore of the `dw_` mark appear nowhere else.
 - **Composition.** Every section of the home page sits in the same centred
-  75rem rectangle with the same gap above it. Every article sits in one 44rem
-  or 46rem column, and only the two diagrams reach a little beyond it.
+  75rem rectangle. An article's text stands in a 40rem column in the middle of
+  that rectangle. On a wide screen some evidence reaches beyond the column: a
+  command box with a long line to 48rem, and a wide table, a row of figures, a
+  row of more than two role cards and a diagram up to 72rem, which is the
+  rectangle without its side margins. On a phone nothing reaches beyond the
+  column.
 - **Imagery.** A real capture of the dashboard with sample data on the home
-  page; real run records as terminal blocks on three articles; two diagrams,
-  which on a phone keep a readable size and scroll sideways inside their
-  frame.
-- **Iconography.** No icon library. The `dw_` mark, text arrows, a play
-  triangle.
-- **Motion.** Almost none on the site. The dashboard's public themes are
-  quiet, and motion there respects the reduced-motion setting.
+  page, cropped to one run and its review, with the list of runs beside it on
+  a wide screen; a run record on the home page and on one post, and a log
+  alone under the title of two posts; two older diagrams, which keep their own
+  colours and typeface and a light ground in both schemes, and on a phone
+  scroll sideways inside their frame.
+- **Iconography.** No icon library. On the website: the `dw_` mark, text
+  arrows, one check mark in a chart, a play triangle, and three grey dots in
+  the bar of the dashboard window.
+- **Motion.** Almost none on the site: a link inside a page scrolls smoothly;
+  with the reduced-motion setting it jumps there at once. The dashboard's
+  public themes are quiet, and motion there respects the reduced-motion
+  setting.
 
 ## Characteristic visual motifs
 
@@ -422,9 +451,9 @@ identity.
 
 Four directions were built on 2026-12-31 as small coded mockups of the home
 page and of one article ("Every Failure Was the Harness"), with the words and
-figures of the live site. Each was rendered at 1440 and 390 pixels in dark and
-in light, read by an independent critic and revised once. **The owner selected
-D**; see "Selected design direction".
+figures of the site as it was live then. Each was rendered at 1440 and 390
+pixels in dark and in light, read by an independent critic and revised once.
+**The owner selected D**; see "Selected design direction".
 
 A, B and C are the three radically different directions that `DESIGN.md` asks
 for. At a first look the owner found them a stretch, so D was added for
@@ -433,10 +462,10 @@ into it.
 
 In A, B and C, amber means the frontier side and green the local side and
 nothing else. In D amber is the frontier side only, and green is the local side
-and also the colour of links, buttons and small labels, as on the live home
-page. In all four, no font is loaded and no other site is asked for anything,
-and the home page and the article are plainly one site, which the live site is
-not.
+and also the colour of links, buttons and small labels, as on the home page.
+In all four, no font is loaded and no other site is asked for anything, and
+the home page and the article are plainly one site, which the site that was
+live before the build of D was not.
 
 ### A. The record
 
@@ -505,14 +534,14 @@ not.
 
 ### D. The house style, carried through
 
-- **Concept:** the home page that is live today is the house style. It stays,
-  and the articles move into it. One modest new form, the run record, gives
-  "receipt" and "verdict" something to look at: a card with a bar that says
-  what it is and where it comes from, the lines of the run, and a last line
-  with what the reviewer decided.
+- **Concept:** the home page that went live on 2026-12-31 is the house style.
+  It stays, and the articles move into it. One modest new form, the run
+  record, gives "receipt" and "verdict" something to look at: a card with a
+  bar that says what it is and where it comes from, the lines of the run, and
+  a last line with what the reviewer decided.
 - **Typography:** the home page's sans-serif for headings and for reading, on
   both pages. Monospace only for what was typed or recorded, and for the small
-  labels, dates and step numbers, as today. The articles give up their serif.
+  labels, dates and step numbers, as before. The articles give up their serif.
 - **Layout:** the home page's grid and spacing. An article has the same header
   and footer, its text in a centred column of about 80 characters, and its
   evidence may use the full width, so a wide table needs no sideways scrolling.
@@ -545,6 +574,7 @@ note that says so.
 - `docs/superpowers/specs/2026-12-28-dashboard-review-flow-design.md`
 - `docs/superpowers/specs/2026-10-18-dashboard-design.md`
 - `docs/superpowers/specs/2026-08-14-self-rename-post-and-announcements-design.md`
-  (stale since 2026-12-31: it says the home page uses the same design tokens
-  as the blog pages, which is true again only once direction D is live)
+  (it says the home page uses the same design tokens as the blog pages; that
+  was untrue for some hours of 2026-12-31 and holds again now that direction
+  D is live, through `docs/assets/site.css`)
 - `docs/superpowers/specs/2026-08-14-dirtywork-rename-design.md`

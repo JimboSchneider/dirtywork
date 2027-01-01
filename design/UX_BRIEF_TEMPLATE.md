@@ -54,14 +54,19 @@ first.
 dirtywork has no front-end framework and no build step. Say which of these
 the work touches, and keep to its rules.
 
-- **Website:** one plain HTML file per page under `docs/`. With direction D
-  the pages share one stylesheet, `docs/assets/site.css`, which holds the
-  tokens and every shared form; a page states only what no other page has.
-  Until that is built, each page has its CSS in the page. No script is needed
-  to read a page, and a page asks no other site for anything (no fonts,
-  analytics or embeds from elsewhere). A new page goes into
-  `docs/sitemap.xml`; `tools/site_check.py` and the `Website` workflow check
-  the site. A merge that touches `docs/` is live right away.
+- **Website:** one plain HTML file per page under `docs/`. All pages share one
+  stylesheet, `docs/assets/site.css`, which holds the tokens and the forms
+  that pages share by class. An article has no style block of its own; the
+  home page keeps the rules that only it uses in its own style block. Two
+  forms are written in both places under different names: the role card
+  (`.role` on the home page, `.tier` in the stylesheet) and the post card
+  (`.post` on the home page, `.closing` in the stylesheet). A change to one
+  needs the other. The header and the footer are the home page's, and a test
+  compares them. No script is needed to read a page, and a page asks no other
+  site for anything (no fonts, analytics or embeds from elsewhere). A new page
+  goes into `docs/sitemap.xml`; no check notices a page that is missing there.
+  `tools/site_check.py` and the `Website` workflow check the site. A merge
+  that touches `docs/` is live right away.
 - **Dashboard:** `index.html`, `style.css` and plain scripts in
   `dirtywork/dashboard_assets/`, served by `dirtywork dashboard` on the local
   machine. The page's content security policy allows scripts and styles from
