@@ -83,9 +83,9 @@ the work touches, and keep to its rules.
 Note which of these user-visible items apply, or mark N/A: licence and
 security-policy links (`LICENSE`, `SECURITY.md`), a statement of what leaves
 the machine (the dashboard is local; the website sets no cookies and loads
-nothing from other sites), AI disclosure (each article ends with a footnote
-that says what Claude did and what the owner did), trademarks and names of other
-products, an accessibility contact.
+nothing from other sites), AI disclosure (an article ends with a footnote that
+says how it was written; the newer ones say what Claude did and what the owner
+did), trademarks and names of other products, an accessibility contact.
 
 ## Interaction and Content Rules
 

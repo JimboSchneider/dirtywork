@@ -19,7 +19,7 @@
 
 ---
 
-## 1. Philosophy
+# 1. Philosophy
 
 AI is an implementation tool and design collaborator, not the final art
 director.
@@ -61,7 +61,7 @@ Do not skip directly from product requirements to implementation.
 
 ---
 
-## 3. Understand the Identity
+# 3. Understand the Identity
 
 Before proposing visual designs, understand the product.
 
@@ -119,7 +119,7 @@ audience, or purpose.
 
 Examples:
 
-- music collection → album sleeves, liner notes, catalog numbers, record stores
+- a tool that records work → log books, receipts, ledgers, stamped forms
 - developer brand → source code, terminals, syntax, technical diagrams
 - fantasy product → artifacts, maps, inscriptions, equipment interfaces
 - financial product → ledgers, tickers, reports, analytical instruments
@@ -127,17 +127,17 @@ Examples:
 These are sources of visual language, not instructions to create a themed
 novelty interface.
 
-For example, a music application inspired by record collecting should not
-necessarily render a fake turntable.
+For example, dirtywork takes its look from a log book and a receipt. It should
+not render a paper receipt with torn edges and the type of a till printer.
 
-Instead, it might borrow:
+Instead, it borrows:
 
-- editorial typography
-- catalog numbering
-- album proportions
-- liner-note layouts
-- physical-media organization
-- archival metadata presentation
+- one line per entry
+- a fixed order of the entries
+- monospace for what was typed or recorded
+- a verdict at the end, set apart
+- hairlines, not boxes inside boxes
+- dates and run names as the archive's own metadata
 
 The metaphor should influence the design without overwhelming usability.
 

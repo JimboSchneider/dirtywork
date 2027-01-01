@@ -130,10 +130,10 @@ seen it on the pages.
   home page spec). No serif.
 - Monospace only for what was typed or recorded (commands, logs, flags, file
   names, the recorded cells of a table, the release number) and for small
-  labels, dates, the numbers of sections, and the numbers and labels of a
-  chart.
+  labels, dates, the numbers of sections and steps, and the numbers and labels
+  of a chart.
 - Italics are no style of their own. An emphasised word stays italic.
-- Uppercase only in the small label.
+- Uppercase only in the small label and the label of a role card.
 
 | Text | Size | Weight | Line height | Tracking |
 |---|---|---|---|---|
@@ -150,15 +150,20 @@ seen it on the pages.
 | tables | 0.9rem; recorded cells 0.85rem mono, 0.8rem below 48rem; column headings 0.82rem, faint | 400; first cell 600; headings 500 | 1.6 | 0 |
 | captions | 0.88rem, faint ink; 0.82rem for the line under the dashboard window and the fine print of the home page | 400 | 1.6 | 0 |
 | logs, commands, listings in an article | 0.8rem mono | 400 | 1.65 | 0 |
-| commands on the home page | mono: 0.85rem in a step card, 1.05rem in the install card (1rem under 32rem), 0.95rem in the closing card | 400 | inherited | 0 |
+| commands on the home page | mono: 0.85rem in a step card, 1.05rem in the install card (1rem under 32rem), 0.95rem in the closing card, 0.82rem in the bar of the dashboard window | 400 | inherited | 0 |
 | small label | 0.75rem mono, uppercase, green | 400 | 1.6 | 0.14em (0.1em above an article's title under 32rem) |
 | label of a role card | 0.75rem mono, uppercase, in the colour of the role, faint for a person | 400 | 1.6 | 0.12em |
 | figure | 3.5rem on the home page, clamp(1.7rem, 4vw, 2.25rem) in an article (1.4rem under 22.5rem) | 700 | 1 | -0.04em |
 
+Forms that are not in this table, such as the ledes of the home page and the
+lines of a run record, are in the stylesheet and in the home page's style
+block.
+
 ### Colour
 
 - Dark first, with a true light version. The tokens are under "Design tokens".
-- Amber means the frontier side and nothing else. In a run record the verdict,
+- Amber means the frontier side and nothing else; only the `dw_` mark has an
+  amber of its own (`--mark`). In a run record the verdict,
   or the review, is the frontier side's part, so that line stands on the amber
   tint.
 - Green means the local side, and it is the site's one accent: links, the main
@@ -188,7 +193,8 @@ seen it on the pages.
 - Radii: 16px for a card, a table, an article's code box and a diagram; 18px
   for the dashboard window; 20px for the closing card and the news link of the
   home page; 14 and 12px for the install card and a button; 10px for the copy
-  button and the code boxes of the home page. A full pill only for the GitHub
+  button and the code boxes of the home page; 3px on top of a chart's bars and
+  6px for the focus ring on a plain link. A full pill only for the GitHub
   button and the "New" tag.
 - Lines are 1px. Four are 2px: the green rule over a figure, the green line
   under the current menu word, the neutral rule beside a quote (**Open**), and
@@ -209,16 +215,18 @@ seen it on the pages.
 - The home page has the weave on its ground. An article has the same ground,
   flat.
 - One small label above an article's title says what kind of post it is and
-  when. A section has no label, only a hairline and, where the post numbers
-  its sections, the number.
+  when. A section of an article has no label, only a hairline and, where the
+  post numbers its sections, the number. A section of the home page has a
+  small label above its heading and no hairline.
 - A figure is large, sans, under a 2px green rule, with what it counts right
   below. A figure is never amber, because none of them is the frontier's.
 - A run record is the one form for a run, at most 40rem wide, always in this
   order: a bar that says what it is and whose receipt, the log if the source
   printed one, one line per entry (task, worker, checks, main branch), and the
   verdict or the review last, on the amber tint. What the source does not give
-  is left out. A log alone stands in the same frame, without a bar and entries
-  (**Open**: two posts have it so).
+  is left out. A log alone stands in the same frame, without a bar and
+  entries, and from 48rem with only 0.75rem at its sides, so that a line of 79
+  characters stays whole (**Open**: two posts have it so).
 - On a phone a table row becomes a few short lines. A number stands with the
   word of its column, and in a table whose rows become lines every value does
   (**Open** for the tables the mockup did not have). In an article a log and a
@@ -226,17 +234,28 @@ seen it on the pages.
   not read as the next command. An article's figures stand two by two, the
   home page's one under the other; cards stand under each other. Only a
   diagram, inside its frame, and the menu row of the header scroll sideways.
+  Under 40rem an article puts the current menu word first, because up to
+  about 35rem that row is longer than the screen. While the keyboard is in the
+  row, and on a wider screen, the row keeps its written order on every page.
+- In an article a command box stands 1.5rem from the line that leads to it
+  and 1.5rem from the paragraph after it. A heading after it keeps its own
+  space.
 - What stays in one piece (**Open**): a flag, a date, a range (20-40), a
   number with the sign of its unit (6 GB, 240 ms) and a command of up to 25
   characters. A number with a word (20 minutes) may break in running text, as
-  in any text; in a record, a table or a figure it does not. A longer command
-  is whole from 48rem up. On a phone it breaks at a space or behind a slash,
-  not inside a word with a hyphen. A comment behind a command is dimmer than
-  the command; on a phone it stands under it, set in by 4 characters.
+  in any text; in a record, a table or a figure a mark in the page (the class
+  `nb`) keeps it together. Two places do not have that mark yet: "780 made-up
+  runs" on the home page and "2 tests failing" in the scoreboard of "Every
+  Failure Was the Harness". A longer command in the text is whole from 48rem
+  up; in a box a line of up to 90 characters is whole from 49.5rem. On a phone
+  a command breaks at a space or behind a slash, not inside a word with a
+  hyphen. A comment behind a command is dimmer than the command; on a phone it
+  stands under it, set in by 4 characters.
 - With text set so large that a phone holds fewer than 20rem, most of this
   may break, so that a page scrolls sideways as little as possible.
-- On paper a table stays a table, a card is not cut in two, and a heading
-  stays with its text (**Open**).
+- On paper a table stays a table, a card of an article and a step or post
+  card of the home page are not cut in two, and a heading stays with its text
+  (**Open**).
 - Breakpoints: 20, 22.5, 30, 32, 40, 48, 60, 62, 64 and 75rem, and 760px for
   the diagrams.
 
@@ -246,8 +265,8 @@ seen it on the pages.
   beside it talk about; real run logs; plain diagrams, up to the width of the
   grid.
 - The two diagrams on the site are older pictures. They have their own
-  colours and a light ground in both schemes, and one of them has 2px lines
-  and a soft shadow. They do not follow this grammar yet (**Open**).
+  colours and a light ground in both schemes, and one of them has thicker
+  lines and a soft shadow. They do not follow this grammar yet (**Open**).
 - No illustration, no photograph, no icon library, no logo of another company
   (**Recorded**).
 - The `dw_` mark is drawn from the icon file, never copied into a page.
@@ -265,10 +284,11 @@ date when that is live.
 
 - **Three design languages.** The home page (system sans, 75rem grid,
   green-black ground with a weave, dark first), the 13 article pages (Avenir
-  Next headings over Charter text, one narrow column, light first, no site
-  header) and the dashboard (blue-slate ground, cyan accent in its default
-  theme, dense instrument layout). With the names removed, a reader would not
-  place the home page and an article in the same product.
+  Next headings over Charter text, one narrow column, light first, above it
+  only a short row with the name and "All posts") and the dashboard
+  (blue-slate ground, cyan accent in its default theme, dense instrument
+  layout). With the names removed, a reader would not place the home page and
+  an article in the same product.
 - **Typography.** No font is loaded anywhere (**Recorded**, home page spec), so
   each page shows what the reader's machine has. The home page names Inter
   first; the articles name Avenir Next and Charter, which mostly exist on
@@ -284,10 +304,11 @@ date when that is live.
   appear nowhere else.
 - **Composition.** Every section of the home page sits in the same centred
   75rem rectangle with the same gap above it. Every article sits in one 44rem
-  or 46rem column, and nothing leaves it.
+  or 46rem column, and only the two diagrams reach a little beyond it.
 - **Imagery.** A real capture of the dashboard with sample data on the home
-  page; real run records as terminal blocks on three articles; two diagrams
-  whose text is too small to read on a phone.
+  page; real run records as terminal blocks on three articles; two diagrams,
+  which on a phone keep a readable size and scroll sideways inside their
+  frame.
 - **Iconography.** No icon library. The `dw_` mark, text arrows, a play
   triangle.
 - **Motion.** Almost none on the site. The dashboard's public themes are
@@ -506,8 +527,7 @@ not.
 - **Risks:** the least distinctive of the four; the home page gets about 500
   pixels longer on a desktop and about 700 on a phone; readers who liked the
   articles' serif will miss it; green keeps two jobs; several patterns that
-  `DESIGN.md` calls suspect by default stay, each with its reason in the
-  designer's notes.
+  `DESIGN.md` calls suspect by default stay.
 
 What no direction solved: the dashboard picture keeps its own rounded, blue
 look, so the site and the dashboard still read as two products. Whether the
@@ -525,6 +545,6 @@ note that says so.
 - `docs/superpowers/specs/2026-12-28-dashboard-review-flow-design.md`
 - `docs/superpowers/specs/2026-10-18-dashboard-design.md`
 - `docs/superpowers/specs/2026-08-14-self-rename-post-and-announcements-design.md`
-  (stale: it says the home page uses the same design tokens as the blog
-  pages, which has not been true since 2026-12-31)
+  (stale since 2026-12-31: it says the home page uses the same design tokens
+  as the blog pages, which is true again only once direction D is live)
 - `docs/superpowers/specs/2026-08-14-dirtywork-rename-design.md`
