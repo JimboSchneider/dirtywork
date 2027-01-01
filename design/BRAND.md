@@ -129,27 +129,31 @@ seen it on the pages.
   has it, otherwise the system's own sans. No font is loaded (**Recorded**,
   home page spec). No serif.
 - Monospace only for what was typed or recorded (commands, logs, flags, file
-  names, the recorded cells of a table) and for small labels, dates and the
-  numbers of sections.
+  names, the recorded cells of a table, the release number) and for small
+  labels, dates, the numbers of sections, and the numbers and labels of a
+  chart.
 - Italics are no style of their own. An emphasised word stays italic.
 - Uppercase only in the small label.
 
 | Text | Size | Weight | Line height | Tracking |
 |---|---|---|---|---|
-| headline of the home page | clamp(2.6rem, 6.4vw, 4.5rem) | 700 | 1.02 | -0.035em |
-| section heading of the home page | clamp(2rem, 4vw, 3rem) | 700 | 1.1 | -0.03em |
+| headline of the home page | clamp(2.6rem, 6.4vw, 4.5rem); under 32rem clamp(2.2rem, 10.7vw, 2.6rem) | 700 | 1.02 | -0.035em |
+| section heading of the home page | clamp(2rem, 4vw, 3rem); in the closing card clamp(1.6rem, 3vw, 2.25rem) at 1.15 | 700 | 1.1 | -0.03em |
 | title of an article | clamp(2.2rem, 6vw, 3.1rem) | 700 | 1.05 | -0.035em |
 | standfirst | 1.15rem, soft ink | 400 | 1.55 | 0 |
 | section heading of an article | clamp(1.4rem, 3vw, 1.6rem) | 700 | 1.2 | -0.025em |
-| heading inside a section (**Open**) | 1.25rem | 600 | 1.3 | -0.02em |
+| heading inside a section of an article (**Open**) | 1.25rem | 600 | 1.3 | -0.02em |
+| heading of a card on the home page | 1.25rem in a step card, 1.2rem for a post, 1rem in a note under the dashboard window | 600 | inherited | 0 |
 | reading text and lists | 1.125rem, reading ink | 400 | 1.7 | 0 |
 | quote (**Open**) | 1.25rem, full ink | 400 | 1.5 | 0 |
-| second texts, closing note | 0.95rem | 400 | 1.5 to 1.6 | 0 |
-| tables | 0.9rem; recorded cells 0.85rem mono | 400; first cell 600 | 1.6 | 0 |
-| captions | 0.88rem, faint ink | 400 | 1.6 | 0 |
-| logs, commands, listings | 0.8rem mono | 400 | 1.65 | 0 |
-| small label | 0.75rem mono, uppercase, green | 400 | 1.6 | 0.14em (0.1em on a phone) |
-| figure | 3.5rem on the home page, clamp(1.7rem, 4vw, 2.25rem) in an article | 700 | 1 | -0.04em |
+| second texts, closing note | 0.95rem; 0.9rem inside a step, safety or post card, for the cost line of a role card, and in the card at an article's end | 400 | 1.5 to 1.6 | 0 |
+| tables | 0.9rem; recorded cells 0.85rem mono, 0.8rem below 48rem; column headings 0.82rem, faint | 400; first cell 600; headings 500 | 1.6 | 0 |
+| captions | 0.88rem, faint ink; 0.82rem for the line under the dashboard window and the fine print of the home page | 400 | 1.6 | 0 |
+| logs, commands, listings in an article | 0.8rem mono | 400 | 1.65 | 0 |
+| commands on the home page | mono: 0.85rem in a step card, 1.05rem in the install card (1rem under 32rem), 0.95rem in the closing card | 400 | inherited | 0 |
+| small label | 0.75rem mono, uppercase, green | 400 | 1.6 | 0.14em (0.1em above an article's title under 32rem) |
+| label of a role card | 0.75rem mono, uppercase, in the colour of the role, faint for a person | 400 | 1.6 | 0.12em |
+| figure | 3.5rem on the home page, clamp(1.7rem, 4vw, 2.25rem) in an article (1.4rem under 22.5rem) | 700 | 1 | -0.04em |
 
 ### Colour
 
@@ -159,43 +163,49 @@ seen it on the pages.
   tint.
 - Green means the local side, and it is the site's one accent: links, the main
   button, small labels and step numbers (**Confirmed**, under "Project-specific
-  anti-patterns"). The home page also has it in six small places: the rule
-  over a figure, the flags in the safety grid, the release number in the
-  header, the full stop of the wordmark, the focus ring and the line under the
-  current menu word (**Observed**). Nothing new gets green.
+  anti-patterns"). It is also in eight small places: the rule over a figure,
+  the flags in the safety grid, the release number in the header, the full
+  stop of the wordmark, the focus ring, the "New" tag of the home page, the
+  number of an article's section, and on an article the line under the current
+  menu word (**Observed**). Nothing else gets green.
 - What belongs to neither side is neutral: a quote and the bars of a chart
-  (**Open**). A person has no colour.
+  (**Open**). A person has no colour; a role has one, also where a person
+  fills it, as on the home page's frontier card.
 - Red-pink marks only the line of a log where a run failed.
 - Colour never says something that the words do not say.
 - Text has a contrast of at least 4.5:1 against its ground, in dark and in
   light (**Recorded**).
-- Typed or printed text stands on a dark ground in both schemes. On paper it
-  is dark ink on white.
+- A log, a listing and a command box stand on a dark ground in both schemes.
+  Two commands of the home page stand on the panel instead: the one in the
+  install card and the one in the bar of the dashboard window. On paper typed
+  text is dark ink on white.
 
 ### Geometry
 
-- A card has a 1px line, a 16px radius, the panel ground and no shadow. A card
-  is one thing with an end: a run, a role, a chart, a post. Text is never put
-  on a card to decorate it.
-- Radii: 16px for a card, a table, a code box and a diagram; 18px for the
-  dashboard window; 20px for the closing card of the home page; 14, 12 and
-  10px for the install card, a button and the copy button. A full pill only
-  for the GitHub button and the two "new" marks.
-- Lines are 1px. Three lines are 2px: the green rule over a figure, the green
-  line under the current menu word, and the neutral rule beside a quote
-  (**Open**).
+- A card has a 1px line, a 16px radius, the panel ground and no shadow. A role
+  card stands on the tint of its role. A card is one thing with an end: a run,
+  a role, a chart, a post. Text is never put on a card to decorate it.
+- Radii: 16px for a card, a table, an article's code box and a diagram; 18px
+  for the dashboard window; 20px for the closing card and the news link of the
+  home page; 14 and 12px for the install card and a button; 10px for the copy
+  button and the code boxes of the home page. A full pill only for the GitHub
+  button and the "New" tag.
+- Lines are 1px. Four are 2px: the green rule over a figure, the green line
+  under the current menu word, the neutral rule beside a quote (**Open**), and
+  the focus ring.
 - No shadows.
 
 ### Composition
 
 - A grid of 75rem with 1.5rem at each side, so 72rem inside, centred.
 - An article's text stands in a column of 40rem in the middle of that grid.
-  Evidence that needs more room gets it: a table with five or more columns, a
-  row of figures (from 64rem, where they stand in one row), more than two role
-  cards and a diagram take the whole grid. A command or a listing with a line
-  of more than 76 characters, which is what the column holds, gets 48rem. A
-  table with three or four columns takes what its words need. A table with two
-  columns and one run stay in the column.
+  Evidence that needs more room gets it. A diagram takes the whole grid. From
+  64rem a row of figures and more than two role cards take the whole grid;
+  below that they stand two by two in the column. From 48rem a table with five
+  or more columns takes the whole grid, and a table with three or four columns
+  takes what its words need. A command or a listing outside a run record with
+  a line of more than 76 characters, which is about what the column holds,
+  gets 48rem. A table with two columns and one run stay in the column.
 - The home page has the weave on its ground. An article has the same ground,
   flat.
 - One small label above an article's title says what kind of post it is and
@@ -207,12 +217,15 @@ seen it on the pages.
   order: a bar that says what it is and whose receipt, the log if the source
   printed one, one line per entry (task, worker, checks, main branch), and the
   verdict or the review last, on the amber tint. What the source does not give
-  is left out.
-- On a phone a table row becomes a few short lines, each value with its word
-  (**Open** for the tables the mockup did not have). A log and a command wrap,
-  and what wraps goes on set in by 2 characters, so that it is not read as the
-  next command. Figures stand two by two, cards stand under each other. Only a
-  diagram scrolls, inside its frame.
+  is left out. A log alone stands in the same frame, without a bar and entries
+  (**Open**: two posts have it so).
+- On a phone a table row becomes a few short lines. A number stands with the
+  word of its column, and in a table whose rows become lines every value does
+  (**Open** for the tables the mockup did not have). In an article a log and a
+  command wrap, and what wraps goes on set in by 2 characters, so that it is
+  not read as the next command. An article's figures stand two by two, the
+  home page's one under the other; cards stand under each other. Only a
+  diagram, inside its frame, and the menu row of the header scroll sideways.
 - What stays in one piece (**Open**): a flag, a date, a range (20-40), a
   number with the sign of its unit (6 GB, 240 ms) and a command of up to 25
   characters. A number with a word (20 minutes) may break in running text, as
@@ -220,8 +233,8 @@ seen it on the pages.
   is whole from 48rem up. On a phone it breaks at a space or behind a slash,
   not inside a word with a hyphen. A comment behind a command is dimmer than
   the command; on a phone it stands under it, set in by 4 characters.
-- With text set so large that a phone holds fewer than 20rem, all of this may
-  break, because a page must not scroll sideways.
+- With text set so large that a phone holds fewer than 20rem, most of this
+  may break, so that a page scrolls sideways as little as possible.
 - On paper a table stays a table, a card is not cut in two, and a heading
   stays with its text (**Open**).
 - Breakpoints: 20, 22.5, 30, 32, 40, 48, 60, 62, 64 and 75rem, and 760px for
@@ -232,6 +245,9 @@ seen it on the pages.
 - The real dashboard capture with sample data, cropped to what the words
   beside it talk about; real run logs; plain diagrams, up to the width of the
   grid.
+- The two diagrams on the site are older pictures. They have their own
+  colours and a light ground in both schemes, and one of them has 2px lines
+  and a soft shadow. They do not follow this grammar yet (**Open**).
 - No illustration, no photograph, no icon library, no logo of another company
   (**Recorded**).
 - The `dw_` mark is drawn from the icon file, never copied into a page.
@@ -300,18 +316,23 @@ What is already dirtywork's own, and should survive any direction
 
 ## Design tokens
 
-**Selected**, for the website: the tokens of the home page, and one more tone
-for long reading (`--ink-read`). They are written once, in the site's
-stylesheet, and every page uses them by name: a page states no colour of its
-own. Where this table and the stylesheet disagree, one of them is wrong, and
-the same pull request corrects it. The dashboard has its own tokens in
+**Selected**, for the website: the tokens of the home page, one more tone for
+long reading (`--ink-read`), the colour of a failed line from the articles
+(`--code-fail`), and names for the two font stacks (`--sans`, `--mono`). They
+are written once, in the site's stylesheet, and every page uses them by name.
+A page states no colour of its own, but for the weave on the ground of the
+home page, which is written out in that page. On paper typed text has its own
+four values, in the stylesheet's rules for print: `#FFFFFF`, `#1B221D`,
+`#5C665F`, and `#9B2C2C` for a failed line. Where this table and the
+stylesheet disagree, one of them is wrong, and the same pull request corrects
+it. The dashboard has its own tokens in
 `dirtywork/dashboard_assets/style.css`; they are not part of this table.
 
 | Token | Dark | Light | What it is for |
 |---|---|---|---|
 | `--bg` | `#0A0D0A` | `#F7F8F6` | the ground of the page |
 | `--panel` | `#0F140F` | `#FFFFFF` | the ground of a card |
-| `--panel-2` | `#141A14` | `#EEF1ED` | a card's second ground: under the pointer, a total row |
+| `--panel-2` | `#141A14` | `#EEF1ED` | a second ground: a total row, the copy button, the GitHub button under the pointer |
 | `--line` | `#232B23` | `#D9DFDA` | hairlines and the edges of cards |
 | `--line-strong` | `#2A332A` | `#C9D1CB` | edges of controls, a card under the pointer, the rule beside a quote |
 | `--ink` | `#E8EEE8` | `#1B221D` | headings, strong words, commands, entries |

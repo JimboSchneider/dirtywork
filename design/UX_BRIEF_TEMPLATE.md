@@ -2,7 +2,7 @@
 
 **Handoff audience:** whoever writes the spec and the worker's brief (Claude,
 as planner and reviewer), the worker that builds it (dirtywork with a local
-model), and Jim, who decides.
+model), and the owner, who decides.
 
 Copy this file to `docs/superpowers/specs/` as the UX part of a spec, or paste
 its sections into the spec. Read `design/DESIGN.md` and `design/BRAND.md`
@@ -84,7 +84,7 @@ Note which of these user-visible items apply, or mark N/A: licence and
 security-policy links (`LICENSE`, `SECURITY.md`), a statement of what leaves
 the machine (the dashboard is local; the website sets no cookies and loads
 nothing from other sites), AI disclosure (each article ends with a footnote
-that says what Claude did and what Jim did), trademarks and names of other
+that says what Claude did and what the owner did), trademarks and names of other
 products, an accessibility contact.
 
 ## Interaction and Content Rules
