@@ -166,18 +166,19 @@ def _sitemap(tmp_path, *names):
 
 def test_pages_asks_again_only_for_what_did_not_load(site, tmp_path, monkeypatch):
     _sitemap(tmp_path, "", "new.html")
-    asked, answers = [], ["200", "404", "200"]
+    asked, answers = [], ["200", "404", "200", "200"]
     monkeypatch.setattr(site, "fetch_status", lambda url: asked.append(url) or answers.pop(0))
     assert site.main(["pages"]) == 0
-    assert asked == [SITE, f"{SITE}new.html", f"{SITE}new.html"]
+    assert asked == [SITE, f"{SITE}new.html", f"{SITE}assets/site.css", f"{SITE}new.html"]
     assert site.slept == [site.PAUSE_SECONDS]
 
 
-def test_pages_names_the_page_that_never_loads(site, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("gone", ["gone.html", "assets/site.css"])
+def test_pages_names_the_address_that_never_loads(site, tmp_path, monkeypatch, capsys, gone):
     _sitemap(tmp_path, "", "gone.html")
-    monkeypatch.setattr(site, "fetch_status", lambda url: "404" if "gone" in url else "200")
+    monkeypatch.setattr(site, "fetch_status", lambda url: "404" if gone in url else "200")
     assert site.main(["pages"]) == 1
-    assert capsys.readouterr().err == f"{SITE}gone.html does not load (404)\n"
+    assert capsys.readouterr().err == f"{SITE}{gone} does not load (404)\n"
     assert sum(site.slept) == site.WAIT_SECONDS
 
 

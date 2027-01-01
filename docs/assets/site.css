@@ -1,0 +1,450 @@
+/* The house style of dirtywork.run: every page loads this file.
+   First what all pages share, then what only the articles have (each of those rules starts at an
+   element or a class that index.html does not use). What only the home page has is in its own
+   style block. The values and the rules behind them are in design/BRAND.md. Plain ASCII, and nothing from another address. */
+
+/* ---------- tokens: dark is the default look; a reader who asks for light gets light ---------- */
+:root {
+  color-scheme: dark light;
+  --bg: #0A0D0A;
+  --panel: #0F140F;
+  --panel-2: #141A14;
+  --line: #232B23;
+  --line-strong: #2A332A;
+  --ink: #E8EEE8;
+  --ink-read: #CBD4CC;
+  --ink-soft: #A9B4AA;
+  --ink-faint: #8A968B;
+  --local: #4EC58C;
+  --local-hover: #7FDDAE;
+  --on-local: #06120B;
+  --local-tint: #0E1912;
+  --local-edge: #1E3A2A;
+  --pill-bg: #17301F;
+  --pill-ink: #7FDDAE;
+  --frontier: #E0A962;
+  --frontier-tint: #15120C;
+  --frontier-edge: #3A2E1C;
+  --mark: #E8A33D;
+  --nav-bg: rgba(10, 13, 10, 0.86);
+  --code-bg: #070A07;
+  --code-ink: #CFDCCF;
+  --code-dim: #7A877B;
+  --code-fail: #E08A8A;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", monospace;
+}
+/* Paper is light too. */
+@media (prefers-color-scheme: light), print {
+  :root {
+    --bg: #F7F8F6;
+    --panel: #FFFFFF;
+    --panel-2: #EEF1ED;
+    --line: #D9DFDA;
+    --line-strong: #C9D1CB;
+    --ink: #1B221D;
+    --ink-read: #2F3932;
+    --ink-soft: #4A544D;
+    --ink-faint: #5C665F;
+    --local: #0E7A4E;
+    --local-hover: #0A5C3A;
+    --on-local: #FFFFFF;
+    --local-tint: #E2F0E8;
+    --local-edge: #B9DCC8;
+    --pill-bg: #E2F0E8;
+    --pill-ink: #0A5C3A;
+    --frontier: #8F5A16;
+    --frontier-tint: #F4EBDD;
+    --frontier-edge: #E2CCA8;
+    --mark: #B8741C;
+    --nav-bg: rgba(247, 248, 246, 0.9);
+    --code-bg: #10150F;
+    --code-ink: #D6E2D6;
+    --code-dim: #7C8A7D;
+  }
+}
+/* A browser leaves grounds out when it prints, so the code needs dark ink there. */
+@media print {
+  :root { --code-bg: #FFFFFF; --code-ink: #1B221D; --code-dim: #5C665F; --code-fail: #9B2C2C; }
+}
+
+/* ---------- base ---------- */
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background-color: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 1rem; line-height: 1.6; }
+code, pre, .mono, .eyebrow, .sec-mark .n, .tier .who, .bar-n, .bar-label { font-family: var(--mono); }
+/* A command in running text stays in one piece: without this "--agent" breaks after its dashes. */
+p code, .nb { white-space: nowrap; }
+a { color: var(--local); text-underline-offset: 2px; }
+a:hover { color: var(--local-hover); }
+/* :where() keeps the ring round: a button, a pill or a card has its own radius, and that one wins. */
+:where(a, button):focus-visible { outline: 2px solid var(--local); outline-offset: 3px; border-radius: 6px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 10; background: var(--panel); padding: 0.6rem 1rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Only the sides are set here: a padding shorthand would cancel the space above each section. */
+.wrap { max-width: 75rem; margin: 0 auto; padding-left: 1.5rem; padding-right: 1.5rem; }
+
+/* ---------- header of the site ---------- */
+.nav { position: sticky; top: 0; z-index: 5; background: var(--nav-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 2rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.brand { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.75rem; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
+.brand:hover { color: var(--ink); }
+.brand-mark { width: 2.2rem; height: auto; fill: var(--mark); color: var(--ink); }
+.brand .dot, .wordmark .dot { color: var(--local); }
+.nav-links { display: flex; gap: 1.5rem; font-size: 0.9rem; flex: 1 1 auto; min-width: 0; }
+.nav-links a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink-soft); text-decoration: none; white-space: nowrap; }
+.nav-links a:hover { color: var(--ink); }
+/* The place the reader is in: underlined, not only lighter. */
+.nav-links a[aria-current] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--local); text-decoration-thickness: 2px; text-underline-offset: 0.45rem; }
+.gh { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); color: var(--ink); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+.gh:hover { color: var(--ink); background: var(--panel-2); }
+.gh .sep { width: 1px; height: 1rem; background: var(--line-strong); }
+.gh .ver { position: relative; top: 1px; font-size: 0.75rem; color: var(--local); }
+/* Narrow screens: the mark and the release share the first row, the links get a second row
+   that scrolls sideways, and the bar scrolls away with the page. */
+@media (max-width: 62rem) {
+  .nav { position: static; }
+  .nav .wrap { gap: 0 1rem; }
+  /* The row runs to the edge of the screen, and its end fades to show that it goes on. */
+  .nav-links { order: 3; flex: 0 0 calc(100% + 1.5rem); margin-right: -1.5rem; gap: 1.25rem; overflow-x: auto; scrollbar-width: none; padding-right: 2.5rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-links a:focus-visible { outline-offset: -2px; }
+  /* A keyboard user in the row sees every link, with its whole focus ring. */
+  .nav-links:has(a:focus-visible) { flex-wrap: wrap; overflow: visible; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
+  /* The place the reader is in comes first, where it can be seen. With the keyboard the row keeps its written order. */
+  .nav-links a[aria-current] { order: -1; }
+  .nav-links:has(a:focus-visible) a[aria-current] { order: 0; }
+}
+/* Where the bar stays at the top, a jump or a focus must not end up under it. */
+@media (min-width: 62.01rem) {
+  #main, main a, footer a, .wide { scroll-margin-top: 5rem; }
+}
+/* Phones: the pill shows the release alone, so it fits beside the mark. The word stays for screen readers. */
+@media (max-width: 30rem) {
+  .nav .wrap { gap: 0 0.5rem; }
+  .gh { padding: 0 0.7rem; }
+  .gh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .gh .sep { display: none; }
+}
+@media print { .nav { position: static; } }
+
+/* ---------- footer of the site ---------- */
+footer { padding-top: 4.5rem; padding-bottom: 3.5rem; }
+.foot { border-top: 1px solid var(--line); padding-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; font-size: 0.9rem; color: var(--ink-faint); }
+.foot a { color: var(--ink-soft); }
+.foot > a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.foot .wordmark { color: var(--ink); font-weight: 800; text-decoration: none; }
+.foot a:hover { color: var(--ink); }
+.foot .wordmark:hover { text-decoration: underline; }
+.foot .credit { flex: 1 1 auto; text-align: right; }
+@media (max-width: 60rem) { .foot .credit { text-align: left; } }
+@media (max-width: 32rem) {
+  .foot { gap: 0 1.5rem; }
+  .foot .credit { margin-top: 0.5rem; }
+}
+
+/* ---------- parts that the home page and the articles share ---------- */
+.kicker, .eyebrow { font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--local); }
+
+/* Figures: a rule on top, the figure, what it counts. */
+.stats { margin-top: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem 1.25rem; }
+.stat { border-top: 2px solid var(--local); padding-top: 1.25rem; }
+.stat .big, .stat-num { font-size: 3.5rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+.stat p, .stat-cap { margin: 0.75rem 0 0; font-size: 0.95rem; color: var(--ink-soft); }
+.stat p code { color: var(--ink); }
+
+/* The run record: one form for a run, on every page. Never wider than 40rem. The bar names it and
+   says whose receipt it is. Then the log, when the source printed one. Then the receipt: a label and
+   an entry per line, in the order task, worker, checks, main branch. What the source does not give is
+   left out. The last line is the recorded verdict, or the review when no verdict was recorded, on the
+   tint of the frontier side. A log alone (.terminal) has the same frame. */
+.record, .terminal { max-width: 40rem; margin: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.record-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1.5rem; padding: 0.65rem 1.5rem; font-size: 0.82rem; color: var(--ink-faint); }
+.record-bar b { font-size: 0.95rem; font-weight: 600; color: var(--ink); }
+.record-lines { margin: 0; }
+.record-lines div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 1rem; align-items: baseline; padding: 0.5rem 1.5rem; border-top: 1px solid var(--line); }
+.record-lines dt { font-size: 0.82rem; color: var(--ink-faint); }
+.record-lines dd { margin: 0; font-size: 0.95rem; line-height: 1.5; color: var(--ink); text-wrap: pretty; }
+.record-lines .ruling { border-top-color: var(--frontier-edge); background: var(--frontier-tint); }
+.record-lines .ruling dt { color: var(--frontier); }
+.record-lines .word { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.4; }
+/* Who did the typing: green for a local model, amber for a frontier one. The name says it too. */
+.by-local { color: var(--local); }
+.by-frontier { color: var(--frontier); }
+@media (max-width: 32rem) {
+  .record-bar, .record-lines div { padding-left: 1.25rem; padding-right: 1.25rem; }
+  .record-lines div { grid-template-columns: 5rem minmax(0, 1fr); }
+}
+/* Under 20rem is no phone at the normal text size, but a phone whose reader has set large text. What
+   stays whole elsewhere may be wider than that screen, so a command breaks there. */
+@media (max-width: 19.99rem) {
+  p code { white-space: normal; overflow-wrap: anywhere; }
+  .record-lines div { grid-template-columns: minmax(0, 1fr); }
+}
+/* Paper: a heading stays with what follows it, and nothing in a frame is cut in two. The footer is low,
+   so that the last sheet does not hold one line alone. */
+@media print {
+  h2, h3, .kicker, .sec-mark { break-after: avoid; }
+  .stat, .record, .terminal, .tier, .chart, .closing, .foot, pre { break-inside: avoid; }
+  footer { padding-top: 2rem; padding-bottom: 0; }
+  .foot { row-gap: 0; }
+}
+
+/* ==========================================================================
+   Articles only from here on. index.html has no <article>.
+   ========================================================================== */
+
+/* ---------- the column ----------
+   Text keeps to 40rem in the middle of the grid of the home page. Evidence that needs more room says
+   "max-width: none" and gets the whole grid. The side margins belong to these two rules: every
+   other rule for a child of a section sets only the space above it. */
+article { padding-top: 2.5rem; overflow-wrap: break-word; }
+article > *, article > section > * { max-width: 40rem; margin-left: auto; margin-right: auto; }
+article > section { max-width: none; padding-top: 2.75rem; }
+
+/* ---------- title block ---------- */
+.eyebrow { margin: 0; line-height: 1.6; }
+article h1 { margin: 0.75rem 0 0; font-size: clamp(2.2rem, 6vw, 3.1rem); line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; text-wrap: balance; }
+.standfirst { margin: 1.25rem 0 0; font-size: 1.15rem; line-height: 1.55; color: var(--ink-soft); }
+article .record, article .terminal { margin: 1.75rem auto 0; }
+.term-cap, .wide figcaption, .full { margin-top: 0.75rem; font-size: 0.88rem; line-height: 1.6; color: var(--ink-faint); }
+article > header + p { margin-top: 2.25rem; }
+
+/* ---------- section headings: a hairline, the number where there is one, the heading ---------- */
+article h2 { margin-top: 0; margin-bottom: 0; font-size: clamp(1.4rem, 3vw, 1.6rem); line-height: 1.2; letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
+article section > h2, .sec-mark { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.sec-mark { display: flex; align-items: baseline; gap: 0.9rem; }
+.sec-mark .n { flex: none; color: var(--local); font-size: 0.9rem; }
+article h3 { margin-top: 2.25rem; margin-bottom: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.02em; font-weight: 600; text-wrap: balance; }
+
+/* ---------- reading text ---------- */
+article p, article ul, article ol { margin-top: 1.15rem; margin-bottom: 0; }
+article p, article li { font-size: 1.125rem; line-height: 1.7; color: var(--ink-read); text-wrap: pretty; }
+article ul, article ol { padding-left: 1.4rem; }
+article li + li { margin-top: 0.6rem; }
+article li::marker { color: var(--ink-faint); }
+article h3 + p, article h3 + ul { margin-top: 0.75rem; }
+article strong { color: var(--ink); font-weight: 600; }
+article code, article section p .mono { color: var(--ink); font-size: 0.92em; }
+article a code { color: inherit; }
+/* A quote: something said, asked or ruled. It is set apart by its size, its ink and a neutral rule:
+   a quote belongs to neither side, so it has neither colour. */
+article blockquote { margin-top: 1.75rem; margin-bottom: 0; padding-left: 1.25rem; border-left: 2px solid var(--line-strong); color: var(--ink); font-size: 1.25rem; line-height: 1.5; text-wrap: pretty; }
+article blockquote p { margin-top: 0; font-size: inherit; line-height: inherit; color: inherit; }
+article blockquote + p { margin-top: 1.75rem; }
+
+/* ---------- typed and printed text ----------
+   One dark box for commands, logs and listings, dark in both schemes. Long lines wrap, so nothing is
+   hidden at the side; a copied command stays one line. What wraps goes on set in, so that it is not
+   read as the next command. */
+article pre { margin-top: 1.5rem; margin-bottom: 0; padding: 0.85rem 1.5rem; border: 1px solid var(--line); border-radius: 16px; background: var(--code-bg); color: var(--code-ink); font-size: 0.8rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 2ch hanging each-line; }
+article pre code { color: inherit; font-size: inherit; }
+article pre .c, article pre .comment { color: var(--code-dim); }
+article pre .err { color: var(--code-fail); }
+article .record pre, article .terminal pre { margin-top: 0; border-width: 0; border-radius: 0; }
+article .record pre { border-top-width: 1px; }
+/* A box with a line that is longer than the column holds, 76 characters, gets more room. */
+article pre.block { max-width: 48rem; }
+/* Phones: a comment behind a command has no room there. It stands under its command, set in twice as
+   far as a wrapped line, so that it is not read as the heading of the next one. */
+@media screen and (max-width: 47.99rem) {
+  article pre .comment { display: inline-block; width: calc(100% - 2ch); padding-left: 2ch; }
+}
+
+/* ---------- figures in a row ---------- */
+article .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+article .stat-num { display: block; font-size: clamp(1.7rem, 4vw, 2.25rem); }
+article .stat-cap { display: block; text-wrap: pretty; }
+article .stats + * { margin-top: 2.5rem; }
+@media (max-width: 63.99rem) {
+  article .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* The narrowest phones: the longest figure, "58 -> 12-27", stays on one line. */
+@media (max-width: 22.49rem) {
+  article .stat-num { font-size: 1.4rem; white-space: nowrap; }
+}
+@media (min-width: 64rem) {
+  article .stats { max-width: none; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+}
+
+/* ---------- who does what ----------
+   The pair of cards of the home page: amber ground for the frontier side, green for the local side, the
+   plain panel for the person. Two cards stay in the column; more than two get the whole grid. */
+.tiers { margin-top: 1.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.tiers + p { margin-top: 1.75rem; }
+.tier { padding: 1.35rem; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.tier.frontier { background: var(--frontier-tint); border-color: var(--frontier-edge); }
+.tier.local { background: var(--local-tint); border-color: var(--local-edge); }
+.tier .who { margin: 0; font-size: 0.75rem; line-height: 1.6; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); }
+.tier.frontier .who { color: var(--frontier); }
+.tier.local .who { color: var(--local); }
+.tier .role { margin: 0.6rem 0 0; font-size: 0.95rem; line-height: 1.5; color: var(--ink); }
+.tier .cost { margin: 0.6rem 0 0; font-size: 0.9rem; line-height: 1.5; color: var(--ink-soft); }
+@media (min-width: 40rem) and (max-width: 63.99rem) {
+  .tiers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tier:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 64rem) {
+  .tiers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  article .tiers:has(> :nth-child(3)) { max-width: none; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .tiers:has(> :nth-child(3)) .tier { padding: 1.1rem; }
+}
+
+/* ---------- the bar chart ----------
+   The bars stand on one line in a field 90px high, and each height is a percentage of it written in
+   the page: 5, 3, 2 and 1 findings are 90, 54, 36 and 18px. So a bar must not shrink (flex: none),
+   and the numbers and labels may not take room from the field. The bars count what a review found,
+   not the work of a side, so they are grey. */
+.chart { margin-top: 1.75rem; padding: 1.25rem 1.5rem 0.9rem; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.chart .chart-title { margin: 0; font-size: 0.95rem; line-height: 1.5; font-weight: 600; color: var(--ink); }
+.bars { display: flex; align-items: flex-end; gap: 0.6rem; height: 90px; margin: 2.6rem 0 1.6rem; }
+.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; height: 100%; justify-content: flex-end; position: relative; }
+.bar { flex: none; width: 100%; max-width: 2.6rem; background: var(--ink-faint); border-radius: 3px 3px 0 0; }
+.bar.zero { background: var(--line-strong); height: 3px; }
+.bar-n { font-size: 0.75rem; color: var(--ink-soft); }
+.bar-label { position: absolute; left: 0; right: 0; top: calc(100% + 0.35rem); text-align: center; font-size: 0.75rem; color: var(--ink-faint); }
+@media (forced-colors: active) { .bar { forced-color-adjust: none; background: CanvasText; } }
+
+/* ---------- tables: one receipt per row, in the frame of the run record ----------
+   In a table of runs (.runs) everything between the name of the run and the last column was recorded, so
+   it is monospace; a number is always. */
+.tblwrap { margin-top: 2rem; overflow-x: auto; }
+article table { margin-top: 2rem; width: 100%; border: 1px solid var(--line); border-radius: 16px; border-spacing: 0; background: var(--panel); font-size: 0.9rem; line-height: 1.6; }
+article .tblwrap table { margin-top: 0; }
+article caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+article th, article td { padding: 0.6rem 1.5rem 0.6rem 0; text-align: left; vertical-align: baseline; }
+article th:first-child, article td:first-child { padding-left: 1.5rem; }
+article th { font-size: 0.82rem; font-weight: 500; color: var(--ink-faint); text-wrap: balance; }
+article td { border-top: 1px solid var(--line); color: var(--ink-soft); text-wrap: pretty; }
+article td:first-child { color: var(--ink); font-weight: 600; }
+.runs td:not(:first-child, :last-child), .runs td.num { font-family: var(--mono); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.runs td.by-local { color: var(--local); }
+.runs td.by-frontier { color: var(--frontier); }
+.runs .num:not(:first-child) { text-align: right; padding-right: 2rem; }
+.runs .totals td { border-top-color: var(--line-strong); background: var(--panel-2); color: var(--ink); font-weight: 600; }
+.runs .totals td:first-child { border-bottom-left-radius: 15px; }
+.runs .totals td:last-child { border-bottom-right-radius: 15px; }
+article table + p { margin-top: 1.75rem; }
+.tblwrap + p { margin-top: 1.75rem; }
+/* The footnote of the scoreboard stands at the left edge of the table. Its inline style sets size and colour. */
+article .tblwrap + p[style] { max-width: none; margin-top: 0.75rem; line-height: 1.6; }
+/* Two columns stay in the column of the text. Three or four take what their words need, five or more
+   the whole grid. */
+@media (min-width: 48rem), print {
+  article .tblwrap:has(th:nth-child(3)), article table:has(th:nth-child(3)) { max-width: none; }
+  article table:has(th:nth-child(3)) { width: auto; min-width: min(40rem, 100%); margin-left: auto; margin-right: auto; }
+  article table:has(th:nth-child(5)) { width: 100%; }
+}
+/* Until the grid has its full width, and on paper: closer columns, so that six of them fit without scrolling. */
+@media (min-width: 48rem) and (max-width: 74.99rem), print {
+  article th, article td { padding-right: 1rem; }
+  .runs .num:not(:first-child) { padding-right: 1.25rem; }
+}
+/* Paper cannot scroll: a recorded cell may wrap there, but not a number and its unit. A row stays on one sheet. */
+@media print {
+  .tblwrap { overflow: visible; }
+  .runs td:not(:first-child, :last-child, .num) { white-space: normal; }
+  article tr { break-inside: avoid; }
+}
+/* Phones: a row is a few short lines, and nothing has to be scrolled sideways. The words that the
+   column headings said come from the style attribute of the table: --u3 is a unit after the third
+   cell, --l3 a label in front of it. A table that carries its words hides its heading row: the row in
+   thead, or the first row where there is no thead. A table with two columns carries none and keeps
+   its two headings, one above the other like the cells. Screens only: a sheet of paper is narrower
+   than 48rem, and a table is printed as a table. */
+@media screen and (max-width: 47.99rem) {
+  article table, article thead, article tbody, article th, article td { display: block; }
+  article tr { display: block; padding: 0.85rem 1.25rem; border-top: 1px solid var(--line); }
+  article thead tr, article table[style] tbody > tr:first-child, article table[style] tbody:first-child > tr:first-child + tr { border-top: 0; }
+  article table[style] thead tr, article table[style] tbody:first-child > tr:first-child { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  article th, article td, article th:first-child, article td:first-child, .runs .num:not(:first-child) { padding: 0; border-top: 0; text-align: left; }
+  .runs tr { display: grid; grid-template-columns: 8.25rem minmax(0, 1fr); align-items: baseline; gap: 0.1rem 0.75rem; }
+  .runs td:not(:first-child, :last-child), .runs td.num { font-size: 0.8rem; }
+  .runs th, .runs td.review, .runs .totals td:last-child { grid-column: 1 / -1; }
+  .runs tr:has(.review) td:first-child { grid-column: 1 / -1; }
+  .runs .totals { background: var(--panel-2); border-top-color: var(--line-strong); border-radius: 0 0 15px 15px; }
+  .runs .totals td { background: none; }
+  .runs td:nth-child(1)::after { content: var(--u1); }
+  .runs td:nth-child(3)::after { content: var(--u3); }
+  .runs td:nth-child(4)::after { content: var(--u4); }
+  .runs td:nth-child(5)::after { content: var(--u5); }
+  .lines tr { display: block; }
+  /* The second selector is for a number cell: it has to win over the padding of 0 above. */
+  .lines td:not(:first-child), .runs.lines td:not(:first-child) { display: flow-root; margin-top: 0.4rem; padding-left: 6.5rem; line-height: 1.4rem; white-space: normal; }
+  .lines td::before { float: left; width: 5.5rem; margin-left: -6.5rem; font-family: var(--sans); font-size: 0.82rem; font-weight: 400; line-height: 1.4rem; color: var(--ink-faint); white-space: normal; }
+  .lines td:nth-child(2)::before { content: var(--l2); }
+  .lines td:nth-child(3)::before { content: var(--l3); }
+  .lines td:nth-child(4)::before { content: var(--l4); }
+  .lines td:nth-child(5)::before { content: var(--l5); }
+  .lines td:nth-child(6)::before { content: var(--l6); }
+}
+/* The narrowest phones: one cell per line. */
+@media screen and (max-width: 22.49rem) {
+  .runs tr { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- diagrams ----------
+   As wide as the grid, with the edges of the header and the tables. On a phone the diagram keeps a
+   size that can be read (60rem) and scrolls inside its own frame while the caption stays. Paper gets
+   the whole diagram and no link. */
+.wide, .full { max-width: none; }
+.wide { margin-top: 2.25rem; margin-bottom: 0; }
+.wide img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.wide:focus-visible { outline: 2px solid var(--local); outline-offset: 2px; }
+.full { margin-top: 0; }
+.full a { display: inline-block; line-height: 44px; }
+.full + p { margin-top: 1.25rem; }
+@media screen and (max-width: 760px) {
+  .wide { overflow-x: auto; padding-bottom: 0.6rem; scrollbar-color: var(--ink-faint) transparent; }
+  .wide img { max-width: none; width: 60rem; }
+  .wide figcaption { left: 0; position: sticky; }
+}
+@media print { .full { display: none; } .wide { margin-bottom: 2.8rem; } }
+
+/* ---------- the end of an article ----------
+   A paragraph with the class "closing" leads to the post before or after. It looks like a post card
+   of the home page: the label, the title, the sentence. The whole card is its one link. */
+.all-posts { margin-top: 2.75rem; line-height: 1.6; }
+.all-posts a { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: 0.95rem; }
+article .closing { position: relative; margin-top: 2.75rem; padding: 1.5rem; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); font-size: 0.9rem; line-height: 1.6; color: var(--ink-soft); }
+article .closing:hover { border-color: var(--line-strong); }
+article .closing strong { display: block; font-family: var(--mono); font-size: 0.75rem; font-weight: 400; color: var(--ink-faint); }
+article .closing a { display: block; margin: 0.6rem 0 0.5rem; font-size: 1.2rem; font-weight: 600; color: var(--ink); text-decoration: none; text-wrap: balance; }
+/* The sentence of the card starts its own line, so it starts with a capital. The colon and the dash
+   that join the three parts in the sentence are for a screen reader. */
+article .closing .sum { display: block; }
+article .closing .sum::first-letter { text-transform: uppercase; }
+article .closing a::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+article .closing a:focus-visible { outline: none; }
+article .closing a:focus-visible::after { outline: 2px solid var(--local); outline-offset: 3px; }
+article .closing + .all-posts { margin-top: 0.5rem; }
+/* The closing note: what the model did and what the owner did. */
+.footnote { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); font-size: 0.95rem; line-height: 1.6; color: var(--ink-soft); }
+.footnote + .footnote { margin-top: 0.75rem; padding-top: 0; border-top: 0; }
+
+/* ---------- commands ----------
+   A command in the text, a list, a cell, an entry or a heading moves to the next line whole, and the
+   comma or the bracket beside it stays with it. One of more than 25 characters has the class "long":
+   it can be wider than a phone, so there it wraps, at a space or behind a slash, never in a word with
+   a hyphen. The places behind the slashes are written in the page (wbr) and are for phones only. */
+article :is(li, td, dd, h2) code, .footnote .mono { white-space: nowrap; }
+@media (max-width: 47.99rem) {
+  article code.long { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 48rem) {
+  article wbr { display: none; }
+}
+/* Large text on a phone, as above. */
+@media (max-width: 19.99rem) {
+  article :is(li, td, dd, h2) code, article .nb, article .footnote .mono { white-space: normal; overflow-wrap: anywhere; }
+}
+/* Phones: tighter cards and a tighter label. */
+@media (max-width: 32rem) {
+  .eyebrow { letter-spacing: 0.1em; }
+  article pre { padding-left: 1.2rem; padding-right: 1.2rem; }
+  .tier { padding: 1.25rem; }
+  .chart { padding-left: 1.25rem; padding-right: 1.25rem; }
+  article .closing { padding: 1.25rem; }
+}
